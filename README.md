@@ -29,7 +29,7 @@ node test-tours.js          # nombre de tours des IA
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers
 node test-herbe.js          # rouler dans l'herbe, checkpoints, anciennes IA
-node test-portes.js         # l'arrivée et les checkpoints comptent sous l'arche
+node test-portes.js         # les arches : passage compté dessous, poteaux et bandeau solides
 node test-zones.js          # zones de points sur des routes superposées
 node test-commandes.js      # volant progressif ou touches tout ou rien
 node test-sim.js            # les IA apprennent chaque circuit (long)

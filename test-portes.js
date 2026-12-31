@@ -1,4 +1,4 @@
-// node test-portes.js : l'arrivée et les checkpoints se valident sous l'arche, ni à côté, ni au-dessus, ni avant ou après.
+// node test-portes.js : l'arrivée et les checkpoints se valident sous l'arche, ni à côté, ni au-dessus, ni avant ou après. Et l'arche est solide.
 const S = require('./sim.js'), assert = require('assert');
 const passe = (dev, cote, haut) => { // une voiture lancée à travers le checkpoint, à `cote` m du milieu et `haut` m au-dessus de la route, mesurés le long de l'arche
   const p = S.creerPiste([-200, -100, 0, 100, 200].map(z => [0, z, 20, 0, dev]), 14, true, { ouvert: true, doux: true, elements: [{ t: 'cp', u: 2 }] }), m = new S.Monde(p, S.AUTO, [{ angles: S.anglesVue(7), humain: true }], { duree: 9 }), v = m.voitures[0], c = p.controles[1], a = Math.atan(p.dev ? p.dev[c] : 0);
@@ -18,4 +18,22 @@ for (const dev of [0, 40, -40]) for (const s of [-1, 1]) {
   m.regarder = function (q, s) { v = q; return regarder.call(this, q, s); };
   m.boucler = function (q, a) { const d = (q.x - p.x[0]) * p.dx[0] + (q.z - p.z[0]) * p.dz[0]; tours++; assert(Math.abs(d) < 2, `tour compté à ${d.toFixed(1)} m de la ligne`); return boucler.call(this, q, a); };
   while (!m.fini) m.pas(); assert(tours > 10 && m.voitures.some(q => q.sorties && q.tours)); }
+
+// Les arches sont solides : lancées de partout, à plat et en dévers, aucune voiture n'entre dans un poteau.
+{ let g = 7, touches = 0; const r = () => (g = g * 16807 % 2147483647) / 2147483647, C = S.CAISSE, borne = S.borne;
+  for (const dev of [0, 35, -35]) { const p = S.creerPiste([-200, -100, 0, 100, 200].map(z => [0, z, dev ? 12 : 0, 0, dev]), 14, true, { ouvert: true, doux: true, elements: [{ t: 'cp', u: 2 }] }), c = p.controles[1], A = p.arches[1];
+    for (let k = 0; k < 150; k++) { const m = new S.Monde(p, S.AUTO, [{ angles: S.anglesVue(7), humain: true }], { duree: 9 }), v = m.voitures[0], cote = r() < 0.5 ? -1 : 1, poteau = cote * (A.bord + 0.4);
+      // sur la route, ou dans l'herbe quand la route y est posée ; elle vise le poteau à 2 m près
+      const e = dev ? (r() * 2 - 1) * 6 : (r() * 2 - 1) * 25, sens = r() < 0.5 ? -1 : 1, i = c - sens * 12, [x, y, z] = S.lieu(p, i, e), bx = p.x[c] - p.dz[c] * poteau * A.U[0] / (-p.dz[c] || 1) + (r() * 4 - 2), a = Math.atan2(bx - x, p.z[c] - z), u = 15 + r() * 60; if (Math.abs(e) > 8.6 && !dev) Object.assign(v, { herbe: true });
+      Object.assign(v, { idx: i, x, z, px: x, pz: z, a, pa: a }); if (!v.herbe) m.asseoir(v); else Object.assign(v, { y: 0, py: 0 }); v.v = u; v.ux = Math.sin(a) * u; v.uz = Math.cos(a) * u; let choc = false;
+      for (let t = 0; t < 90 && !v.mort; t++) { const avant = v.v; m.pas([r() * 2 - 1, 1]); if (v.v < avant - 3) choc = true; const R = m.repere(v);
+        for (const s of [-1, 1]) { const w = s * (A.bord + 0.4), G = [A.x + A.U[0] * w - v.x, A.y + A.U[1] * w - v.y, A.z + A.U[2] * w - v.z], q = (a, b, c) => G[0] * a + G[1] * b + G[2] * c, nh = A.N[0] * v.nx + A.N[1] * v.ny + A.N[2] * v.nz, h = borne((0.6 - q(v.nx, v.ny, v.nz)) / nh, 0, 6.3); for (let j = 0; j < 3; j++) G[j] += A.N[j] * h; if (Math.abs(q(v.nx, v.ny, v.nz) - 0.6) > 0.5) continue;
+          const f = q(R.fx, R.fy, R.fz), d = q(R.rx, R.ry, R.rz), libre = Math.hypot(f - borne(f, -C.nez, C.nez), d - borne(d, -C.flanc, C.flanc)); assert(libre > 0.15, `dévers ${dev}, essai ${k} : le poteau entre de ${(0.4 - libre).toFixed(2)} m dans la voiture`); } }
+      if (choc) touches++; } }
+  assert(touches > 150, 'trop peu de chocs : ' + touches); }
+
+// Au milieu, l'arche ne gêne pas ; en l'air, le bandeau arrête la voiture ; une arche sur un pont ne gêne pas celle qui passe dessous.
+{ const essai = (h, x, y, uz) => { const p = S.creerPiste([-200, -100, 0, 100, 200].map(z => [0, z, Math.abs(z) < 200 ? h : 0]), 14, true, { ouvert: true, doux: true, elements: [{ t: 'cp', u: 2 }] }), m = new S.Monde(p, S.AUTO, [{ angles: S.anglesVue(7), humain: true }], { duree: 9 }), v = m.voitures[0], c = p.controles[1];
+    Object.assign(v, { idx: c - 4, x, px: x, z: p.z[c] - 8, pz: p.z[c] - 8, y, py: y, a: 0, pa: 0, v: uz, uz, vol: y > h, herbe: y < h }); for (let k = 0; k < 30; k++) m.pas([0, 1]); return v.z - p.z[c]; };
+  assert(essai(0, 0, 0, 40) > 10, 'elle devrait passer sous l\'arche'); assert(essai(0, 5, 0, 40) > 10); assert(essai(0, 0, 7, 40) < -2, 'le bandeau devrait l\'arrêter'); assert(essai(0, 0, 12, 40) > 10, 'elle devrait passer au-dessus'); assert(essai(12, 7.8, 0, 40) > 10, 'elle devrait passer sous le pont'); }
 console.log('OK');
