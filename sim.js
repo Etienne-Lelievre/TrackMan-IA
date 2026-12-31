@@ -7,9 +7,9 @@
   const GRAVITE = 20, EMPATTEMENT = 2.8, BRAQUAGE = 0.45, TRAINEE = 0.003;
   // La route est une dalle de 1,6 m d'épaisseur, avec 1,6 m de bordure de chaque côté (mode sauts). Depuis l'herbe, une voiture monte une marche de 30 cm au plus ; plus haut, elle bute contre le flanc, et passe dessous dès qu'il y a 1,2 m de vide.
   const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2, FLANC = BORDURE + 0.9;
-  // Dérapage, comme dans Trackmania : un coup de frein en tournant, à plus de `depart` m/s et sur la route seulement, puis il tient tant qu'on garde le volant du même côté et qu'elle roule à plus de `fin` m/s. angle : au plus (rad) ; serre : part de virage en plus ; vers, retour : rad/s.
-  // Dans Trackmania il faut 180 km/h ; ici les voitures roulent moins vite, donc 100.
-  const GLISSE = { depart: 100 / 3.6, fin: 70 / 3.6, angle: 0.6, serre: 0.4, vers: 2.5, retour: 2.5 };
+  // Dérapage, comme dans Trackmania : freiner à fond en tournant fort, à plus de `depart` m/s et sur la route, pendant plus de `delai` s. L'arrière part alors peu à peu (`vers` rad/s, à partir de `plein` m/s ; moins si elle va moins vite). Un freinage court ou volant droit ne fait rien.
+  // Frein lâché, volant gardé, l'angle se referme doucement (`tenu` rad/s) ; volant relâché, contre-braqué ou sous `fin` m/s, il se referme vite (`retour`). angle : au plus (rad) ; serre : part de virage en plus à cet angle.
+  const GLISSE = { depart: 90 / 3.6, plein: 140 / 3.6, fin: 70 / 3.6, delai: 0.2, vers: 1.6, tenu: 0.25, retour: 1.8, angle: 0.45, serre: 0.1 };
   const borne = (x, a, b) => x < a ? a : x > b ? b : x;
   const touche = x => x > 1 / 3 ? 1 : x < -1 / 3 ? -1 : 0; // conduite aux touches : à fond d'un côté, à fond de l'autre, ou relâché
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
@@ -235,7 +235,7 @@
       this.voitures = cerveaux.map((c, i) => {
         const e = options.course && cerveaux.length > 1 ? (i / (cerveaux.length - 1) - 0.5) * (piste.demi[D] * 2 - 4) : 0;
         const x = piste.x[D] - piste.dz[D] * e, z = piste.z[D] + piste.dx[D] * e, a = Math.atan2(piste.dx[D], piste.dz[D]), y = piste.dev ? piste.h[D] - e * piste.dev[D] : piste.h[D];
-        return { y, py: y, vy: 0, vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, glisse: 0, derape: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
+        return { y, py: y, vy: 0, vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null };
       });
       this.vivantes = this.voitures.length;
@@ -319,14 +319,14 @@
       }
       this.fini = this.t >= o.duree || !this.vivantes || (!!o.tours && this.voitures.every(v => v.arrivee || v.mort));
     }
-    // Le volant demande `tourne` rad/s, les pneus tiennent `gauche` et `droite` au plus. En dérapage, le nez part vers l'intérieur : elle tourne plus serré et perd de la vitesse. v.glisse : angle entre là où elle va et son nez.
+    // Le volant demande `tourne` rad/s, les pneus tiennent `gauche` et `droite` au plus. v.glisse : angle entre là où elle va et son nez ; v.charge : depuis combien de temps elle freine fort en tournant.
     tourner(v, tourne, gauche, droite, prise, route) {
-      const A = this.auto, tenu = borne(tourne, -gauche, droite), g = v.glisse;
-      if (v.derape) { if (!route || v.volant * v.derape < 0.15 || v.v < GLISSE.fin) v.derape = 0; }
-      else if (A.derapage && route && v.gaz < -0.5 && Math.abs(v.volant) > 0.3 && v.v > GLISSE.depart) v.derape = Math.sign(v.volant);
-      if (!v.derape && !g) { v.a -= tenu * DT; return; }
-      const but = v.derape ? GLISSE.angle * A.derapage * v.volant : 0, r = (v.derape ? GLISSE.vers : GLISSE.retour) * DT;
-      v.glisse += borne(but - g, -r, r);
+      const max = GLISSE.angle * this.auto.derapage, tenu = borne(tourne, -gauche, droite), g = v.glisse;
+      v.charge = max && route && v.gaz < -0.7 && Math.abs(v.volant) > 0.5 && v.v > GLISSE.depart ? v.charge + DT : 0;
+      const part = v.charge > GLISSE.delai ? GLISSE.vers * v.volant * Math.min(1, (v.v - GLISSE.depart) / (GLISSE.plein - GLISSE.depart)) * DT : 0;
+      if (!part && !g) { v.a -= tenu * DT; return; }
+      const n = g + part, r = (route && v.volant * n > 0 && v.v > GLISSE.fin ? GLISSE.tenu : GLISSE.retour) * DT;
+      v.glisse = borne(n - borne(n, -r, r), -max, max);
       v.a -= tenu * (1 + GLISSE.serre * Math.min(1, Math.abs(g) / GLISSE.angle)) * DT + v.glisse - g;
       v.v = Math.max(0, v.v - prise * Math.sin(Math.abs(g)) * DT);
     }
@@ -397,7 +397,7 @@
       else { const s = p.trou[(k + 1) % n] ? 1 : p.trou[(k + n - 1) % n] ? -1 : Math.sign(p.pente[k]); nx = p.dx[k] * s; nz = p.dz[k] * s; } // de face, au bord d'un trou, ou sous un pont qui redescend
       const q = (v.x - v.px) * nx + (v.z - v.pz) * nz; if (q >= 0) return;
       v.x -= q * nx; v.z -= q * nz; const r = v.a + v.glisse, droit = -(Math.sin(r) * nx + Math.cos(r) * nz), cote = Math.sin(r) * nz - Math.cos(r) * nx;
-      v.a = r - (cote < 0 ? -1 : 1) * 3 * DT; v.glisse = v.derape = 0; v.v *= Math.sqrt(Math.max(0, 1 - droit * droit));
+      v.a = r - (cote < 0 ? -1 : 1) * 3 * DT; v.glisse = v.charge = 0; v.v *= Math.sqrt(Math.max(0, 1 - droit * droit));
     }
     poser(v, pente, y) { // un choc violent fait perdre de la vitesse
       if (v.vol) { v.v *= 1 - borne((pente - v.vy - 6) * 0.012, 0, 0.5); v.plusLongVol = Math.max(v.plusLongVol, this.t - v.tVol); }
