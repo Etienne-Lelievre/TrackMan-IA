@@ -1,7 +1,7 @@
 // node test-sim.js : vérifie que les IA partent de zéro et bouclent chaque circuit fourni.
 const S = require('./sim.js'), assert = require('assert');
 function hasard(g) { return () => { g |= 0; g = g + 0x6D2B79F5 | 0; let t = Math.imul(g ^ g >>> 15, 1 | g); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-const GENS = +process.argv[2] || 40, POP = +process.argv[3] || 300, MUT = +process.argv[4] || 0.35, GRAINES = +process.argv[5] || 3, SEUL = process.argv[6]; // SEUL : numéro d'un seul circuit
+const GENS = +process.argv[2] || 40, POP = +process.argv[3] || 300, MUT = +process.argv[4] || 0.35, GRAINES = +process.argv[5] || 3, SEUL = process.argv[6], TOUCHES = process.argv[7] === 'touches'; // SEUL : numéro d'un seul circuit. TOUCHES : conduite tout ou rien
 let echecs = 0;
 // Rayon : au centre d'une ligne droite, 90 degrés à droite = demi-largeur.
 const p0 = S.creerPiste(S.CIRCUITS[0].points, 14), a0 = Math.atan2(p0.dx[0], p0.dz[0]);
@@ -9,7 +9,7 @@ for (const s of [-1, 1]) assert(Math.abs(S.rayon(p0, p0.x[0], p0.z[0], a0 + s * 
 for (const c of SEUL ? [S.CIRCUITS[SEUL]] : S.CIRCUITS) {
   const p = S.creerPiste(c.points, c.largeur, c.sauts, c); assert(!p.tropSerre, c.nom + ' : virage trop serré');
   for (let g = 1; g <= GRAINES; g++) {
-    const r = hasard(g * 7919); let pop = Array.from({ length: POP }, () => S.cerveauNeuf(7, 8, r, !!c.sauts)), premier = 0, suivi = [], t0 = Date.now(), pas = 0;
+    const r = hasard(g * 7919); let pop = Array.from({ length: POP }, () => ({ ...S.cerveauNeuf(7, 8, r, !!c.sauts), touches: TOUCHES })), premier = 0, suivi = [], t0 = Date.now(), pas = 0;
     for (let k = 1; k <= GENS; k++) {
       const m = new S.Monde(p, S.AUTO, pop, { duree: S.dureeAuto(p) });
       while (!m.fini) { m.pas(); pas++; }

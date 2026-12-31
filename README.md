@@ -27,8 +27,10 @@ node test-sauvegarde.js     # l'export se relit à l'identique
 node test-editeur.js        # pièces, dévers, sols, turbos, blocs, circuits ouverts
 node test-tours.js          # nombre de tours des IA
 node test-herbe.js          # rouler dans l'herbe, checkpoints, anciennes IA
+node test-commandes.js      # volant progressif ou touches tout ou rien
 node test-sim.js            # les IA apprennent chaque circuit (long)
 node test-sim.js 20 300 0.35 1 0     # un seul circuit, une seule graine
+node test-sim.js 20 300 0.35 1 0 touches     # le même, conduit aux touches
 ```
 
 ## Modifier le site
