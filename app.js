@@ -130,7 +130,7 @@ if (E.script !== SCRIPT) try { fonctions = compiler(E.script); } catch { E.scrip
 /* ---------- Entraînement ---------- */
 const PHOTOS = [1, 2, 3, 5, 8, 12, 18, 25, 35, 50, 70, 100, 140, 200, 300, 500];
 function noter(texte) { E.journal.unshift([E.gen, texte]); E.journal.length = Math.min(E.journal.length, 40); dessinerJournal(); }
-const essai = () => { const tours = piste.ouvert ? 0 : E.toursIA; return { tours, duree: S.dureeAuto(piste, tours || 1) }; }; // ce que dure une génération
+const essai = () => { const tours = piste.ouvert ? 1 : E.toursIA; return { tours, duree: S.dureeAuto(piste, tours || 1) }; }; // ce que dure une génération
 function lancerGen() {
   entrainement = new S.Monde(piste, E.auto, pop, { ...essai(), piloter: fonctions.piloter, zones: E.zones });
   if (mode === 'entrainement') { monde = entrainement; ordre = null; suivie = null; ecranGen(); }
@@ -149,7 +149,7 @@ function retrouver(plus = []) { // plus : d'autres IA à essayer, { g, c }
 const piloterDe = c => { if (c.script) try { return compiler(c.script).piloter; } catch { /* sans script, le chrono dira la vérité */ } return null; };
 // Après une mise à jour du site (moteur, checkpoints...), le tour record peut ne plus être possible. Au démarrage, sa voiture le refait : si le temps n'est plus le même, le record est repris par la meilleure IA encore là.
 function verifierRecord() {
-  const c = E.champion; if (!c) return retrouver();
+  const c = E.champion; if (!c) return retrouver(); if (piste.ouvert) c.tour = 1; // avant, une voiture arrivée repartait du départ : son record pouvait être un 2e passage
   try { if (Math.abs(S.rejouer(piste, E.auto, deballer(c.c), c.tour, { ...essai(), piloter: piloterDe(c) }) - c.t) < 0.0006) return; } catch { /* voiture illisible */ }
   const vieux = E.record; oublierTemps(); E.record = vieux; E.records = null; retrouver([c]);
   noter(`L'ancien record, ${sec(vieux)}, n'est plus possible avec les règles actuelles du site.` + (E.record ? ' Nouveau record : ' + sec(E.record) : '')); sauver();
@@ -531,7 +531,7 @@ const photo = () => JSON.stringify(circuit()), remettre = t => Object.assign(E, 
 const empiler = t => { annule.push(t); if (annule.length > 100) annule.shift(); refaire.length = 0; histoire(); }, memoriser = () => { empiler(photo()); E.doux = E.bords = true; derniere = null; };
 const essayer = () => { aRefaire = true; }; // la route est redessinée une fois par image au plus
 function appliquerCircuit(raison = 'Circuit modifié') { brouillon = null; aRefaire = false; if (E.sautsLibres && !E.libres.length) { E.sautsLibres = false; if (!E.points.some(q => q[3] === 1)) E.sauts = false; } for (const i of choix) if (i >= E.points.length) choix.delete(i); voirLibres(); changerMonde(raison, true); if (elt >= elementsVus().length) elt = -1; accorder(); alerter(piste); dessinerChoix(); dessinerCircuits(); }
-const accorder = () => { $('cSauts').checked = !!E.sauts; $('cStrict').checked = E.strict; $('strict').hidden = !E.sauts; $('tours').hidden = E.ouvert; $(E.ouvert ? 'fOuvert' : 'fBoucle').checked = true; $('bFermer').hidden = !E.ouvert; conseil(); }; // les cases suivent le circuit
+const accorder = () => { $('cSauts').checked = !!E.sauts; $('cStrict').checked = E.strict; $('strict').hidden = !E.sauts; $('tours').hidden = E.ouvert; $('unTour').hidden = !E.ouvert; $(E.ouvert ? 'fOuvert' : 'fBoucle').checked = true; $('bFermer').hidden = !E.ouvert; conseil(); }; // les cases suivent le circuit
 const dire = x => annoncer(x.message[0].toUpperCase() + x.message.slice(1), 5);
 function modifier(f, structure = false) { // structure : des points apparaissent ou disparaissent, les éléments restent où ils sont
   const avant = photo(), p0 = piste; derniere = null; E.doux = E.bords = true;

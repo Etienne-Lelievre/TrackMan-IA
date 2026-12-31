@@ -15,9 +15,9 @@ for (let k = 0; k < 3; k++) P = D.virage(P, { angle: 90, rayon: 50, montee: 5 })
 P = D.ligne(D.virage(debut, { angle: -90, rayon: 40, devers: 30 }), { longueur: 70 }); f = P[P.length - 1]; pres(f[0], 110, 0.3, 'gauche'); pres(f[1], 130, 0.3, 'tout droit après le virage'); assert.strictEqual(P[5][4], -30);
 assert.throws(() => D.ligne(debut, { longueur: 2000 }), /terrain/);
 
-// Circuit ouvert : du départ à l'arrivée, puis elle repart du départ, et chaque passage donne le même temps.
+// Circuit ouvert : du départ à l'arrivée, où elle s'arrête : elle ne repart jamais du départ, même sans nombre de tours.
 const droit = plat(D.ligne(debut, { longueur: 210 })); pres(droit.L, 300, 2.5, 'longueur');
-let a = rouler(droit), b = rouler(droit, { tours: 3 }); assert.strictEqual(a.v.tours, 1); pres(b.v.meilleurTour, b.v.dernierTour, 1e-9, 'temps'); assert.strictEqual(b.v.idx, droit.depart); pres(b.v.dist, 3 * droit.L, 1e-6, 'distance');
+let a = rouler(droit), b = rouler(droit, { tours: 3 }); assert.strictEqual(a.v.tours, 1); assert.strictEqual(b.v.tours, 1); assert(b.m.fini && b.m.t < b.v.arrivee + 0.1, 'la génération finit à l\'arrivée'); assert(Math.abs(b.v.idx - droit.arrivee) <= 1, 'elle reste à l\'arrivée'); pres(b.v.dist, droit.L, 1, 'distance');
 a = rouler(droit, { options: { tours: 1, course: true, repeche: true }, tours: 9 }); assert(a.v.arrivee > 0 && a.v.tours === 1 && a.m.fini);
 a = rouler(plat(D.ligne(debut, { longueur: 210 }), { elements: [{ t: 'cp', u: 4 }] }, true)); assert.strictEqual(a.v.tours, 1); // avec checkpoint
 
