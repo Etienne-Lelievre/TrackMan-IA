@@ -10,6 +10,7 @@
   // Dérapage : elle glisse quand le volant demande plus de `seuil` fois ce que les pneus peuvent tenir, et tout à fait à `seuil + plage` fois. angle : au plus (rad) ; perte : part de l'adhérence en moins ; vers, retour : rad/s.
   const GLISSE = { seuil: 4, plage: 8, angle: 0.6, perte: 0.3, vers: 1.5, retour: 2.5 };
   const borne = (x, a, b) => x < a ? a : x > b ? b : x;
+  const touche = x => x > 1 / 3 ? 1 : x < -1 / 3 ? -1 : 0; // conduite aux touches : à fond d'un côté, à fond de l'autre, ou relâché
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
   const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 }];
   const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
@@ -269,6 +270,7 @@
             v.vVolant = +r.volant || 0; v.vGaz = +r.gaz || 0;
           }
         }
+        if (v.cerveau.touches) { v.vVolant = touche(v.vVolant); v.vGaz = touche(v.vGaz); }
         // Conduite
         const dv = borne(borne(v.vVolant, -1, 1) - v.volant, -A.volant * DT, A.volant * DT); v.volant += dv; v.coups += dv < 0 ? -dv : dv;
         v.gaz = borne(v.vGaz, -1, 1);
