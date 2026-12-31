@@ -23,7 +23,7 @@ a = rouler(plat(D.ligne(debut, { longueur: 210 }), { elements: [{ t: 'cp', u: 4 
 
 // Dévers : la route penche du bon côté et permet de tourner plus vite.
 const courbe = d => plat(D.ligne(D.virage(D.ligne(debut, { longueur: 100 }), { angle: 170, rayon: 45, devers: d }), { longueur: 60 }));
-const pen = courbe(35), i = pen.place(8); pres(S.hauteur(pen, i, pen.x[i] - pen.dz[i] * 6.9, pen.z[i] + pen.dx[i] * 6.9), 0, 0.3, 'bord intérieur au sol'); assert(S.hauteur(pen, i, pen.x[i] + pen.dz[i] * 6.9, pen.z[i] - pen.dx[i] * 6.9) > 8);
+const pen = courbe(35), i = pen.place(8); pres(S.hauteur(pen, i, pen.x[i] - pen.dz[i] * 8.6, pen.z[i] + pen.dx[i] * 8.6), 0, 0.3, 'bord intérieur au sol, bordure comprise'); assert(S.hauteur(pen, i, pen.x[i] + pen.dz[i] * 6.9, pen.z[i] - pen.dx[i] * 6.9) > 8);
 const vite = v => v.v < 33 ? 1 : 0; assert(rouler(courbe(0), { gaz: vite }).v.sorti && rouler(pen, { gaz: vite }).v.tours === 1, 'le virage relevé devrait passer à 119 km/h, pas le plat');
 
 // Sols, turbo, bloc, largeur

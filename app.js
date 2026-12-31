@@ -145,9 +145,9 @@ function retrouver() {
   try { const m = new S.Monde(piste, E.auto, [...ph.map(p => deballer(p.c)), ...pop.slice(0, 30)], { ...essai(), piloter: fonctions.piloter }); while (!m.fini) m.pas();
     m.voitures.forEach((v, i) => { const t = v.meilleurTour, g = ph[i] ? ph[i].g : der; couronner(g, v); if (t && (!E.record || t < E.record - 0.0005)) battre(g, t); }); } catch { /* script en erreur : les temps reviendront à la prochaine génération */ }
 }
-// La conduite a changé (3 : dérapage au frein, 4 : dérapage progressif) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
-const PHYSIQUE = 4;
-function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; E.auto.derapage = 1; if (E.gen < 2) return; noter('Nouvelle conduite, dérapage progressif : les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
+// La conduite a changé (3 : dérapage au frein, 4 : dérapage progressif, 5 : nouveau moteur physique) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
+const PHYSIQUE = 5;
+function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; if (E.gen < 2) return; noter('Nouveau moteur physique : les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
 const oublierTemps = () => { E.record = 0; E.raccourci = false; E.records = []; E.champion = null; E.hist.forEach(h => { h[3] = 0; }); };
 // D'où viennent les points d'une voiture : [raison, points]
 function compter(b) {
@@ -290,8 +290,8 @@ function trame(t) {
   ordre = monde.classement(); choisirSuivie();
   const f = monde.fini ? 1 : S.borne(acc / S.DT, 0, 1), P = scene.place(suivie, f, monde, {}), cam = $('camera').value;
   let cible = P, cap = suivie.pa + (suivie.a - suivie.pa) * f + suivie.glisse; // la caméra suit la route de la voiture, pas son nez : on la voit déraper
-  if (suivie.mort) cible = { x: suivie.x, y: piste.sauts ? Math.max(piste.sol, suivie.y) : piste.h[suivie.idx], z: suivie.z };
-  if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.sauts ? m.y : piste.h[m.idx], z: m.z }; cap = m.herbe ? m.a + m.glisse : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
+  if (suivie.mort) cible = { x: suivie.x, y: Math.max(piste.sol, suivie.y), z: suivie.z };
+  if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: m.y, z: m.z }; cap = m.herbe ? m.a + m.glisse : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
   scene.voitures(monde, ordre, f, teinte, aBord() ? suivie : null); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
   if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else if (cam === 'libre') avancerVisite(dt); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); montrerTouches(); dessin += (performance.now() - t0 - dessin) * 0.1;
 }
