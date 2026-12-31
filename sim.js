@@ -7,8 +7,9 @@
   const GRAVITE = 20, EMPATTEMENT = 2.8, BRAQUAGE = 0.45, TRAINEE = 0.003;
   // La route est une dalle de 1,6 m d'épaisseur, avec 1,6 m de bordure de chaque côté (mode sauts). Depuis l'herbe, une voiture monte une marche de 30 cm au plus ; plus haut, elle bute contre le flanc, et passe dessous dès qu'il y a 1,2 m de vide.
   const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2, FLANC = BORDURE + 0.9;
-  // Dérapage : elle glisse quand le volant demande plus de `seuil` fois ce que les pneus peuvent tenir, et tout à fait à `seuil + plage` fois. angle : au plus (rad) ; perte : part de l'adhérence en moins ; vers, retour : rad/s.
-  const GLISSE = { seuil: 4, plage: 8, angle: 0.6, perte: 0.3, vers: 1.5, retour: 2.5 };
+  // Dérapage, comme dans Trackmania : un coup de frein en tournant, à plus de `depart` m/s et sur la route seulement, puis il tient tant qu'on garde le volant du même côté et qu'elle roule à plus de `fin` m/s. angle : au plus (rad) ; serre : part de virage en plus ; vers, retour : rad/s.
+  // Dans Trackmania il faut 180 km/h ; ici les voitures roulent moins vite, donc 100.
+  const GLISSE = { depart: 100 / 3.6, fin: 70 / 3.6, angle: 0.6, serre: 0.4, vers: 2.5, retour: 2.5 };
   const borne = (x, a, b) => x < a ? a : x > b ? b : x;
   const touche = x => x > 1 / 3 ? 1 : x < -1 / 3 ? -1 : 0; // conduite aux touches : à fond d'un côté, à fond de l'autre, ou relâché
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
@@ -234,7 +235,7 @@
       this.voitures = cerveaux.map((c, i) => {
         const e = options.course && cerveaux.length > 1 ? (i / (cerveaux.length - 1) - 0.5) * (piste.demi[D] * 2 - 4) : 0;
         const x = piste.x[D] - piste.dz[D] * e, z = piste.z[D] + piste.dx[D] * e, a = Math.atan2(piste.dx[D], piste.dz[D]), y = piste.dev ? piste.h[D] - e * piste.dev[D] : piste.h[D];
-        return { y, py: y, vy: 0, vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, glisse: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
+        return { y, py: y, vy: 0, vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, glisse: 0, derape: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null };
       });
       this.vivantes = this.voitures.length;
@@ -283,8 +284,8 @@
           const tourne = v.v / EMPATTEMENT * Math.tan(v.volant * BRAQUAGE), prise = A.adherence * (su ? su.adherence : k);
           if (p.dev && !v.herbe && p.dev[i]) { // dévers : la pente aide à tourner vers le bas et gêne vers le haut ; trop raide et trop lente, elle glisse
             const c = 1 / Math.sqrt(1 + p.dev[i] ** 2), g = GRAVITE * p.dev[i] * c * (Math.sin(v.a) * p.dx[i] + Math.cos(v.a) * p.dz[i]), droite = prise * c + g, gauche = prise * c - g;
-            this.tourner(v, tourne, gauche / Math.max(v.v, gauche < 0 ? 8 : 1), droite / Math.max(v.v, droite < 0 ? 8 : 1), prise);
-          } else { const lim = prise / Math.max(v.v, 1); this.tourner(v, tourne, lim, lim, prise); }
+            this.tourner(v, tourne, gauche / Math.max(v.v, gauche < 0 ? 8 : 1), droite / Math.max(v.v, droite < 0 ? 8 : 1), prise, !su);
+          } else { const lim = prise / Math.max(v.v, 1); this.tourner(v, tourne, lim, lim, prise, !su && !v.herbe); }
         }
         const avant = abscisse(p, v.idx, v.x, v.z), cap = v.a + v.glisse;
         v.x += Math.sin(cap) * v.v * DT; v.z += Math.cos(cap) * v.v * DT;
@@ -318,12 +319,15 @@
       }
       this.fini = this.t >= o.duree || !this.vivantes || (!!o.tours && this.voitures.every(v => v.arrivee || v.mort));
     }
-    // Le volant demande `tourne` rad/s, les pneus tiennent `gauche` et `droite` au plus. Au-delà du seuil, la voiture dérape : le nez part vers l'intérieur, elle élargit et perd de la vitesse. v.glisse : angle entre là où elle va et son nez.
-    tourner(v, tourne, gauche, droite, prise) {
-      const A = this.auto, tenu = borne(tourne, -gauche, droite); if (!A.derapage) { v.a -= tenu * DT; return; }
-      const lim = tourne > 0 ? droite : gauche, trop = lim > 0 ? borne((Math.abs(tourne) / lim - GLISSE.seuil) / GLISSE.plage, 0, 1) : 0, but = trop * GLISSE.angle * A.derapage * Math.sign(tourne), g = v.glisse;
-      v.glisse += borne(but - g, -(but < g && g > 0 ? GLISSE.retour : GLISSE.vers) * DT, (but > g && g < 0 ? GLISSE.retour : GLISSE.vers) * DT);
-      v.a -= tenu * (1 - GLISSE.perte * Math.min(1, Math.abs(g) / GLISSE.angle)) * DT + v.glisse - g;
+    // Le volant demande `tourne` rad/s, les pneus tiennent `gauche` et `droite` au plus. En dérapage, le nez part vers l'intérieur : elle tourne plus serré et perd de la vitesse. v.glisse : angle entre là où elle va et son nez.
+    tourner(v, tourne, gauche, droite, prise, route) {
+      const A = this.auto, tenu = borne(tourne, -gauche, droite), g = v.glisse;
+      if (v.derape) { if (!route || v.volant * v.derape < 0.15 || v.v < GLISSE.fin) v.derape = 0; }
+      else if (A.derapage && route && v.gaz < -0.5 && Math.abs(v.volant) > 0.3 && v.v > GLISSE.depart) v.derape = Math.sign(v.volant);
+      if (!v.derape && !g) { v.a -= tenu * DT; return; }
+      const but = v.derape ? GLISSE.angle * A.derapage * v.volant : 0, r = (v.derape ? GLISSE.vers : GLISSE.retour) * DT;
+      v.glisse += borne(but - g, -r, r);
+      v.a -= tenu * (1 + GLISSE.serre * Math.min(1, Math.abs(g) / GLISSE.angle)) * DT + v.glisse - g;
       v.v = Math.max(0, v.v - prise * Math.sin(Math.abs(g)) * DT);
     }
     boucler(v, apres) { // apres : temps écoulé depuis la ligne
@@ -393,7 +397,7 @@
       else { const s = p.trou[(k + 1) % n] ? 1 : p.trou[(k + n - 1) % n] ? -1 : Math.sign(p.pente[k]); nx = p.dx[k] * s; nz = p.dz[k] * s; } // de face, au bord d'un trou, ou sous un pont qui redescend
       const q = (v.x - v.px) * nx + (v.z - v.pz) * nz; if (q >= 0) return;
       v.x -= q * nx; v.z -= q * nz; const r = v.a + v.glisse, droit = -(Math.sin(r) * nx + Math.cos(r) * nz), cote = Math.sin(r) * nz - Math.cos(r) * nx;
-      v.a = r - (cote < 0 ? -1 : 1) * 3 * DT; v.glisse = 0; v.v *= Math.sqrt(Math.max(0, 1 - droit * droit));
+      v.a = r - (cote < 0 ? -1 : 1) * 3 * DT; v.glisse = v.derape = 0; v.v *= Math.sqrt(Math.max(0, 1 - droit * droit));
     }
     poser(v, pente, y) { // un choc violent fait perdre de la vitesse
       if (v.vol) { v.v *= 1 - borne((pente - v.vy - 6) * 0.012, 0, 0.5); v.plusLongVol = Math.max(v.plusLongVol, this.t - v.tVol); }
@@ -434,7 +438,7 @@
     { nom: 'Le serpent volant', largeur: 15, sauts: [0.16, 0.62], points: [[-240,130,0], [-290,80,4], [-300,10,14], [-280,-55,25], [-225,-65,47], [-165,-74,49.5], [-144,-67,47], [-122,-53,47], [-101,-46,44.5], [-80,-53,42], [-58,-67,42], [-37,-74,39.5], [-16,-67,37], [6,-53,37], [27,-46,34.5], [48,-53,32], [70,-67,32], [91,-74,29.5], [112,-67,27], [134,-53,27], [155,-46,24.5], [176,-53,22], [198,-67,22], [219,-74,19.5], [240,-67,17], [262,-53,17], [283,-46,14.5], [304,-53,12], [326,-67,12], [347,-74,9.5], [408,-38,6], [438,20,2], [405,90,0], [320,124,0], [200,130,0], [60,132,0], [-100,132,0]] },
     // Faits avec les pièces de l'éditeur
     { nom: 'De A à B : toutes les pièces', largeur: 15, sauts: true, ouvert: true, elements: [{ t: 'cp', u: 8, e: 0, l: 0 }, { t: 'turbo', u: 11, e: 0, l: 6 }, { t: 'cp', u: 21, e: 0, l: 0 }, { t: 'bloc', u: 39, e: -3.5, l: 3 }, { t: 'bloc', u: 40.2, e: 3.5, l: 3 }, { t: 'cp', u: 41, e: 0, l: 0 }, { t: 'turbo', u: 47.5, e: 4, l: 5 }],
-      points: [[-260,-120,0], [-225,-120,0], [-190,-120,0], [-155,-120,0], [-120,-120,0], [-85,-120,0], [-60,-126.7,0,0,-35], [-41.7,-145,0,0,-35], [-35,-170,0,0,-35], [-41.7,-195,0,0,-35], [-60,-213.3,0,0,-35], [-94.6,-233.3,0], [-120.6,-248.3,0], [-146.6,-263.3,0], [-173.3,-278.7,6,1], [-213.2,-301.8,2], [-237.5,-315.8,0], [-263.5,-330.8,0], [-289.5,-345.8,0,2], [-309.6,-365.9,0,2], [-317,-393.4,0,2], [-309.6,-420.9,0,2], [-289.5,-441.1,0,2], [-262,-448.4,0,2], [-227,-448.4,0,2], [-192,-448.4,0], [-164.5,-441,1.5,0,20], [-144.4,-420.9,3,0,20], [-137,-393.4,4.5,0,20], [-144.4,-365.9,6,0,20], [-164.5,-345.8,7.5,0,20], [-192,-338.4,9,0,20], [-219.5,-345.8,10.5,0,20], [-239.6,-365.9,12,0,20], [-247,-393.4,13.5,0,20], [-239.6,-420.9,15,0,20], [-219.5,-441,16.5,0,20], [-192,-448.4,18,0,20], [-157,-448.4,18], [-122,-448.4,18], [-82,-448.4,18], [-42,-448.4,18,3], [-7,-457.8,18,3], [18.6,-483.4,18,3], [44.2,-509,18,3], [79.2,-518.4,18], [114.2,-518.4,14], [149.2,-518.4,10], [189.2,-518.4,6.7], [229.2,-518.4,3.3], [269.2,-518.4,0]] },
+      points: [[-260,-120,0], [-225,-120,0], [-190,-120,0], [-155,-120,0], [-120,-120,0], [-85,-120,0], [-60,-126.7,0,0,-35], [-41.7,-145,0,0,-35], [-35,-170,0,0,-35], [-41.7,-195,0,0,-35], [-60,-213.3,0,0,-35], [-94.6,-233.3,0], [-120.6,-248.3,0], [-146.6,-263.3,0], [-173.3,-278.7,6,1], [-213.2,-301.8,0], [-237.5,-315.8,0], [-263.5,-330.8,0], [-289.5,-345.8,0,2], [-309.6,-365.9,0,2], [-317,-393.4,0,2], [-309.6,-420.9,0,2], [-289.5,-441.1,0,2], [-262,-448.4,0,2], [-227,-448.4,0,2], [-192,-448.4,0], [-164.5,-441,1.5,0,20], [-144.4,-420.9,3,0,20], [-137,-393.4,4.5,0,20], [-144.4,-365.9,6,0,20], [-164.5,-345.8,7.5,0,20], [-192,-338.4,9,0,20], [-219.5,-345.8,10.5,0,20], [-239.6,-365.9,12,0,20], [-247,-393.4,13.5,0,20], [-239.6,-420.9,15,0,20], [-219.5,-441,16.5,0,20], [-192,-448.4,18,0,20], [-157,-448.4,18], [-122,-448.4,18], [-82,-448.4,18], [-42,-448.4,18,3], [-7,-457.8,18,3], [18.6,-483.4,18,3], [44.2,-509,18,3], [79.2,-518.4,18], [114.2,-518.4,14], [149.2,-518.4,10], [189.2,-518.4,6.7], [229.2,-518.4,3.3], [269.2,-518.4,0]] },
     { nom: "L'anneau relevé", largeur: 15, elements: [{ t: 'turbo', u: 2.5, e: 4.5, l: 5 }, { t: 'cp', u: 7, e: 0, l: 0 }, { t: 'bloc', u: 12, e: -1, l: 5 }, { t: 'cp', u: 16, e: 0, l: 0 }],
       points: [[-100,-70,0], [-60,-70,0], [-20,-70,0], [20,-70,0], [60,-70,0], [90,-78,0,0,-40], [112,-100,0,0,-40], [120,-130,0,0,-40], [112,-160,0,0,-40], [90,-182,0,0,-40], [60,-190,0,0,-40], [28,-190,0,0,0,20], [-4,-190,0,0,0,24], [-36,-190,0,0,0,20], [-68,-190,0], [-100,-190,0], [-130,-182,0,0,-40], [-152,-160,0,0,-40], [-160,-130,0,0,-40], [-152,-100,0,0,-40], [-130,-78,0,0,-40]] }
   ];

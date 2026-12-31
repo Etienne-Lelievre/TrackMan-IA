@@ -145,9 +145,9 @@ function retrouver() {
   try { const m = new S.Monde(piste, E.auto, [...ph.map(p => deballer(p.c)), ...pop.slice(0, 30)], { ...essai(), piloter: fonctions.piloter }); while (!m.fini) m.pas();
     m.voitures.forEach((v, i) => { const t = v.meilleurTour, g = ph[i] ? ph[i].g : der; couronner(g, v); if (t && (!E.record || t < E.record - 0.0005)) battre(g, t); }); } catch { /* script en erreur : les temps reviendront à la prochaine génération */ }
 }
-// La conduite a changé (dérapage, routes à plat) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
-const PHYSIQUE = 2;
-function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; if (E.gen < 2) return; noter('Nouvelle conduite, avec dérapage : les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
+// La conduite a changé (3 : dérapage au frein) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
+const PHYSIQUE = 3;
+function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; E.auto.derapage = 1; if (E.gen < 2) return; noter('Nouvelle conduite, dérapage au frein : les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
 const oublierTemps = () => { E.record = 0; E.raccourci = false; E.records = []; E.champion = null; E.hist.forEach(h => { h[3] = 0; }); };
 // D'où viennent les points d'une voiture : [raison, points]
 function compter(b) {
@@ -237,7 +237,7 @@ function clavier() { // [volant, gaz] de la personne, à chaque pas de la simula
   if (!suivie || !suivie.humain) return null;
   const m = [...navigator.getGamepads?.() || []].find(q => q && q.axes.length), axe = m && Math.abs(m.axes[0]) > 0.08 ? m.axes[0] : 0, pedales = m && m.mapping === 'standard' ? m.buttons[7].value - m.buttons[6].value : 0;
   const cote = (touches.has('d') ? 1 : 0) - (touches.has('g') ? 1 : 0), r = (cote ? 2.5 : 4) * S.DT; braque = E.touchesToi ? cote : braque + S.borne(cote - braque, -r, r);
-  return [axe || braque, pedales || (touches.has('h') ? 1 : 0) - (touches.has('b') ? 1 : 0)];
+  return [axe || braque, pedales || (touches.has('b') ? -1 : touches.has('h') ? 1 : 0)];
 }
 
 function avancer(dt) {

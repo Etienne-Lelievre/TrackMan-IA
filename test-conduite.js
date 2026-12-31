@@ -5,14 +5,15 @@ const lancer = (points, options, auto, conduire, depart) => { // une voiture seu
   const p = S.creerPiste(points, 14, options.sauts, { ouvert: true, ...options }), m = new S.Monde(p, { ...S.AUTO, ...auto }, [{ ...S.cerveauNeuf(7, 8), humain: true }], { duree: 6 }), v = m.voitures[0];
   if (depart) depart(v, p); while (!m.fini && !v.mort) { m.pas(conduire(v, m)); if (m.suivi) m.suivi(v); } return { v, p, m };
 };
-// Dérapage : trop vite et volant à fond, elle glisse, perd de la vitesse et élargit ; à petite allure ou volant doux, non.
-const PLAINE = { sauts: true, elements: [] }, virage = (vitesse, volant, derapage, duree = 1) => {
-  let max = 0, r = {}; const p = lancer([[0, -300, 0], [0, 0, 0], [0, 300, 0], [0, 600, 0]].map(q => [...q, 0, 0, 120]), PLAINE, { derapage }, (v, m) => { max = Math.max(max, Math.abs(v.glisse)); if (m.t >= duree && !r.t) r = { t: m.t, v: v.v, cap: Math.abs(v.a + v.glisse) }; return [m.t < duree ? volant : 0, 0]; }, v => { v.v = vitesse; });
+// Dérapage : un coup de frein en tournant le lance, il tient volant tourné, serre le virage et coûte de la vitesse. Sans frein, trop lente ou hors de la route, rien.
+const PLAINE = { sauts: true, elements: [] }, virage = (vitesse, volant, derapage, frein = 0.2, sol = 0) => {
+  let max = 0, r = {}; const p = lancer([[0, -300, 0], [0, 0, 0], [0, 300, 0], [0, 600, 0]].map(q => [...q, sol, 0, 120]), PLAINE, { derapage }, (v, m) => { max = Math.max(max, Math.abs(v.glisse)); if (m.t >= 1 && !r.t) r = { t: m.t, v: v.v, cap: Math.abs(v.a + v.glisse) }; return [m.t < 1 ? volant : 0, m.t > 0.2 && m.t < 0.2 + frein ? -1 : 0.6]; }, v => { v.v = vitesse; });
   return { max, ...r, fin: p.v.glisse };
 };
-const vite = virage(55, 1, 1), sans = virage(55, 1, 0), doux = virage(55, 0.06, 1), lent = virage(15, 1, 1);
-assert(vite.max > 0.4, 'à 200 km/h, volant à fond, elle devrait déraper'); assert(vite.v < sans.v - 3 && vite.cap < sans.cap, 'déraper fait perdre de la vitesse et élargit');
-assert(Math.abs(vite.fin) < 0.01, 'volant relâché, elle se redresse'); assert(!sans.max && !doux.max && !lent.max, 'pas de dérapage sans excès');
+const frein = virage(50, 1, 1), sans = virage(50, 1, 0);
+assert(frein.max > 0.5, 'un coup de frein en tournant lance le dérapage'); assert(frein.cap > sans.cap * 1.1 && frein.v < sans.v - 2 && frein.v > 30, 'il serre le virage et coûte un peu de vitesse');
+assert(Math.abs(frein.fin) < 0.01, 'volant relâché, elle se redresse');
+for (const [r, quoi] of [[virage(58, 1, 1, 0), 'sans frein, même très vite'], [virage(58, 0, 1), 'tout droit'], [virage(20, 1, 1), 'trop lente'], [virage(50, 1, 1, 0.2, 3), 'sur la glace'], [sans, 'curseur à 0']]) assert(!r.max, 'pas de dérapage : ' + quoi);
 // À plat : l'herbe est au niveau de la route la plus basse, et aucun creux ne descend dessous
 for (const c of S.CIRCUITS) { const p = S.creerPiste(c.points, c.largeur, c.sauts, { ...c, trace: true }); assert.strictEqual(p.sol, Math.min(...c.points.map(q => q[2] || 0))); assert(Math.min(...p.base) === p.sol, c.nom + ' : la route devrait toucher l\'herbe'); }
 // Marches : depuis l'herbe, elle vise une route à la hauteur h, posée à côté d'un bout de route au sol
