@@ -3,7 +3,7 @@
    Un point : [x, z, hauteur, sol jusqu'au suivant, dévers, largeur], voir creerPiste dans sim.js. */
 'use strict';
 (function (G) {
-  const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 900, HAUT = 80, DEVERS = 60;
+  const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 900, HAUT = 80, DEVERS = 90;
   const r1 = x => Math.round(x * 10) / 10;
   const point = (x, z, h = 0, sol = 0, devers = 0, largeur = 0) => [r1(borne(x, -LIMITE, LIMITE)), r1(borne(z, -LIMITE, LIMITE)), r1(borne(h, 0, HAUT)), sol, devers, largeur];
 
@@ -13,12 +13,12 @@
     return l.map(q => { const p = q.slice(0, 6); if (p[3] && !(p[3] === 1 || S.SOLS[p[3]])) p[3] = 0; if (p[4]) p[4] = borne(p[4], -DEVERS, DEVERS); if (p[5]) p[5] = borne(p[5], 6, 40); return p; });
   }
   const angle180 = a => ((Math.round(a) + 180) % 360 + 360) % 360 - 180;
-  const TAILLES = { cp: [0, 0, 0], turbo: [5, 2, 40], bloc: [3, 1, 12] }; // largeur d'origine, minimum, maximum
+  const TAILLES = { cp: [0, 0, 0], turbo: [5, 2, 40], bloc: [3, 1, 12], mur: [24, 2, 300] }, MUR = { ecart: 200, haut: [2, 0.5, 10] }; // largeur d'origine, minimum, maximum
   const lireElements = l => !Array.isArray(l) ? null : l.filter(q => q && Object.hasOwn(TAILLES, q.t) && Number.isFinite(q.u) && q.u >= 0).slice(0, 200)
-    .map(q => ({ t: q.t, u: q.u, ...(q.t === 'turbo' && +q.a ? { a: angle180(+q.a) } : {}), e: q.t === 'cp' ? 0 : borne(+q.e || 0, -20, 20), l: q.t === 'cp' ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
+    .map(q => ({ t: q.t, u: q.u, ...((q.t === 'turbo' || q.t === 'mur') && +q.a ? { a: angle180(+q.a) } : {}), ...(q.t === 'mur' ? { h: borne(+q.h || MUR.haut[0], MUR.haut[1], MUR.haut[2]) } : {}), e: q.t === 'cp' ? 0 : borne(+q.e || 0, ...(q.t === 'mur' ? [-MUR.ecart, MUR.ecart] : [-20, 20])), l: q.t === 'cp' ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
 
   /* ---------- Éléments posés sur la route ---------- */
-  const lieu = (p, q) => { const i = p.place(q.u), e = q.e || 0; return { i, x: p.x[i] - p.dz[i] * e, z: p.z[i] + p.dx[i] * e, y: p.h[i] - (p.dev ? e * p.dev[i] : 0) }; };
+  const lieu = (p, q) => { const i = p.place(q.u), e = q.e || 0; if (Math.abs(e) > p.demi[i] + S.BORDURE) return { i, x: p.x[i] - p.dz[i] * e, z: p.z[i] + p.dx[i] * e, y: p.sol }; const [x, y, z] = S.lieu(p, i, e); return { i, x, y, z }; }; // un mur peut être à côté de la route, dans l'herbe
   function proche(p, x, z, y) { // morceau de route le plus proche ; y, si on le donne, départage deux étages
     let m = 0, d = Infinity; for (let i = 0; i < p.n; i++) { const c = (p.x[i] - x) ** 2 + (p.z[i] - z) ** 2 + (y === undefined ? -p.h[i] / 100 : 4 * (p.h[i] - y) ** 2); if (c < d) { d = c; m = i; } } return m;
   }
@@ -82,7 +82,7 @@
   function poserSur(p, P, i, profil) {
     const m = profil[profil.length - 1][0] / p.pas, de = p.ouvert ? p.depart : 0, a = p.ouvert ? p.arrivee : p.n; if (a - de < m + 12) throw new Error(`cette pièce fait ${Math.round(m * p.pas)} m, le circuit est trop court`);
     const d = Math.round(borne(i - m / 2, de + 4, a - 4 - m)), places = P.map((_, j) => p.place(j)), avant = P.filter((_, j) => !j || places[j] < d - 5), fin = p.ouvert ? P.length - 1 : -1, apres = P.filter((_, j) => j && (places[j] > d + m + 5 && places[j] > d || j === fin));
-    const solEn = k => p.trou[k] ? 1 : p.sols ? p.sols[k] : 0, neufs = profil.map(([l, h, sol = 0, e = 0], j) => { const k = Math.min(p.n - 1, d + Math.round(l / p.pas)), s = solEn(k); return point(p.x[k] - p.dz[k] * e, p.z[k] + p.dx[k] * e, p.base[k] + h, sol || (s === 1 && j < profil.length - 1 ? 0 : s), Math.round(Math.atan(p.dev ? p.dev[k] : 0) / RAD), largeurEn(p, k)); });
+    const solEn = k => p.trou[k] ? 1 : p.sols ? p.sols[k] : 0, neufs = profil.map(([l, h, sol = 0, e = 0], j) => { const k = Math.min(p.n - 1, d + Math.round(l / p.pas)), s = solEn(k); return point(p.x[k] - p.dz[k] * e, p.z[k] + p.dx[k] * e, p.base[k] + h, sol || (s === 1 && j < profil.length - 1 ? 0 : s), Math.round(p.angle[k]), largeurEn(p, k)); });
     if (avant.length + neufs.length + apres.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     return { points: [...avant, ...neufs, ...apres], de: avant.length, a: avant.length + neufs.length - 1 };
   }
@@ -101,7 +101,7 @@
   function couper(p, P, i) {
     const k = Math.min(P.length - 1, Math.floor(p.u[i])), tous = P.map((_, j) => j), pres = tous.find(j => Math.abs(p.place(j) - i) * p.pas < 8); if (pres !== undefined) return { points: P, j: pres };
     if (P.length >= MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
-    return { points: [...P.slice(0, k + 1), point(p.x[i], p.z[i], p.base[i], P[k][3] || 0, Math.round(Math.atan(p.dev ? p.dev[i] : 0) / RAD), largeurEn(p, i)), ...P.slice(k + 1)], j: k + 1 };
+    return { points: [...P.slice(0, k + 1), point(p.x[i], p.z[i], p.base[i], P[k][3] || 0, Math.round(p.angle[i]), largeurEn(p, i)), ...P.slice(k + 1)], j: k + 1 };
   }
   // Change le sol entre deux morceaux de la route.
   function peindreSol(p, P, i0, i1, sol) {
@@ -155,7 +155,7 @@
     const vus = new Set(), choix = [];
     for (const g of [15, 35, 60, 90, 130, 180]) {
       const ia = Math.max(deb, i - Math.round((long + g) / p.pas)), ib = Math.min(fin, i + Math.round((long + g) / p.pas)), k = ia + ',' + ib; if (vus.has(k) || p.trou[ia] || p.trou[ib]) continue; vus.add(k);
-      const pres = c => { let m = -1; places.forEach((l, j) => { if (Math.abs(l - c) * p.pas < 8 && !(P[j][3] === 1 && c === ia)) m = j; }); return m; }, ja = pres(ia), jb = pres(ib), neuf = c => point(p.x[c], p.z[c], p.base[c], p.sols ? p.sols[c] : 0, Math.round(Math.atan(p.dev ? p.dev[c] : 0) / RAD), largeurEn(p, c));
+      const pres = c => { let m = -1; places.forEach((l, j) => { if (Math.abs(l - c) * p.pas < 8 && !(P[j][3] === 1 && c === ia)) m = j; }); return m; }, ja = pres(ia), jb = pres(ib), neuf = c => point(p.x[c], p.z[c], p.base[c], p.sols ? p.sols[c] : 0, Math.round(p.angle[c]), largeurEn(p, c));
       const A = ja >= 0 ? P[ja] : neuf(ia), B = jb >= 0 ? P[jb] : neuf(ib), avant = [...P.filter((_, j) => places[j] < ia - 4 && j !== ja), A], apres = [B, ...P.filter((_, j) => places[j] > ib + 4 && j !== jb)]; if (A === B) continue;
       cle(A, cap(ja >= 0 ? places[ja] : ia)); const reste = [avant.slice(0, -1), apres.slice(1)], r = relier(avant, n0, phi, reste, 30); if (!r) continue; cle(n1, sortie);
       const s = relier([...r.Q, ...N], B, cap(jb >= 0 ? places[jb] : ib), [...reste, r.Q.slice(avant.length - 1)], 30); if (!s) continue;
@@ -212,10 +212,10 @@
     if (n < 0 && R.points.length > 6) { const Q = combler(R, R, o, true); if (Q) { ferme = true; R = { ...R, points: Q }; } }
     return { ...R, libres: reste, devant, ferme, de, a: Math.min(R.points.length - 1, de + a0 - (cote ? cible.points.length - 1 : 0)) };
   }
-  // La piste d'un morceau, pour le dessiner : un bout de route droite invisible de chaque côté donne la bonne direction à ses extrémités.
+  // La piste d'un morceau, pour le dessiner et pour y rouler : un bout de route droite invisible de chaque côté donne la bonne direction à ses extrémités.
   function pisteLibre(F, largeur, sol = 0, herbe = sol) { // sol : la hauteur ajoutée au morceau ; herbe : jusqu'où descendent ses piliers
     const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0], P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)].map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; });
-    const p = S.creerPiste(P, largeur, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true }); p.depart = p.place(1); p.arrivee = p.place(P.length - 2); p.sol = herbe; return p;
+    const p = S.creerPiste(P, largeur, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true, solide: true }); p.depart = p.place(1); p.arrivee = p.place(P.length - 2); p.sol = herbe; for (let i = 0; i < p.n; i++) if (i < p.depart || i > p.arrivee) p.trou[i] = 1; return p; // rien au-delà de ses bouts
   }
   function lireLibres(l) { // relecture : ce qui est illisible est laissé de côté
     return (Array.isArray(l) ? l : []).slice(0, 60).map(F => { if (!F || !Array.isArray(F.points) || F.points.length < 2 || F.points.length > MAX_POINTS || ![F.c0, F.c1].every(Number.isFinite) || !F.points.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
@@ -281,6 +281,12 @@
   const composees = { // s : 1 à droite, -1 à gauche
     vrille: (P, { angle, longueur }, s) => { const n = P.length, Q = ligne(P, { longueur, n: 4 }); [s * angle, 0, -s * angle, 0].forEach((d, j) => { Q[n + j][4] = d; }); return Q; },
     escargot: (P, { rayon, tours, montee }, s) => { const n = Math.round(tours * 4), fin = Math.max(18, rayon - tours * 26); for (let k = 0; k < n; k++) P = virage(P, { angle: s * 90, rayon: rayon + (fin - rayon) * k / Math.max(1, n - 1), montee: montee / n, devers: 15 }); return ligne(P, { longueur: rayon + 40 }); },
+    // Une route qui se couche peu à peu jusqu'à `devers`, puis se redresse. angle 0 : tout droit sur `longueur`.
+    mur: (P, { angle = 0, rayon, montee = 0, devers, longueur = 0, elan = Math.max(20, devers) }, s) => {
+      const plie = d => { P = ligne(P, { longueur: elan, n: 1 }); P[P.length - 1][4] = s * d || 0; }; plie(devers); // d'un seul tenant : la route se couche sans à-coup
+      if (angle) P = virage(P, { angle: s * angle, rayon, montee, devers }); else { const n = P.length; P = ligne(P, { longueur, montee }); for (let k = n; k < P.length; k++) P[k][4] = s * devers; }
+      plie(0); return P;
+    },
     serpentin: (P, { nombre, longueur, rayon }) => { for (let k = 0; k < nombre; k++) P = ligne(virage(P, { angle: k & 1 ? -180 : 180, rayon }), { longueur }); return P; },
     resserre: (P, { rayon }, s) => virage(virage(virage(P, { angle: s * 45, rayon: rayon * 1.8 }), { angle: s * 45, rayon: rayon * 1.3 }), { angle: s * 60, rayon }),
     decale: (P, { angle, rayon }, s) => virage(virage(P, { angle: s * angle, rayon }), { angle: -s * angle, rayon }),
@@ -363,11 +369,11 @@
       else if (s.vitesse > max) dit(`Un saut demande ${Math.round(s.vitesse)} km/h, la voiture en fait ${Math.round(max)} au plus${p.turbos ? ' avec un turbo' : ''}. Raccourcis le trou${p.turbos ? ' ou monte le tremplin' : ', monte le tremplin ou pose un turbo avant'}.`, s.i);
     }
     if (p.trou[p.depart]) dit('Le départ est au-dessus d\'un trou.', p.depart); if (p.ouvert && p.trou[p.arrivee]) dit('L\'arrivée est au-dessus d\'un trou.', p.arrivee);
-    for (const q of elements || []) { const i = p.place(q.u); if (p.trou[i]) dit(q.t === 'cp' ? 'Un checkpoint est au-dessus d\'un trou : il faudra le traverser en vol.' : 'Un turbo ou un bloc est au-dessus d\'un trou.', i); }
+    for (const q of elements || []) { const i = p.place(q.u); if (p.trou[i] && q.t !== 'mur') dit(q.t === 'cp' ? 'Un checkpoint est au-dessus d\'un trou : il faudra le traverser en vol.' : 'Un turbo ou un bloc est au-dessus d\'un trou.', i); }
     for (const b of p.blocs) if (b.r * 2 + 3.6 > p.demi[b.i] * 2 - Math.max(0, Math.abs(S.ecart(p, b.i, b.x, b.z)) + b.r - p.demi[b.i])) dit('Un bloc bouche presque toute la route.', b.i);
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, MUR, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

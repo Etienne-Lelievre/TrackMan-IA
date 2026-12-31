@@ -32,4 +32,35 @@ for (const [e, tombe] of [[7.5, false], [9.2, true]]) { const { m, v } = poser(p
 // Turbos tournés : tout droit il lance, à contresens il freine, de travers il pousse du côté où il pointe.
 { const essai = a => { const { m, v } = poser(piste(LIGNE(0), { elements: [{ t: 'turbo', u: 2, e: 0, l: 8, ...(a && { a }) }] }), 0, -15, 0, 30); let vMax = 0; for (let k = 0; k < 50; k++) { m.pas([0, 0]); vMax = Math.max(vMax, v.v); } return { x: v.x, v: v.v, vMax }; };
   const droit = essai(0), contre = essai(180), d = essai(90), g = essai(-90), rien = essai(1); assert(droit.vMax > 39, 'lancée à ' + droit.vMax); pres(rien.vMax, droit.vMax, 0.5, 'presque droit'); assert(contre.v < 15, 'freinée à ' + contre.v); assert(Math.abs(droit.x) < 0.01); assert(d.x < -2 && g.x > 2, `poussée de côté : ${d.x}, ${g.x}`); pres(d.x, -g.x, 0.02, 'symétrique'); }
+
+// Route en mur : à 90°, lancée, elle roule dessus à plat contre la route ; au pas, elle glisse vers le bas et finit dans l'herbe.
+const vertical = (d, o) => piste([0, 0, 0, d * 0.33, d * 0.66, d, d, d, d, d * 0.66, d * 0.33, 0, 0].map((a, k) => [0, k * 40, 0, 0, a]), { bords: true, ...o });
+const suivre = (p, i, v0, n, cible = 0, pas = () => {}, auto = {}) => { // une voiture qui suit la route à `cible` m du milieu, à la vitesse v0
+  const { m, v } = poser(p, 0, 0, 0, v0); m.auto = { ...S.AUTO, ...auto }; [v.x, v.y, v.z] = S.lieu(p, i, cible); Object.assign(v, { px: v.x, py: v.y, pz: v.z, a: Math.atan2(p.dx[i], p.dz[i]), idx: i, herbe: false }); m.asseoir(v);
+  for (let k = 0; k < n; k++) { const j = v.idx, c = p.ch ? p.ch[j] : 1, d = p.dev[j], R = m.repere(v), e = S.lateral(p, j, v.x, v.y, v.z) - cible, t = ((p.dx[j] * R.fz - p.dz[j] * R.fx) * c - d * R.fy) / Math.hypot(c, d); m.pas([S.borne(-e * 0.05 - t * 2, -1, 1), v.v < v0 ? 1 : 0]); pas(v, k); }
+  return v;
+};
+for (const d of [90, -90, 75]) { const p = vertical(d); let penche = 0, loin = 0, air = 0;
+  suivre(p, 5, 40, 560, 0, v => { penche = Math.max(penche, Math.acos(v.ny) * 57.3); loin = Math.max(loin, Math.abs(S.lateral(p, v.idx, v.x, v.y, v.z))); air += v.vol; }); assert(penche > Math.abs(d) - 1.5 && loin < 2.5 && !air, `mur à ${d}° : inclinée à ${penche}°, à ${loin} m du milieu, ${air} pas en l'air`);
+  const v = suivre(p, Math.round(240 / p.pas), 6, 240); assert(v.y < 2 && Math.abs(v.nx) < 0.5, `au pas sur un mur à ${d}°, elle devrait glisser en bas : ${v.y}`); }
+// On ne traverse pas une route en mur, ni par devant ni par derrière.
+for (const s of [-1, 1]) { const { m, v } = poser(vertical(90), s * 20, 240, -s * Math.PI / 2, 30); let k = 0; for (; k < 120; k++) m.pas([0, 1]); assert(v.x * s > 0, `route en mur traversée par ${s < 0 ? 'devant' : 'derrière'} : ${v.x}`); }
+
+// Murs posés : ils arrêtent, quels que soient l'angle, la vitesse et le mode ; à côté ou par-dessus, on passe.
+for (const sauts of [true, false]) for (const a of [90, 60]) for (const v0 of [15, 40, 80]) { const p = S.creerPiste(LIGNE(0), 14, sauts, { ouvert: true, elements: [{ t: 'mur', u: 2, e: 0, l: 30, a, h: 2 }] }), { m, v } = poser(p, 0, -30, 0, v0); if (!sauts) { v.herbe = false; v.idx = Math.round(170 / p.pas); m.asseoir(v); } for (let k = 0; k < 100 && !v.mort; k++) { m.pas([0, 1]); if (Math.abs(v.x) > 12) break; assert(v.z < v.x * -Math.tan((90 - a) / 57.3) + 1.5, `mur traversé à ${v0} m/s, tourné de ${a}°, sauts ${sauts} : ${v.x} ${v.z}`); } }
+{ const p = piste(LIGNE(0), { elements: [{ t: 'mur', u: 2, e: 5, l: 60, h: 1 }] }); { const { m, v } = poser(p, 0, -30, 0.25, 25); for (let k = 0; k < 90; k++) { m.pas([0, 0.6]); if (Math.abs(v.z) < 28) assert(v.x > -4.3, 'à travers le mur du bord : ' + v.x); } }
+  { const { m, v } = poser(p, 0, -30, 0, 30); for (let k = 0; k < 90; k++) m.pas([0, 0.5]); assert(v.z > 10 && v.v > 25, 'à côté du mur, elle passe'); } { const { m, v } = poser(p, -20, 0, Math.PI / 2, 30, 4); v.uy = 4; for (let k = 0; k < 40; k++) m.pas([0, 0]); assert(v.x > 0, 'au-dessus du mur, elle passe'); }
+  assert(S.rayon(p, 0, 0, -Math.PI / 2) < 5.5, 'les rayons voient le mur'); }
+
+// Routes à part : on roule dessus, on passe dessous, et le circuit ne change pas.
+{ const E = require('./editeur.js'), F = { points: [[60, -100, 0], [60, -50, 0], [60, 0, 6], [60, 50, 6], [60, 100, 6]], c0: 0, c1: 0, nom: 'ligne', o: {} }, q = E.pisteLibre(F, 14, 0, 0), sans = piste(LIGNE(0)), p = piste(LIGNE(0), { annexes: [q] }); assert.strictEqual(p.n, sans.n);
+  { const { m, v } = poser(p, 60, -120, 0, 25); let mou = 0; for (let k = 0; k < 260 && v.z < 55; k++) { m.pas([0, 1]); if (v.z > -40 && v.z < 60) mou += v.mou; } assert(v.z > 50 && Math.abs(v.y - 6) < 0.3 && !mou && v.annexe === q, `sur la route à part : ${v.z} ${v.y} ${mou}`); }
+  { const { m, v } = poser(p, 30, 70, Math.PI / 2, 30); for (let k = 0; k < 80; k++) m.pas([0, 1]); assert(v.x > 72 && v.y < 0.3, 'sous la route à part, elle passe : ' + v.x); } }
+
+// Tout à la fois, avec des IA au hasard : rien ne s'échappe et personne ne finit sous l'herbe. À pleine vitesse, un virage vertical se prend sans lâcher la route.
+{ const E = require('./editeur.js'); let P = E.ligne([[0, 0, 0], [0, 20, 0], [0, 40, 0], [0, 60, 0]], { longueur: 60 }); P = E.ligne(E.composees.mur(P, { angle: 180, rayon: 60, devers: 90 }, 1), { longueur: 60 });
+  const F = E.bloc(P => E.composees.mur(P, { longueur: 60, devers: 90 }, -1), 90, 60, 20), elements = [{ t: 'mur', u: 3, e: 3, l: 8, a: 70, h: 2 }, { t: 'mur', u: 2, e: -8, l: 90, h: 1 }, { t: 'mur', u: 9, e: 40, l: 60, h: 3 }, { t: 'turbo', u: 8, e: 0, l: 8, a: 20 }, { t: 'bloc', u: 9, e: 3, l: 3 }], o = { ouvert: true, doux: true, bords: true };
+  for (const sauts of [true, false]) { const p = S.creerPiste(P, 14, sauts, { ...o, elements, annexes: [E.pisteLibre(F, 14, 0)] }), m = new S.Monde(p, S.AUTO, Array.from({ length: 80 }, () => S.cerveauNeuf(7, 8, r, sauts)), { duree: 25, repeche: true });
+    while (!m.fini) { m.pas(); for (const v of m.voitures) assert(Number.isFinite(v.x + v.y + v.z + v.v + v.a + v.nx + v.fx) && v.v < 130 && v.y > p.sol - 1.5 && v.y < 60, `une voiture s'échappe : ${[v.x, v.y, v.z, v.v]}`); } }
+  for (const v0 of [25, 60, 75]) { const p = S.creerPiste(P, 14, true, { ...o, elements: [] }), i = p.place(5) - 8; let air = 0, penche = 0; const v = suivre(p, i, v0, 10000 / v0, 0, v => { air += v.vol; penche = Math.max(penche, Math.acos(v.ny) * 57.3); }, { vitesseMax: 110 }); assert(!air && !v.herbe && penche > 88, `virage vertical à ${v0} m/s : ${air} pas en l'air, ${penche}°, ${v.herbe}`); } }
 console.log('OK');
