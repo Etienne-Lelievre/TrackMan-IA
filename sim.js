@@ -77,7 +77,7 @@
       if (vraie[k] || vraie[(k + 1) % P]) { ch[i] = Math.max(1e-9, Math.cos(pli)); dev[i] = Math.sin(pli); } else dev[i] = Math.tan(pli);
       const type = ouvert && k === P - 1 ? 0 : points[ouvert ? k : j / 40 | 0][3] || 0; if (type === 1) trou[i] = sauts ? 1 : 0; else sols[i] = type;
     }
-    const sol = Math.min(...points.map(q => q[2] || 0)); for (let i = 0; i < n; i++) if (h[i] < sol) h[i] = sol; // l'herbe est au niveau du point le plus bas, et la courbe ne passe jamais dessous : la route y est posée à plat
+    const sol = Math.min(o.sol ?? Infinity, ...points.map(q => q[2] || 0), ...(o.libres || []).flatMap(F => F.points.map(q => q[2] || 0))); for (let i = 0; i < n; i++) if (h[i] < sol) h[i] = sol; // l'herbe est au niveau du point le plus bas, et la courbe ne passe jamais dessous : la route y est posée à plat
     const base = Float64Array.from(h), leve = i => (demi[i] + BORDURE) * Math.abs(dev[i]); // dévers : le bord intérieur, bordure comprise, garde sa hauteur, l'autre monte. Moyenne sur 16 m : pas de pli là où le dévers commence ou change de côté.
     if (dev.some(q => q)) for (let i = 0; i < n; i++) { let t = 0; for (let k = -4; k <= 4; k++) t += leve(ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n); h[i] = Math.max(base[i] + t / 9, sol + leve(i)); }
     const avant = i => i ? i - 1 : ouvert ? 0 : n - 1, apres = i => i < n - 1 ? i + 1 : ouvert ? i : 0;
@@ -115,7 +115,7 @@
         if (v > grille[b * W + a]) grille[b * W + a] = v;
       }
     } };
-    if (grille) { tracer(x, z, demi, 0, ouvert ? n - 1 : n, n); if (annexes) for (const q of annexes) for (let i = q.depart; i < q.arrivee; i++) if (!q.trou[i] && !q.trou[i + 1]) tracer(q.x, q.z, q.demi, i, i + 1, q.n); }
+    if (grille) { tracer(x, z, demi, 0, ouvert ? n - 1 : n, n); if (annexes) for (const q of annexes) for (let i = q.depart; i < q.arrivee + (q.ouvert ? 0 : 1); i++) if (!q.trou[i] && !q.trou[(i + 1) % q.n]) tracer(q.x, q.z, q.demi, i, i + 1, q.n); }
     let cases = null; // pour retrouver la route sous une voiture en vol : morceaux de piste par case de 8 m
     if (sauts && (grille || o.solide)) {
       cases = new Map();
@@ -159,19 +159,20 @@
         if (tour) rond(i, e, 0.7, 1.5);
       }
     }
+    const deTous = (l, c) => annexes ? [...l, ...annexes.flatMap(q => q[c] || [])] : l; // ce qui est posé sur les routes à part arrête aussi les voitures
     let pres = null; // blocs à regarder depuis chaque morceau ; les rayons les voient comme un bord
-    if (blocs.length && grille) {
+    if (blocs.length && (grille || o.solide)) {
       pres = Array.from({ length: n }, () => null);
-      for (const b of blocs) {
-        for (let k = -6 - Math.ceil(b.r / pas); k <= 6 + b.r / pas; k++) { const j = ouvert ? borne(b.i + k, 0, n - 1) : (b.i + k + n) % n; if (!(pres[j] ||= []).includes(b)) pres[j].push(b); }
-        const R = Math.ceil(b.r) + m, ca = Math.round(b.px - x0), cb = Math.round(b.pz - z0);
-        for (let w = Math.max(0, cb - R); w <= Math.min(H - 1, cb + R); w++) for (let a = Math.max(0, ca - R); a <= Math.min(W - 1, ca + R); a++) { const v = Math.hypot(a + x0 - b.px, w + z0 - b.pz) - b.r; if (v < grille[w * W + a]) grille[w * W + a] = v; }
-      }
+      for (const b of blocs) for (let k = -6 - Math.ceil(b.r / pas); k <= 6 + b.r / pas; k++) { const j = ouvert ? borne(b.i + k, 0, n - 1) : (b.i + k + n) % n; if (!(pres[j] ||= []).includes(b)) pres[j].push(b); }
+    }
+    if (grille) for (const b of deTous(blocs, 'blocs')) {
+      const R = Math.ceil(b.r) + m, ca = Math.round(b.px - x0), cb = Math.round(b.pz - z0);
+      for (let w = Math.max(0, cb - R); w <= Math.min(H - 1, cb + R); w++) for (let a = Math.max(0, ca - R); a <= Math.min(W - 1, ca + R); a++) { const v = Math.hypot(a + x0 - b.px, w + z0 - b.pz) - b.r; if (v < grille[w * W + a]) grille[w * W + a] = v; }
     }
     let casesM = null; // les murs, par case de 8 m ; les rayons les voient comme un bord
-    if ((murs.length || ronds.length) && !o.trace) {
+    const durs = o.trace ? [] : deTous([...murs, ...ronds], 'durs'); if (durs.length) {
       casesM = new Map();
-      for (const q of [...murs, ...ronds]) {
+      for (const q of durs) {
         const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, X = [Math.min(q.x, q.x2), Math.max(q.x, q.x2)], Z = [Math.min(q.z, q.z2), Math.max(q.z, q.z2)], r = q.r || MUR.epais / 2, m5 = 5 + (q.r || 0);
         for (let a = Math.floor((X[0] - m5) / 8); a <= Math.floor((X[1] + m5) / 8); a++) for (let b = Math.floor((Z[0] - m5) / 8); b <= Math.floor((Z[1] + m5) / 8); b++) { const k = a * 4096 + b; if (casesM.has(k)) casesM.get(k).push(q); else casesM.set(k, [q]); }
         for (let w = Math.max(0, Math.floor(Z[0] - z0 - m - r)); w <= Math.min(H - 1, Z[1] - z0 + m + r); w++) for (let a = Math.max(0, Math.floor(X[0] - x0 - m - r)); a <= Math.min(W - 1, X[1] - x0 + m + r); a++) { const u = a + x0 - q.x, v = w + z0 - q.z, t = borne((u * ex + v * ez) / l2, 0, 1), d = Math.hypot(u - ex * t, v - ez * t) - r; if (d < grille[w * W + a]) grille[w * W + a] = d; }
@@ -192,13 +193,14 @@
       return { de, vers, long, entree, avance, trajet, coupe: entree >= 0 && trajet / 0.75 < avance * pas };
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], vide: !!o.vide, demi, u, place: v => Math.max(debut, place(v)), dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], vide: !!o.vide, demi, u, place: v => Math.max(debut, place(v)), dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds] : null, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
       tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(Math.tan(pente[i])) * pas) };
     // Le bout de route ajouté avant le début n'est là que si le départ est tout près de lui, pour les voitures qui attendent ; de même après la fin.
     if (o.pose && ouvert) { if (!D || (depart - debut) * pas > ELAN) trou.fill(1, 0, debut); if (!A || (fini - arrivee) * pas > FUITE) trou.fill(1, fini + 1); }
     p.ch3 = !!(p.ch || annexes && annexes.some(q => q.ch));
     // Les arches, dans leur repère penché avec la route : A le long de la route, U vers la droite, N vers le haut. bord : du milieu à la face intérieure d'un poteau
     p.arches = [...new Set([...(manque.includes('depart') ? [] : [depart]), ...cps, ...(manque.includes(ouvert ? 'arrivee' : 'depart') ? [] : [arrivee])])].map(c => { const r = ch[c], d = dev[c], k = Math.sqrt(r * r + d * d), bord = demi[c] * k + PORTE.cote; return { x: x[c], y: h[c], z: z[c], A: [dx[c], 0, dz[c]], U: [-dz[c] * r / k, -d / k, dx[c] * r / k], N: [-dz[c] * d / k, r / k, dx[c] * d / k], bord, loin: (bord + 14) ** 2 }; });
+    if (annexes) p.arches.push(...annexes.flatMap(q => q.arches));
     if (cases && grille) { // les piliers à éviter dans l'herbe, par case de 8 m
       p.poteaux = new Map(); for (const q of [p, ...(annexes || [])].flatMap(q => piliers(q, 0, q.n))) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
     }
@@ -375,7 +377,7 @@
         const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, fort: false, effets: new Float64Array(7), agit: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
       });
-      this.vivantes = this.voitures.length; this.mobiles = piste.mobiles && piste.mobiles.map(q => placerMobile({ ...q }, 0));
+      this.vivantes = this.voitures.length; this.mobiles = [piste, ...(piste.annexes || [])].flatMap(q => q.mobiles || []).map(q => placerMobile({ ...q }, 0)); if (!this.mobiles.length) this.mobiles = null;
     }
     deplier(v) { // sur un mur, une voiture voit la route comme si elle était dépliée à plat : sa place et son cap sur cette route à plat, ou null
       const q = v.herbe ? v.annexe : this.piste, k = v.herbe ? v.iAnnexe : v.idx; if (!q || !q.ch || q.ch[k] === 1 || v.vol) return null;
@@ -437,8 +439,9 @@
         if (g > p.L / 2) g -= p.L; else if (g < -p.L / 2) g += p.L;
         if (!p.sauts) v.dist += g; v.tTour += DT; v.vMax = Math.max(v.vMax, v.v);
         const cote = lateral(p, mi, v.x, v.y, v.z), e = Math.abs(cote), demi = p.demi[mi]; if (!v.vol) v.sommeEcart += (v.herbe ? Math.min(e, demi) : e) * DT;
-        let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi || v.decolle > DECOLLE) || !!p.pres && this.heurter(v, mi);
-        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const q of p.turbos[mi]) { if (q.raide) { this.surPlaque(v, q, mi, cote); continue; } const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l && this.declencher(v, q, Math.sin(v.a) * q.dx + Math.cos(v.a) * q.dz)) { v.versY = NaN; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
+        let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi || v.decolle > DECOLLE) || !!p.pres && this.heurter(v, mi, p);
+        const apart = v.herbe && !v.vol ? v.annexe : null, k = v.iAnnexe; if (apart) { if (apart.pres && this.heurter(v, k, apart)) perdue = true; if (apart.turbos && apart.turbos[k]) this.plaques(v, apart, k, lateral(apart, k, v.x, v.y, v.z)); } // sur une route à part
+        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) this.plaques(v, p, mi, cote);
         const pres = Z && Z[mi]; if (pres && e <= demi && !v.vol && !v.herbe) for (const k of pres) { // chaque zone compte une fois par tour
           const q = this.zones[k], ex = v.x - q.x, ez = v.z - q.z; if (v.vues[k] === v.tours || ex * ex + ez * ez > q.r * q.r) continue;
           v.vues[k] = v.tours; v.ptsZones += q.p; if (q.p > 0) v.zPlus++; else v.zMoins++;
@@ -460,12 +463,15 @@
       }
       this.fini = this.t >= o.duree || !this.vivantes || (!!o.tours && this.voitures.every(v => v.arrivee || v.mort));
     }
+    plaques(v, p, mi, cote) { // les plaques de la route p, au morceau mi
+      for (const q of p.turbos[mi]) { if (q.raide) { this.surPlaque(v, q, mi, cote, p); continue; } const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l && this.declencher(v, q, Math.sin(v.a) * q.dx + Math.cos(v.a) * q.dz)) { v.versY = NaN; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
+    }
     declencher(v, q, sens) { // la voiture passe sur une plaque. Vrai si c'est un turbo
       const P = PLAQUES[q.t]; if (P.duree) { const k = P.effet || (sens < 0 ? 1 : 0); if (!P.effet) v.effets[1 - k] = 0; v.effets[k] = P.duree; v.agit = Math.max(v.agit, P.duree); return false; }
       if (q.t === 'reinit') { v.effets.fill(0); v.agit = 0; return false; } v.fort = q.t === 'super'; v.turbo = (v.fort ? SUPER : TURBO).duree; return true;
     }
-    surPlaque(v, q, i, e) { // un turbo sur un mur : tout se compte le long de la route
-      const p = this.piste, k = Math.sqrt(p.ch[q.i] ** 2 + p.dev[q.i] ** 2); let l = i - q.i; if (l > p.n / 2) l -= p.n; else if (l < -p.n / 2) l += p.n;
+    surPlaque(v, q, i, e, p) { // un turbo sur un mur : tout se compte le long de la route
+      const k = Math.sqrt(p.ch[q.i] ** 2 + p.dev[q.i] ** 2); let l = i - q.i; if (l > p.n / 2) l -= p.n; else if (l < -p.n / 2) l += p.n;
       l = l * p.pas + abscisse(p, i, v.x, v.z) - i * p.pas; const w = (e - q.e) * k, C = Math.cos(q.a), N = Math.sin(q.a); if (Math.abs(l * C + w * N) > q.long || Math.abs(w * C - l * N) > q.l) return;
       if (!this.declencher(v, q, (v.fx * p.dx[q.i] + v.fz * p.dz[q.i]) * C)) return; v.versX = v.versZ = 0; v.versY = NaN; if (!q.tourne) return;
       const c = p.ch[q.i] / k, d = p.dev[q.i] / k; v.versX = p.dx[q.i] * C - p.dz[q.i] * c * N; v.versY = -d * N; v.versZ = p.dz[q.i] * C + p.dx[q.i] * c * N;
@@ -487,8 +493,8 @@
       if (this.o.tours && v.tours >= this.o.tours && !v.arrivee) v.arrivee = this.t - apres;
       if (v.arrivee && (this.piste.ouvert || !this.o.course)) { v.bloque = Infinity; }
     }
-    heurter(v, i) { // un bloc de 2 m de haut : on peut sauter par-dessus
-      const p = this.piste, l = p.pres[i]; if (l) for (const b of l) if (b.raide ? (v.x - b.x) ** 2 + (v.y - b.y) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 : (v.x - b.x) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 && (!p.sauts || v.y < b.y + 2 && v.y > b.y - 3)) return true;
+    heurter(v, i, p) { // un bloc de 2 m de haut : on peut sauter par-dessus
+      const l = p.pres[i]; if (l) for (const b of l) if (b.raide ? (v.x - b.x) ** 2 + (v.y - b.y) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 : (v.x - b.x) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 && (!p.sauts || v.y < b.y + 2 && v.y > b.y - 3)) return true;
       return false;
     }
     libre(i) { // premier morceau de route sans bloc en son milieu, à partir de i

@@ -69,6 +69,11 @@ for (const sauts of [true, false]) for (const a of [90, 60]) for (const v0 of [1
   { const { m, v } = poser(p, 60, -120, 0, 25); let mou = 0; for (let k = 0; k < 260 && v.z < 55; k++) { m.pas([0, 1]); if (v.z > -40 && v.z < 60) mou += v.mou; } assert(v.z > 50 && Math.abs(v.y - 6) < 0.3 && !mou && v.annexe === q, `sur la route à part : ${v.z} ${v.y} ${mou}`); }
   { const { m, v } = poser(p, 30, 70, Math.PI / 2, 30); for (let k = 0; k < 80; k++) m.pas([0, 1]); assert(v.x > 72 && v.y < 0.3, 'sous la route à part, elle passe : ' + v.x); } }
 
+// Ce qui est posé sur une route à part agit comme sur le circuit : turbo, bloc, mur, sol, obstacle mobile.
+{ const E = require('./editeur.js'), F = l => ({ points: [[60, -100, 0], [60, 0, 0], [60, 100, 0], [60, 200, 0]], c0: 0, c1: 0, elements: l }), aller = (l, sol) => { const f = F(l); if (sol) f.points[1][3] = sol; const p = piste(LIGNE(0), { annexes: [E.pisteLibre(f, 14)] }), { m, v } = poser(p, 60, -80, 0, 30); let vMax = 0; for (let k = 0; k < 500 && v.z < 180 && !v.mort; k++) { m.pas([0, 1]); vMax = Math.max(vMax, v.v); } return { m, v, vMax }; }, rien = aller([]);
+  assert(rien.v.z > 180 && rien.v.annexe, 'sans rien, elle passe'); assert(aller([{ t: 'super', u: 1, e: 0, l: 8 }]).vMax > rien.vMax + 5, 'le turbo pousse'); assert(aller([{ t: 'bloc', u: 1.5, e: 0, l: 4 }]).v.z < 160, 'le bloc arrête');
+  const mur = aller([{ t: 'mur', u: 1.5, e: 0, l: 12, h: 3, a: 90 }]); assert(mur.v.z < 160, 'le mur arrête : ' + mur.v.z); assert(aller([{ t: 'tourniquet', u: 1.5, e: 0, l: 12, v: 10 }]).m.mobiles.length === 1); assert(aller([], 4).vMax < rien.vMax, 'la boue ralentit'); }
+
 // Tout à la fois, avec des IA au hasard : rien ne s'échappe et personne ne finit sous l'herbe. À pleine vitesse, un virage vertical se prend sans lâcher la route.
 { const E = require('./editeur.js'); let P = E.ligne([[0, 0, 0], [0, 20, 0], [0, 40, 0], [0, 60, 0]], { longueur: 60 }); P = E.ligne(E.composees.mur(P, { angle: 180, rayon: 60, devers: 90 }, 1), { longueur: 60 });
   const F = E.bloc(P => E.composees.mur(P, { longueur: 60, devers: 90 }, -1), 90, 60, 20), elements = [{ t: 'mur', u: 3, e: 3, l: 8, a: 70, h: 2 }, { t: 'mur', u: 2, e: -8, l: 90, h: 1 }, { t: 'mur', u: 9, e: 40, l: 60, h: 3 }, { t: 'turbo', u: 8, e: 0, l: 8, a: 20 }, { t: 'bloc', u: 9, e: 3, l: 3 }], o = { ouvert: true, doux: true, bords: true };
