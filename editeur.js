@@ -218,7 +218,7 @@
   }
   function lireLibres(l) { // relecture : ce qui est illisible est laissé de côté
     return (Array.isArray(l) ? l : []).slice(0, 60).map(F => { if (!F || !Array.isArray(F.points) || F.points.length < 2 || F.points.length > MAX_POINTS || ![F.c0, F.c1].every(Number.isFinite) || !F.points.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
-      return { points: F.points.map(q => point(q[0], q[1], q[2], q[3] === 1 || S.SOLS[q[3]] ? q[3] : 0, borne(q[4] || 0, -DEVERS, DEVERS), q[5] ? borne(q[5], 6, 40) : 0)), c0: F.c0, c1: F.c1, nom: typeof F.nom === 'string' ? F.nom : 'bloc', o: F.o && typeof F.o === 'object' ? F.o : {} }; }).filter(Boolean);
+      return { points: F.points.map(q => point(q[0], q[1], q[2], q[3] === 1 || S.SOLS[q[3]] ? q[3] : 0, borne(q[4] || 0, -DEVERS, DEVERS), q[5] ? borne(q[5], 6, 40) : 0)), c0: F.c0, c1: F.c1, nom: typeof F.nom === 'string' ? F.nom : 'assemblage', o: F.o && typeof F.o === 'object' ? F.o : {} }; }).filter(Boolean);
   }
 
   /* ---------- Pièces composées ---------- */
