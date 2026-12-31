@@ -340,9 +340,9 @@
       c.fillStyle = fond; c.fillRect(0, 0, 1024, 128); if (damier) for (const x of [0, 800]) for (let a = 0; a < 7; a++) for (let b = 0; b < 4; b++) { c.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; c.fillRect(x + a * 32, b * 32, 32, 32); }
       c.fillStyle = '#fff'; c.font = '700 86px "Saira Semi Condensed", "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(mot, 512, 68);
       const tex = image(t);
-      const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: damier ? '#10222e' : fond }), l = p.demi[i] * 2, L = l + 2.4;
+      const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: damier ? '#10222e' : fond }), l = p.demi[i] * 2 * (p.dev ? Math.hypot(1, p.dev[i]) : 1), L = l + S.PORTE.cote * 2 + 0.8; // l : largeur de la route, mesurée le long du dévers
       for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 8.4, 1.2), mat); m.position.set(s * (L / 2), 4.2, 0); m.castShadow = true; g.add(m); }
-      const face = new THREE.MeshBasicMaterial({ map: tex }), ban = new THREE.Mesh(new THREE.BoxGeometry(L + 0.8, 2.2, 1.2), [mat, mat, mat, mat, face, face]); ban.position.y = 7.4; ban.castShadow = true; g.add(ban);
+      const face = new THREE.MeshBasicMaterial({ map: tex }), ban = new THREE.Mesh(new THREE.BoxGeometry(L + 0.8, 2.2, 1.2), [mat, mat, mat, mat, face, face]); ban.position.y = S.PORTE.haut + 1.1; ban.castShadow = true; g.add(ban);
       if (damier) { const d = document.createElement('canvas'); d.width = 256; d.height = 32; const k = d.getContext('2d'); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { k.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; k.fillRect(a * 16, b * 16, 16, 16); }
         const dm = new THREE.Mesh(new THREE.PlaneGeometry(l, l / 8), new THREE.MeshLambertMaterial({ map: image(d) })); dm.rotation.x = -Math.PI / 2; dm.position.y = 0.06; dm.receiveShadow = true; g.add(dm); }
       g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = Math.atan(p.dev[i]); G.add(g);
