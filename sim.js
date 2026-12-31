@@ -7,8 +7,8 @@
   const GRAVITE = 20, EMPATTEMENT = 2.8, BRAQUAGE = 0.45, TRAINEE = 0.003;
   // La route est une dalle de 1,6 m d'épaisseur, avec 1,6 m de bordure de chaque côté (mode sauts). Depuis l'herbe, une voiture monte une marche de 30 cm au plus ; plus haut, elle bute contre le flanc, et passe dessous dès qu'il y a 1,2 m de vide.
   const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2;
-  // L'ouverture d'une arche (départ, checkpoint, arrivée) : ses poteaux sont à 0,8 m du bord de la route, son bandeau à 6,3 m de haut. scene.js la dessine avec ces mêmes nombres.
-  const PORTE = { cote: 0.8, haut: 6.3 };
+  // Une arche (départ, checkpoint, arrivée) : ses poteaux ronds sont à 0,8 m du bord de la route, son bandeau à 6,3 m de haut. Elle est solide, et scene.js la dessine avec ces mêmes nombres.
+  const PORTE = { cote: 0.8, haut: 6.3, rayon: 0.4, bandeau: 2.2, epais: 1.2 };
   // Dérapage, comme dans Trackmania : freiner à fond en tournant fort, à plus de `depart` m/s et sur la route, pendant plus de `delai` s. L'arrière part alors peu à peu (`vers` rad/s, à partir de `plein` m/s ; moins si elle va moins vite). Un freinage court ou volant droit ne fait rien.
   // Frein lâché, volant gardé, l'angle se referme doucement (`tenu` rad/s) ; volant relâché, contre-braqué ou sous `fin` m/s, il se referme vite (`retour`). angle : au plus (rad) ; serre : part de virage en plus à cet angle.
   const GLISSE = { depart: 90 / 3.6, plein: 140 / 3.6, fin: 70 / 3.6, delai: 0.2, vers: 1.6, tenu: 0.25, retour: 1.8, angle: 0.45, serre: 0.1 };
@@ -167,6 +167,8 @@
     const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, demi, u, place, dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
       tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(Math.tan(pente[i])) * pas) };
     p.ch3 = !!(p.ch || annexes && annexes.some(q => q.ch));
+    // Les arches, dans leur repère penché avec la route : A le long de la route, U vers la droite, N vers le haut. bord : du milieu à la face intérieure d'un poteau
+    p.arches = [...new Set([...controles, arrivee])].map(c => { const r = ch[c], d = dev[c], k = Math.sqrt(r * r + d * d), bord = demi[c] * k + PORTE.cote; return { x: x[c], y: h[c], z: z[c], A: [dx[c], 0, dz[c]], U: [-dz[c] * r / k, -d / k, dx[c] * r / k], N: [-dz[c] * d / k, r / k, dx[c] * d / k], bord, loin: (bord + 14) ** 2 }; });
     if (cases && grille) { // les piliers à éviter dans l'herbe, par case de 8 m
       p.poteaux = new Map(); for (const q of [p, ...(annexes || [])].flatMap(q => piliers(q, 0, q.n))) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
     }
@@ -579,6 +581,7 @@
       }
       if (p.sauts) { this.cogner(v, R, px, py, pz, p); if (p.annexes) for (const q of p.annexes) this.cogner(v, R, px, py, pz, q); }
       if (p.casesM) this.cognerMurs(v, R, px, pz);
+      for (const q of p.arches) if ((v.x - q.x) ** 2 + (v.z - q.z) ** 2 < q.loin) this.cognerArche(v, R, px, py, pz, q);
       v.vol = !v.roues || v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.6; // couchée sur le côté, ses pneus ne tiennent plus rien
       if (v.vol) { if (!enVol) v.tVol = this.t; v.v = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz); }
       else if (enVol) { // elle retombe : seule la vitesse le long du sol reste, et un choc violent en fait perdre
@@ -704,6 +707,25 @@
         }
         if (fond > 0) this.buter(v, nx, nz, fond);
       }
+    }
+    // Une arche : deux poteaux ronds et un bandeau. Le trajet du calcul est suivi par bouts de 25 cm : même très vite, le poteau est touché du bon côté.
+    cognerArche(v, R, px, py, pz, q) {
+      const C = CAISSE, m = CARROSSERIE / 2, { A, U, N, bord } = q, F = [R.fx, R.fy, R.fz], D = [R.rx, R.ry, R.rz], H = [v.nx, v.ny, v.nz], fois = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], nh = fois(N, H);
+      for (const s of [-1, 1]) {
+        const w = s * (bord + PORTE.rayon), dep = [v.x - px, v.y - py, v.z - pz], pas = Math.max(1, Math.ceil(Math.sqrt(fois(dep, dep)) / 0.25));
+        for (let k = 1; k <= pas; k++) { // g : du milieu de la caisse au poteau, à la hauteur de la caisse
+          const f = k / pas, g = [0, 1, 2].map(i => (i ? i > 1 ? q.z - pz : q.y - py : q.x - px) + U[i] * w - dep[i] * f - H[i] * m), t = borne(Math.abs(nh) > 0.2 ? -fois(g, H) / nh : -fois(g, N), 0, PORTE.haut); for (let i = 0; i < 3; i++) g[i] += N[i] * t;
+          if (Math.abs(fois(g, H)) > m) continue; let a = fois(g, F), b = fois(g, D); const u = a - borne(a, -C.nez, C.nez), e = b - borne(b, -C.flanc, C.flanc), d = Math.sqrt(u * u + e * e); if (d >= PORTE.rayon) continue;
+          if (d) { a = u; b = e; } const l = Math.sqrt(a * a + b * b) || 1, n = [0, 1, 2].map(i => -(F[i] * a + D[i] * b) / l); this.repousser(v, n, PORTE.rayon - d + Math.max(0, -fois(dep, n) * (1 - f))); break;
+        }
+      }
+      const de = (x, y, z, B) => (x - q.x) * B[0] + (y - q.y) * B[1] + (z - q.z) * B[2], y1 = de(v.x, v.y, v.z, N), bas = PORTE.haut - CARROSSERIE, haut = PORTE.haut + PORTE.bandeau; if (y1 <= bas || y1 >= haut || Math.abs(de(v.x, v.y, v.z, U)) > bord + PORTE.rayon * 2) return;
+      const l1 = de(v.x, v.y, v.z, A), l = Math.abs(fois(F, A)) * C.nez + Math.abs(fois(D, A)) * C.flanc + PORTE.epais / 2, y0 = de(px, py, pz, N), s = de(px, py, pz, A) < 0 ? -1 : 1; if (l1 * s >= l) return;
+      if (y0 <= bas + 0.05) this.repousser(v, N.map(q => -q), y1 - bas); else if (y0 >= haut - 0.05) this.repousser(v, N, haut - y1); else this.repousser(v, A.map(q => q * s), Math.min(2, l - l1 * s)); // par-dessous, par-dessus, ou de face
+    }
+    repousser(v, n, fond) { // comme buter(), dans une direction qui peut monter
+      v.x += n[0] * fond; v.y += n[1] * fond; v.z += n[2] * fond; const h = Math.hypot(n[0], n[2]); if (h > 0.5) { const a = v.a; this.buter(v, n[0] / h, n[2] / h, 0); if (v.vol) v.a = a; return; } // en l'air, le nez ne suit pas
+      const d = v.ux * n[0] + v.uy * n[1] + v.uz * n[2]; if (d >= 0) return; v.ux -= d * n[0]; v.uy -= d * n[1]; v.uz -= d * n[2]; if (!v.vol) v.v = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz);
     }
     // Contre un mur, (nx, nz) vers l'extérieur : ce qui allait dedans est perdu, le reste glisse le long, et le nez se tourne vers la sortie.
     buter(v, nx, nz, fond) {
