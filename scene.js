@@ -184,22 +184,25 @@
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
       const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
       const jaune = coul('#f5bb12'), terrains = [null, null, coul('#9c6a3c'), coul('#c4e9f7'), coul('#4a3a26')], tremplin = i => { for (let k = 1; k <= 7; k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
-      const orange = coul('#ff7a00'), or = coul('#ffe14a'); // turbos : des bandes en travers de la plaque
       // Le dessus de la route est une seule surface, celle sur laquelle roulent les voitures (voir surface dans sim.js). Chaque tronçon est découpé dans sa largeur, là où la couleur change et au moins tous les 2 m :
       // rien n'est posé par-dessus, donc rien ne scintille ni ne dépasse, même en plein dévers. couches : [bord gauche, bord droit, couleur], la dernière gagne ; un bord est fixe ou fonction de i.
       const V = (q, i) => typeof q === 'function' ? q(i) : q;
+      // Turbos : les mêmes facettes que la route, repeintes par TURBO_GLSL là où la plaque les couvre. lieu : position dans la plaque, en mètres.
+      const tp = [], tl = [], td = [], plaque = (q, a, b, d, f) => { const v = [a, b, d, b, f, d], w = v.map(c => { const x = c[0] - q.x, z = c[2] - q.z; return [z * q.dx - x * q.dz, x * q.dx + z * q.dz]; }); if (w.every(c => c[0] > q.l) || w.every(c => c[0] < -q.l) || w.every(c => c[1] > q.long) || w.every(c => c[1] < -q.long)) return; for (let k = 0; k < 6; k++) { tp.push(...v[k]); tl.push(...w[k]); td.push(q.l, q.long); } };
       for (let i = i0; i < i1; i++) {
         const s = (i + 1) % n; if (p.trou[i] || p.trou[s]) continue;
         const couches = [[moins(B), B, beton], [moins(D), D, tremplin(i)]], vib = vibreur(i);
         if (!(p.sols && p.sols[i])) couches.push([j => ligne(j) - 1.5, j => ligne(j) + 1.5, gomme]);
-        for (const [e, l] of p.turbos && p.turbos[i] || []) couches.push([j => S.borne(e - l, -D(j), D(j)), j => S.borne(e + l, -D(j), D(j)), i & 1 ? orange : or]);
         for (const c of [-1, 1]) { const a = d => j => c * (D(j) + d), paire = (u, v, q) => couches.push(c < 0 ? [a(v), a(u), q] : [a(u), a(v), q]); paire(-0.4, -0.1, blanc); if (vib) paire(0, 1.2, vib); }
         const bords = couches.flatMap(([a, b]) => [[V(a, i), V(a, s)], [V(b, i), V(b, s)]]), N = Math.ceil(B(i)); for (let k = 1; k < N; k++) { const t = 2 * k / N - 1; bords.push([t * B(i), t * B(s)]); }
         bords.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
+        const plaques = p.turbos && p.turbos[i] || [];
         for (let k = 0, a = bords[0]; k < bords.length - 1; k++) {
           const b = [Math.max(a[0], bords[k + 1][0]), Math.max(a[1], bords[k + 1][1])], m = (a[0] + b[0]) / 2, o = (a[1] + b[1]) / 2; if (b[0] - a[0] + b[1] - a[1] < 0.02) continue;
           let c = beton; for (const [u, v, q] of couches) if (m + o > V(u, i) + V(u, s) && m + o < V(v, i) + V(v, s)) c = q;
-          facette(pt(i, a[0], 0), pt(i, b[0], 0), pt(s, a[1], 0), pt(s, b[1], 0), c, [normale(i, a[0]), normale(i, b[0]), normale(s, a[1]), normale(s, b[1])]); a = b;
+          facette(pt(i, a[0], 0), pt(i, b[0], 0), pt(s, a[1], 0), pt(s, b[1], 0), c, [normale(i, a[0]), normale(i, b[0]), normale(s, a[1]), normale(s, b[1])]);
+          for (const q of plaques) if (Math.abs(m + o) < D(i) + D(s)) plaque(q, pt(i, a[0], 0), pt(i, b[0], 0), pt(s, a[1], 0), pt(s, b[1], 0));
+          a = b;
         }
         for (const c of [-1, 1]) { const N = [-p.dz[i] * c, 0, p.dx[i] * c], M = [-p.dz[s] * c, 0, p.dx[s] * c]; facette(pt(i, c * B(i), 0), pt(i, c * B(i), -1.6), pt(s, c * B(s), 0), pt(s, c * B(s), -1.6), flanc, [N, N, M, M]); } // les flancs
         if (p.h[i] + B(i) * Math.abs(dev(i)) - 1.6 > sol) { const N = normale(i, 0).map(q => -q); facette(pt(i, B(i), -1.6), pt(i, -B(i), -1.6), pt(s, B(s), -1.6), pt(s, -B(s), -1.6), flanc, [N, N, N, N]); } // le dessous
@@ -212,10 +215,41 @@
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
       const route = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35 }), 'route', 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);')); route.receiveShadow = route.castShadow = true; G.add(route);
+      if (tp.length) {
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); g.setAttribute('lieu', new THREE.Float32BufferAttribute(tl, 2)); g.setAttribute('demi', new THREE.Float32BufferAttribute(td, 2));
+        G.add(new THREE.Mesh(g, this.matTurbo)); this.rampes(p, i0, i1, pt, G);
+      }
       const pil = S.piliers(p, i0, Math.min(n, i1 + 1)).map(([x, z, y]) => [x, (sol + y) / 2, z, 0, 1, y - sol, 1]);
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil, null, G);
       if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
       if (!nu) { if (p.ouvert) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
+    }
+    // Le long de chaque turbo, deux rampes lumineuses posées sur la route, qui suivent sa pente.
+    rampes(p, i0, i1, pt, G) {
+      const pos = [], nor = [], sur = (x, z, q) => { // le point de la route sous (x, z), ou null
+        for (let k = -20; k <= 20; k++) { const i = p.ouvert ? q.i + k : (q.i + k + p.n) % p.n, s = p.ouvert ? i + 1 : (i + 1) % p.n; if (i < i0 || i >= i1 || s >= p.n || p.trou[i] || p.trou[s]) continue; const u = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], v = (x - p.x[s]) * p.dx[s] + (z - p.z[s]) * p.dz[s]; if (u < 0 || v > 0 || u - v > 8) continue; const e = S.ecart(p, i, x, z); return Math.abs(e) < p.demi[i] ? pt(i, e, 0)[1] + (pt(s, e, 0)[1] - pt(i, e, 0)[1]) * u / (u - v || 1) : null; } return null; };
+      for (const q of p.plaques) for (const c of [-1, 1]) for (let k = 0; k < 4; k++) {
+        const B = [0, 1].map(t => { const l = q.long * ((k + t) / 2 - 1) * 0.98 + (t ? -0.12 : 0.12), w = [-1, 1].map(b => { const e = c * (q.l + 0.05) + b * 0.13, x = q.x + q.dx * l - q.dz * e, z = q.z + q.dz * l + q.dx * e; return [x, sur(x, z, q), z]; }); return w; });
+        if (B.flat().some(v => v[1] === null)) continue; const [[a, b], [d, f]] = B, haut = v => [v[0], v[1] + 0.16, v[2]], face = (a, b, c, d) => { const u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; pos.push(...a, ...b, ...c, ...b, ...d, ...c); for (let k = 0; k < 6; k++) nor.push(n[0] / l, n[1] / l, n[2] / l); };
+        face(haut(a), haut(b), haut(d), haut(f)); face(a, haut(a), d, haut(d)); face(b, haut(b), f, haut(f)); face(a, haut(a), b, haut(b)); face(d, haut(d), f, haut(f));
+      }
+      if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); const m = new THREE.Mesh(g, this.matRampe); m.castShadow = true; G.add(m);
+    }
+    get matRampe() { return this._rampe ||= new THREE.MeshBasicMaterial({ color: '#ffd23c', side: THREE.DoubleSide, toneMapped: false }); }
+    get matTurbo() { // plaque sombre, cadre lumineux et chevrons qui filent dans le sens où elle pousse
+      return this._turbo ||= new THREE.ShaderMaterial({ uniforms: { temps: { value: 0 } }, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, toneMapped: false,
+        vertexShader: 'attribute vec2 lieu,demi;varying vec2 q,d;void main(){q=lieu;d=demi;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        fragmentShader: `uniform float temps;varying vec2 q,d;
+          void main(){vec2 a=abs(q);vec2 b=a-d+.7;float r=length(max(b,0.))+min(max(b.x,b.y),0.)-.7;if(r>0.)discard;
+            float f=fwidth(q.y)+fwidth(q.x)*.5,x=a.x/max(d.x,1.);
+            float s=(q.y+a.x*min(1.,3./d.x)-temps*5.)/2.7;float t=abs(fract(s)-.5)*2.7;float chevron=(1.-smoothstep(.42-f,.42+f,t))*(1.-smoothstep(.72,.8,x));
+            float elan=smoothstep(-d.y,d.y,q.y);
+            vec3 c=mix(vec3(.05,.055,.075),vec3(.16,.06,.02),elan);
+            c=mix(c,mix(vec3(1.,.22,.02),vec3(1.,.86,.25),elan),chevron);
+            float lueur=exp(-max(t-.42,0.)*2.6)*(1.-smoothstep(.6,1.,x))*.28;c+=vec3(1.,.36,.05)*lueur;
+            float cadre=smoothstep(-.42-f,-.42+f,r)*(1.-smoothstep(-.16-f,-.16+f,r));c=mix(c,vec3(1.,.62,.08),cadre);
+            gl_FragColor=vec4(c,1.);
+          }` });
     }
     rangerStade(force) { if (!force && !this.stadeVieux) return; this.stadeVieux = false; this.vider(this.groupeStade); this.bStade = { b: this.bornes(this.p), y: this.ySol }; this.groupeStade.position.y = 0; const b = this.bornes(this.p); this.centre.set((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.stade(b); }
     // Beaucoup de copies d'une même forme. liste : [x, y, z, angle, sx, sy, sz, couleur]
@@ -435,7 +469,7 @@
       if (Math.abs((this.rOmbre || 0) - r) > 8) { this.rOmbre = r; so.shadow.normalBias = r * 0.0012; Object.assign(so.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 700 }); so.shadow.camera.updateProjectionMatrix(); }
     }
     taille(l, h) { this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); this.r.setSize(l, h, false); this.cam.aspect = l / h; this.cam.updateProjectionMatrix(); }
-    dessiner() { this.r.render(this.s, this.cam); }
+    dessiner() { if (this._turbo && !(this.calme ||= matchMedia('(prefers-reduced-motion: reduce)')).matches) this._turbo.uniforms.temps.value = performance.now() / 1000 % 270; this.r.render(this.s, this.cam); }
     /* ---------- Maquettes de l'éditeur : une pièce seule, photographiée pour sa tuile ---------- */
     maquette(p, nu, fleche) {
       const G = new THREE.Group(); G.userData.sol = p.sol; this.route(p, G, nu); if (!fleche) return G;
