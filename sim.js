@@ -6,7 +6,7 @@
   const DT = 0.02, PORTEE = 100, DEVANT = [15, 35, 60, 90];
   const GRAVITE = 20, EMPATTEMENT = 2.8, BRAQUAGE = 0.45, TRAINEE = 0.003;
   // La route est une dalle de 1,6 m d'épaisseur, avec 1,6 m de bordure de chaque côté (mode sauts). Depuis l'herbe, une voiture monte une marche de 30 cm au plus ; plus haut, elle bute contre le flanc, et passe dessous dès qu'il y a 1,2 m de vide.
-  const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2;
+  const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2, VIDE = 0.5; // VIDE : une roue à plus de cette hauteur n'a plus de route sous elle
   // Une arche (départ, checkpoint, arrivée) : ses poteaux ronds sont à 0,8 m du bord de la route, son bandeau à 6,3 m de haut. Elle est solide, et scene.js la dessine avec ces mêmes nombres.
   const PORTE = { cote: 0.8, haut: 6.3, rayon: 0.4, bandeau: 2.2, epais: 1.2 };
   // Dérapage, comme dans Trackmania : freiner à fond en tournant fort, à plus de `depart` m/s et sur la route, pendant plus de `delai` s. L'arrière part alors peu à peu (`vers` rad/s, à partir de `plein` m/s ; moins si elle va moins vite). Un freinage court ou volant droit ne fait rien.
@@ -523,13 +523,17 @@
       if (v.herbe || s.lien && q > s.long) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
       else if (q <= s.long && e <= p.demi[v.idx] + 3) d = Math.min(s.long * p.pas, q * p.pas + abscisse(p, v.idx, v.x, v.z) - v.idx * p.pas);
       v.dist = Math.max(v.dist, v.tours * p.L + (s.de - p.depart) * p.pas + d);
-      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 || v.roues && v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < -0.2 || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
+      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 || this.surLeToit(v) || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
+    }
+    surLeToit(v) { // le toit, ou une roue retournée, touche le sol
+      if (v.roues) return v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < -0.2;
+      const S = v.sol; for (let k = 0; k < 16; k += 4) { const h = v.nx * S[k + 1] + v.ny * S[k + 2] + v.nz * S[k + 3]; if (h < -0.2 && S[k] + CARROSSERIE * h < 0) return true; } return false;
     }
     /* Le moteur physique. La voiture est un solide posé sur 4 roues : (x, y, z) est le point du sol sous son milieu, n le haut de la caisse, u sa vitesse, w sa rotation, N la pente du sol sous ses roues.
        Au sol, la conduite (gaz, volant, dérapage) agit dans le plan de la route ; les ressorts, la gravité et les chocs font le reste. En l'air, elle ne fait que tomber. */
     // Repère de la caisse : f vers l'avant, r vers la droite. Vue du ciel, f suit exactement l'angle a.
     repere(v) {
-      if (this.piste.ch3) { // sur un mur, l'angle vu du ciel ne dit plus si le nez monte : le sens de la caisse (fx, fy, fz) est gardé en entier. fa : l'angle qui lui correspond
+      if (this.piste.ch3 || v.vrille) { // sur un mur ou en vrille, l'angle vu du ciel ne dit plus si le nez monte : le sens de la caisse (fx, fy, fz) est gardé en entier. fa : l'angle qui lui correspond
         const R = this.R; if (v.a === v.fa) { const h = v.fx * v.nx + v.fy * v.ny + v.fz * v.nz, x = v.fx - h * v.nx, y = v.fy - h * v.ny, z = v.fz - h * v.nz, l = 1 / Math.sqrt(x * x + y * y + z * z || 1); R.s = Math.sin(v.a); R.c = Math.cos(v.a); R.fx = v.fx = x * l; R.fy = v.fy = y * l; R.fz = v.fz = z * l; R.rx = R.fy * v.nz - R.fz * v.ny; R.ry = R.fz * v.nx - R.fx * v.nz; R.rz = R.fx * v.ny - R.fy * v.nx; return R; }
         this.repere2(v); v.fx = R.fx; v.fy = R.fy; v.fz = R.fz; v.fa = v.a; return R;
       }
@@ -543,11 +547,11 @@
     asseoir(v) { // posée au milieu de la route, à l'arrêt
       v.agit = 0; v.effets.fill(0);
       const p = this.piste, i = v.idx; v.annexe = null; v.appui = 1; if (p.ch && p.ch[i] < 1) {
-        const a = i + 1 < p.n || !p.ouvert ? i : i - 1, b = (a + 1) % p.n, l = (x, z, k) => (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; mur(p, a, b, v.x, v.y, v.z, l(v.x, v.z, a), l(v.x, v.z, b)); Object.assign(v, { x: M.x, y: M.y, z: M.z, py: M.y, nx: M.nx, ny: M.ny, nz: M.nz, pnx: M.nx, pny: M.ny, pnz: M.nz, Nx: M.nx, Ny: M.ny, Nz: M.nz, fx: M.ax, fy: M.ay, fz: M.az, pfx: M.ax, pfy: M.ay, pfz: M.az, fa: v.a, wx: 0, wy: 0, wz: 0, mou: 0, roues: 4, vol: false, ux: M.ax * v.v, uy: M.ay * v.v, uz: M.az * v.v });
+        const a = i + 1 < p.n || !p.ouvert ? i : i - 1, b = (a + 1) % p.n, l = (x, z, k) => (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; mur(p, a, b, v.x, v.y, v.z, l(v.x, v.z, a), l(v.x, v.z, b)); Object.assign(v, { x: M.x, y: M.y, z: M.z, py: M.y, nx: M.nx, ny: M.ny, nz: M.nz, pnx: M.nx, pny: M.ny, pnz: M.nz, Nx: M.nx, Ny: M.ny, Nz: M.nz, fx: M.ax, fy: M.ay, fz: M.az, pfx: M.ax, pfy: M.ay, pfz: M.az, fa: v.a, wx: 0, wy: 0, wz: 0, mou: 0, vrille: 0, roues: 4, vol: false, ux: M.ax * v.v, uy: M.ay * v.v, uz: M.az * v.v });
         for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = M.nx; v.sol[k + 2] = M.ny; v.sol[k + 3] = M.nz; } return;
       }
       const q = surface(p, i, v.x, v.z), l = 1 / Math.sqrt(1 + q.gx * q.gx + q.gz * q.gz);
-      v.y = v.py = q.y; v.nx = v.pnx = v.Nx = -q.gx * l; v.ny = v.pny = v.Ny = l; v.nz = v.pnz = v.Nz = -q.gz * l; v.ux = v.uy = v.uz = v.wx = v.wy = v.wz = v.mou = v.envol = v.decolle = 0; v.roues = 4; v.vol = false;
+      v.y = v.py = q.y; v.nx = v.pnx = v.Nx = -q.gx * l; v.ny = v.pny = v.Ny = l; v.nz = v.pnz = v.Nz = -q.gz * l; v.ux = v.uy = v.uz = v.wx = v.wy = v.wz = v.mou = v.envol = v.decolle = v.vrille = 0; v.roues = 4; v.vol = false;
       for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = v.nx; v.sol[k + 2] = l; v.sol[k + 3] = v.nz; }
       const R = this.repere(v); v.ux = R.fx * v.v; v.uy = R.fy * v.v; v.uz = R.fz * v.v; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
     }
@@ -614,9 +618,9 @@
     }
     bouger(v) {
       const p = this.piste, S = v.sol, C = CAISSE, enVol = v.vol, px = v.x, py = v.y, pz = v.z, R = this.repere(v);
-      if (enVol) { // elle ne fait que tomber. En l'air rien ne la tourne, ni commande ni air : elle garde l'inclinaison du décollage, l'élan de rotation s'éteint en 5 degrés au plus. Couchée sur le sol, elle retombe sur ses roues.
-        v.uy -= GRAVITE * (v.agit > 0 ? v.effets[0] ? REACTEUR[0] : v.effets[1] ? REACTEUR[1] : 1 : 1) * DT; const k = v.roues ? 80 * DT : 0, f = 1 - 20 * DT;
-        v.wx = v.wx * f + (v.ny * v.Nz - v.nz * v.Ny) * k; v.wy = v.wy * f + (v.nz * v.Nx - v.nx * v.Nz) * k; v.wz = v.wz * f + (v.nx * v.Ny - v.ny * v.Nx) * k;
+      if (enVol) { // elle ne fait que tomber. En l'air rien ne la tourne, ni commande ni air : elle garde l'inclinaison du décollage et la vrille prise en sortant par un côté, tout autre élan de rotation s'éteint en 5 degrés au plus. Couchée sur le sol, elle retombe sur ses roues.
+        v.uy -= GRAVITE * (v.agit > 0 ? v.effets[0] ? REACTEUR[0] : v.effets[1] ? REACTEUR[1] : 1 : 1) * DT; const k = v.roues ? 80 * DT : 0, f = 1 - 20 * DT, o = v.roues ? 0 : v.vrille * 20 * DT;
+        v.wx = v.wx * f + R.fx * o + (v.ny * v.Nz - v.nz * v.Ny) * k; v.wy = v.wy * f + R.fy * o + (v.nz * v.Nx - v.nx * v.Nz) * k; v.wz = v.wz * f + R.fz * o + (v.nx * v.Ny - v.ny * v.Nx) * k;
       } else {
         this.leviers(R, v);
         for (let k = 0; k < 4; k++) if (S[k * 4] < C.course) { const f = C.raideur * (C.course - S[k * 4]) - C.frein * this.vers(k * 10, v.ux, v.uy, v.uz, v.wx, v.wy, v.wz); if (f > 0) this.pousser(v, k * 10, f * DT); }
@@ -647,6 +651,8 @@
       if (this.mobiles) this.cognerMurs(v, R, px, pz, this.mobiles);
       for (const q of p.arches) if ((v.x - q.x) ** 2 + (v.z - q.z) ** 2 < q.loin) this.cognerArche(v, R, px, py, pz, q);
       v.vol = !v.roues || v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.6; // couchée sur le côté, ses pneus ne tiennent plus rien
+      // vrille : les roues d'un seul côté sont dans le vide, l'autre côté pousse encore. La voiture bascule, et garde cet élan en l'air (radians par seconde, autour de son axe avant).
+      if (v.roues) v.vrille = (S[0] > VIDE && S[8] > VIDE) !== (S[4] > VIDE && S[12] > VIDE) ? v.wx * R.fx + v.wy * R.fy + v.wz * R.fz : 0;
       if (v.vol) { if (!enVol) v.tVol = this.t; v.v = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz); }
       else if (enVol) { // elle retombe : seule la vitesse le long du sol reste, et un choc violent en fait perdre
         const h = v.ux * v.Nx + v.uy * v.Ny + v.uz * v.Nz, x = v.ux - h * v.Nx, y = v.uy - h * v.Ny, z = v.uz - h * v.Nz, g = Math.atan2(x, z) - v.a, max = GLISSE.angle * this.auto.derapage;
