@@ -297,7 +297,7 @@
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P);
         const a = v.pa + (v.a - v.pa) * f + P.tour;
-        this.e.set(this.p.sauts && (v.vol || v.mort) ? (v.mort ? 0 : -0.7 * Math.atan2(v.vy, Math.max(v.v, 8))) : -this.p.pente[v.idx] * Math.cos(P.tour), a, v.mort ? 0 : v.volant * Math.min(v.v, 40) * 0.0022);
+        this.e.set(this.p.sauts && (v.vol || v.mort) ? (v.mort ? 0 : -0.7 * Math.atan2(v.vy, Math.max(v.v, 8))) : v.herbe ? 0 : -this.p.pente[v.idx] * Math.cos(P.tour), a, v.mort ? 0 : v.volant * Math.min(v.v, 40) * 0.0022);
         this.m.compose(this.v.set(P.x, P.y + 0.03 + (n - r) * 0.00015, P.z), this.q.setFromEuler(this.e), this.un);
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
         if (this.peinture) this.peinture.setColorAt(k, couleur(v, r));
