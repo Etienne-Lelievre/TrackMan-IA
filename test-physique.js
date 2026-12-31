@@ -48,6 +48,10 @@ const suivre = (p, i, v0, n, cible = 0, pas = () => {}, auto = {}) => { // une v
 for (const d of [90, -90, 75]) { const p = vertical(d); let penche = 0, loin = 0, air = 0;
   suivre(p, 5, 40, 560, 0, v => { penche = Math.max(penche, Math.acos(v.ny) * 57.3); loin = Math.max(loin, Math.abs(S.lateral(p, v.idx, v.x, v.y, v.z))); air += v.vol; }); assert(penche > Math.abs(d) - 1.5 && loin < 2.5 && !air, `mur à ${d}° : inclinée à ${penche}°, à ${loin} m du milieu, ${air} pas en l'air`);
   const v = suivre(p, Math.round(240 / p.pas), 6, 240); assert(v.y < 2 && Math.abs(v.nx) < 0.5, `au pas sur un mur à ${d}°, elle devrait glisser en bas : ${v.y}`); }
+// Sans les sauts, un virage serré pris du mauvais côté d'une route penchée ne se prend plus à toute vitesse comme sur un rail : trop vite, elle est éjectée ; à bonne vitesse, elle passe ; dans le bon sens, la route la tient.
+{ const E = require('./editeur.js'); let P = E.ligne([[0, 0, 0], [0, 20, 0], [0, 40, 0], [0, 60, 0]], { longueur: 60 }); P = E.composees.mur(P, { angle: 140, rayon: 50, devers: 75 }, 1); P.pop(); const fin = P.length; P = E.ligne(E.virage(P, { angle: -90, rayon: 20, devers: -75 }), { longueur: 60 });
+  const p = S.creerPiste(P, 14, false, { ouvert: true, elements: [], doux: true, bords: true }), virage = p.place(fin - 1); for (const [v0, passe] of [[57, false], [40, false], [20, true]]) { let max = 0; const v = suivre(p, 12, v0, Math.round(20000 / v0), 0, v => { max = Math.max(max, v.idx); });
+    assert(max > virage - 4, `perdue trop tôt à ${v0} m/s : ${max}, virage à ${virage}`); assert.strictEqual(max > virage + 15, passe, `virage serré à ${v0} m/s, morceau ${max}`); } }
 // On ne traverse pas une route en mur, ni par devant ni par derrière.
 for (const s of [-1, 1]) { const { m, v } = poser(vertical(90), s * 20, 240, -s * Math.PI / 2, 30); let k = 0; for (; k < 120; k++) m.pas([0, 1]); assert(v.x * s > 0, `route en mur traversée par ${s < 0 ? 'devant' : 'derrière'} : ${v.x}`); }
 

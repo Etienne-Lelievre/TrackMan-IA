@@ -20,7 +20,7 @@
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
   const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 },
     { nom: 'Herbe', adherence: 0.7, gaz: 0.7, vitesse: 0.7 }, { nom: 'Sable', adherence: 0.55, gaz: 0.6, vitesse: 0.65 }, { nom: 'Neige', adherence: 0.42, gaz: 0.7, vitesse: 0.9 }, { nom: 'Plastique', adherence: 0.8, gaz: 1.2, vitesse: 1.15 }, { nom: 'Bois', adherence: 0.5, gaz: 1, vitesse: 1 }];
-  const RAIDE = 60, COLLE = [10, 22]; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
+  const RAIDE = 60, COLLE = [10, 22], DECOLLE = 1, TENUE = 2; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
   const MUR = { epais: 0.5, haut: 2 }; // murs posés sur le circuit
   const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, SUPER = { duree: 1, pousse: 45, vitesse: 2.2 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
   // Les plaques peintes, comme les blocs spéciaux de Trackmania. effet : sa case dans v.effets (temps restant) ; duree en secondes.
@@ -437,7 +437,7 @@
         if (g > p.L / 2) g -= p.L; else if (g < -p.L / 2) g += p.L;
         if (!p.sauts) v.dist += g; v.tTour += DT; v.vMax = Math.max(v.vMax, v.v);
         const cote = lateral(p, mi, v.x, v.y, v.z), e = Math.abs(cote), demi = p.demi[mi]; if (!v.vol) v.sommeEcart += (v.herbe ? Math.min(e, demi) : e) * DT;
-        let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi) || !!p.pres && this.heurter(v, mi);
+        let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi || v.decolle > DECOLLE) || !!p.pres && this.heurter(v, mi);
         if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const q of p.turbos[mi]) { if (q.raide) { this.surPlaque(v, q, mi, cote); continue; } const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l && this.declencher(v, q, Math.sin(v.a) * q.dx + Math.cos(v.a) * q.dz)) { v.versY = NaN; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
         const pres = Z && Z[mi]; if (pres && e <= demi && !v.vol && !v.herbe) for (const k of pres) { // chaque zone compte une fois par tour
           const q = this.zones[k], ex = v.x - q.x, ez = v.z - q.z; if (v.vues[k] === v.tours || ex * ex + ez * ez > q.r * q.r) continue;
@@ -540,7 +540,7 @@
         for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = M.nx; v.sol[k + 2] = M.ny; v.sol[k + 3] = M.nz; } return;
       }
       const q = surface(p, i, v.x, v.z), l = 1 / Math.sqrt(1 + q.gx * q.gx + q.gz * q.gz);
-      v.y = v.py = q.y; v.nx = v.pnx = v.Nx = -q.gx * l; v.ny = v.pny = v.Ny = l; v.nz = v.pnz = v.Nz = -q.gz * l; v.ux = v.uy = v.uz = v.wx = v.wy = v.wz = v.mou = 0; v.roues = 4; v.vol = false;
+      v.y = v.py = q.y; v.nx = v.pnx = v.Nx = -q.gx * l; v.ny = v.pny = v.Ny = l; v.nz = v.pnz = v.Nz = -q.gz * l; v.ux = v.uy = v.uz = v.wx = v.wy = v.wz = v.mou = v.envol = v.decolle = 0; v.roues = 4; v.vol = false;
       for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = v.nx; v.sol[k + 2] = l; v.sol[k + 3] = v.nz; }
       const R = this.repere(v); v.ux = R.fx * v.v; v.uy = R.fy * v.v; v.uz = R.fz * v.v; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
     }
@@ -574,11 +574,17 @@
       const d = v.a - a0, c = Math.cos(d), s = Math.sin(d); v.a = a0;
       if (d) { this.tournerNez(v, R, R.fx * c - R.rx * s, R.fz * c - R.rz * s, R.fy * c - R.ry * s); this.repere(v); this.cap(v, R); }
       // Vitesse : v.v dans le plan du sol, plus ce qui l'écarte du sol (bosse) ou l'y enfonce (creux)
-      const h = p.sauts ? Math.max(v.ux * Nx + v.uy * Ny + v.uz * Nz, -1) : 0;
+      const fuite = v.ux * Nx + v.uy * Ny + v.uz * Nz, h = p.sauts ? Math.max(fuite, -1) : 0;
+      if (!p.sauts) this.lacher(v, R, fuite);
       v.ux = R.dx * v.v + Nx * h; v.uy = R.dy * v.v + Ny * h; v.uz = R.dz * v.v + Nz * h;
       // Le poids se déporte : elle plonge au freinage et penche vers l'extérieur des virages
       const tp = (v.v - v0) * CAISSE.centre / CAISSE.tangage, tr = v.v * (d + v.glisse - g0) * CAISSE.centre / CAISSE.roulis;
       v.wx += R.rx * tp + R.fx * tr; v.wy += R.ry * tp + R.fy * tr; v.wz += R.rz * tp + R.fz * tr;
+    }
+    // Sans les sauts, la voiture est posée de force sur la route. Mais quand une route penchée tourne en se dérobant sous elle (virage pris du mauvais côté du dévers), ce n'est pas la route qui peut la faire tourner :
+    // seuls son poids et l'air l'y retiennent, TENUE fois. decolle : la hauteur, en m, qu'elle aurait prise au-dessus de la route ; à DECOLLE, elle est éjectée. Seule compte la part qui la fait tourner : sur une bosse, elle colle toujours.
+    lacher(v, R, fuite) {
+      v.envol += fuite * Math.abs(v.Nx * R.dz - v.Nz * R.dx) / (Math.hypot(R.dx, R.dz) || 1) - TENUE * GRAVITE * v.appui * DT; v.decolle += v.envol * DT; if (v.decolle <= 0) { v.decolle = 0; v.envol = Math.max(0, v.envol); }
     }
     // Pour chaque roue, dans L (10 nombres) : sa place depuis le centre de gravité, la pente du sol dessous, de quoi une poussée de 1 fait tourner la voiture, et la masse que cette poussée déplace.
     leviers(R, v) {
