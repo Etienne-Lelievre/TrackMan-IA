@@ -217,11 +217,20 @@
   }
 
   /* ---------- Le monde : des voitures sur une piste ---------- */
-  // Zones de points : [{ x, z, r, p }], p positif récompense, p négatif punit. Rend, pour chaque morceau de piste, les zones à regarder.
-  // Une zone n'appartient qu'à la portion de route la plus proche : sous un pont, elle ne compte pas pour les deux.
+  // Le morceau de route auquel appartient une zone. Quand la route passe plusieurs fois à cet endroit, c'est l'étage de hauteur y ; sans y (zones d'avant), le plus proche vu du ciel.
+  function morceau(p, q) {
+    const d = i => p.ouvert && (i < 0 || i >= p.n) ? Infinity : (p.x[(i + p.n) % p.n] - q.x) ** 2 + (p.z[(i + p.n) % p.n] - q.z) ** 2; let m = 0, dm = Infinity, e = -1, de = Infinity;
+    for (let i = 0; i < p.n; i++) {
+      const c = d(i); if (c < dm) { dm = c; m = i; }
+      if (q.y === undefined || c > (p.demi[i] + q.r) ** 2 || c > d(i - 1) || c >= d(i + 1)) continue; // un passage de la route : là où elle est au plus près
+      const f = c + 100 * (p.h[i] - q.y) ** 2; if (f < de) { de = f; e = i; }
+    }
+    return e < 0 ? m : e;
+  }
+  // Zones de points : [{ x, z, y, r, p }], y hauteur de la route peinte, p positif récompense, p négatif punit. Rend, pour chaque morceau de piste, les zones à regarder.
   function rangerZones(p, zones) {
     const parts = Array.from({ length: p.n }, () => null);
-    zones.forEach((q, k) => { let m = 0, d = Infinity; for (let i = 0; i < p.n; i++) { const c = (p.x[i] - q.x) ** 2 + (p.z[i] - q.z) ** 2; if (c < d) { d = c; m = i; } }
+    zones.forEach((q, k) => { const m = morceau(p, q);
       for (let j = -Math.ceil((q.r + 8) / p.pas), f = -j; j <= f; j++) { const i = (m + j + p.n * 9) % p.n; (parts[i] ||= []).includes(k) || parts[i].push(k); } });
     return parts;
   }
@@ -444,6 +453,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, recompense, rangerZones, borne };
+  G.Sim = { DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

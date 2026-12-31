@@ -21,7 +21,6 @@
   function proche(p, x, z, y) { // morceau de route le plus proche ; y, si on le donne, départage deux étages
     let m = 0, d = Infinity; for (let i = 0; i < p.n; i++) { const c = (p.x[i] - x) ** 2 + (p.z[i] - z) ** 2 + (y === undefined ? -p.h[i] / 100 : 4 * (p.h[i] - y) ** 2); if (c < d) { d = c; m = i; } } return m;
   }
-  const surRoute = (p, x, z, marge = 1) => { for (let i = 0; i < p.n; i++) if (Math.hypot(p.x[i] - x, p.z[i] - z) < p.demi[i] + marge) return true; return false; };
   // Après un ajout ou un retrait de points, chaque élément reste au même endroit du monde.
   const recaler = (elements, avant, apres) => elements && elements.map(q => { const o = lieu(avant, q); return { ...q, u: apres.u[proche(apres, avant.x[o.i], avant.z[o.i], avant.h[o.i])] }; });
 
@@ -310,6 +309,6 @@
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, surRoute, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);
