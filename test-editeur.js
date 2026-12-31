@@ -1,0 +1,57 @@
+// node test-editeur.js : les pièces, les nouveaux éléments de la route et les circuits ouverts.
+const S = require('./sim.js'), D = require('./editeur.js'), assert = require('assert');
+const pres = (a, b, e, m) => assert(Math.abs(a - b) <= e, `${m} : ${a} au lieu de ${b}`);
+const debut = [[0, 0, 0], [0, 30, 0], [0, 60, 0], [0, 90, 0]], plat = (P, o = {}, sauts = false, largeur = 14) => S.creerPiste(P, largeur, sauts, { ouvert: true, elements: [], ...o });
+// Une voiture qui vise un point devant elle, à l'écart demandé du milieu
+const rouler = (p, { ecart = 0, gaz = 1, duree = 60, tours = 1, auto = S.AUTO, options = {} } = {}) => {
+  const m = new S.Monde(p, auto, [S.cerveauNeuf(7, 8, Math.random, !!p.sauts)], { duree, ...options, piloter: () => {
+    const v = m.voitures[0], i = p.ouvert ? Math.min(p.n - 1, v.idx + 7) : (v.idx + 7) % p.n, a = v.a - Math.atan2(p.x[i] - p.dz[i] * ecart - v.x, p.z[i] + p.dx[i] * ecart - v.z); return { volant: Math.atan2(Math.sin(a), Math.cos(a)) * 3, gaz: typeof gaz === 'function' ? gaz(v) : gaz }; } });
+  const v = m.voitures[0]; let vMax = 0; while (!m.fini && v.tours < tours) { m.pas(); vMax = Math.max(vMax, v.v); } return { v, m, vMax };
+};
+
+// Pièces : un quart de tour à droite, vu vers z+, part vers x négatif ; quatre font un cercle.
+let P = D.virage(debut, { angle: 90, rayon: 50 }), f = P[P.length - 1]; pres(f[0], -50, 0.2, 'x'); pres(f[1], 140, 0.2, 'z');
+for (let k = 0; k < 3; k++) P = D.virage(P, { angle: 90, rayon: 50, montee: 5 }); f = P[P.length - 1]; pres(f[0], 0, 0.5, 'cercle x'); pres(f[1], 90, 0.5, 'cercle z'); pres(f[2], 15, 0.1, 'montée');
+P = D.ligne(D.virage(debut, { angle: -90, rayon: 40, devers: 30 }), { longueur: 70 }); f = P[P.length - 1]; pres(f[0], 110, 0.3, 'gauche'); pres(f[1], 130, 0.3, 'tout droit après le virage'); assert.strictEqual(P[5][4], -30);
+assert.throws(() => D.ligne(debut, { longueur: 2000 }), /terrain/);
+
+// Circuit ouvert : du départ à l'arrivée, puis elle repart du départ, et chaque passage donne le même temps.
+const droit = plat(D.ligne(debut, { longueur: 210 })); pres(droit.L, 300, 2.5, 'longueur');
+let a = rouler(droit), b = rouler(droit, { tours: 3 }); assert.strictEqual(a.v.tours, 1); pres(b.v.meilleurTour, b.v.dernierTour, 1e-9, 'temps'); assert.strictEqual(b.v.idx, droit.depart); pres(b.v.dist, 3 * droit.L, 1e-6, 'distance');
+a = rouler(droit, { options: { tours: 1, course: true, repeche: true }, tours: 9 }); assert(a.v.arrivee > 0 && a.v.tours === 1 && a.m.fini);
+a = rouler(plat(D.ligne(debut, { longueur: 210 }), { elements: [{ t: 'cp', u: 4 }] }, true)); assert.strictEqual(a.v.tours, 1); // avec checkpoint
+
+// Dévers : la route penche du bon côté et permet de tourner plus vite.
+const courbe = d => plat(D.ligne(D.virage(D.ligne(debut, { longueur: 100 }), { angle: 170, rayon: 45, devers: d }), { longueur: 60 }));
+const pen = courbe(35), i = pen.place(8); pres(S.hauteur(pen, i, pen.x[i] - pen.dz[i] * 6.9, pen.z[i] + pen.dx[i] * 6.9), 0, 0.3, 'bord intérieur au sol'); assert(S.hauteur(pen, i, pen.x[i] + pen.dz[i] * 6.9, pen.z[i] - pen.dx[i] * 6.9) > 8);
+const vite = v => v.v < 33 ? 1 : 0; assert(rouler(courbe(0), { gaz: vite }).v.sorti && rouler(pen, { gaz: vite }).v.tours === 1, 'le virage relevé devrait passer à 119 km/h, pas le plat');
+
+// Sols, turbo, bloc, largeur
+const longue = (o, sol, large) => plat(D.ligne(debut, { longueur: 420 }).map(q => [q[0], q[1], 0, sol || 0, 0, large || 0]), o), t0 = rouler(longue()).v.dernierTour;
+assert(rouler(longue({}, 4)).v.dernierTour > t0 * 1.3, 'la boue ralentit'); assert(rouler(longue({ elements: [{ t: 'turbo', u: 3, e: 0, l: 5 }] })).v.dernierTour < t0 - 0.5, 'le turbo accélère');
+pres(rouler(longue({ elements: [{ t: 'turbo', u: 3, e: 5, l: 3 }] })).v.dernierTour, t0, 1e-9, 'turbo évité');
+const bloc = longue({ elements: [{ t: 'bloc', u: 6, e: 0, l: 3 }] }), vue = S.rayon(bloc, 0, bloc.blocs[0].z - 60, 0); pres(vue, 58.5, 0.6, 'les rayons voient le bloc');
+assert(rouler(bloc).v.sorti && rouler(bloc, { ecart: 4.5 }).v.tours === 1); assert.strictEqual(rouler(bloc, { options: { repeche: true, tours: 1 } }).v.tours, 1, 'repêchée après le bloc');
+pres(longue({}, 0, 24).demi[50], 12, 1e-9, 'largeur'); assert(!rouler(longue({}, 0, 24), { ecart: 10 }).v.sorti && rouler(longue(), { ecart: 10 }).v.sorti);
+
+// Tremplin : la vitesse annoncée suffit, sans être beaucoup trop prudente.
+P = D.ligne(D.ligne(debut, { longueur: 100 }), { longueur: 180 }); P.splice(7, 4); // une longue portion entre les points 6 et suivants
+const k = P.length - 2, saut = D.poser(plat(P), P, k, D.PROFILS.tremplin({ hauteur: 5, trou: 40 })), ps = plat(saut, { strict: true }, true), s = D.sauts(ps); assert.strictEqual(s.length, 1);
+const passe = x => rouler(ps, { gaz: v => v.v < s[0].vitesse / 3.6 * x ? 1 : -0.2 }).v.tours === 1; assert(passe(1.03) && !passe(0.88), 'vitesse du saut');
+assert.throws(() => D.poser(plat(debut), debut, 0, D.PROFILS.bosse({ hauteur: 4, longueur: 60 })), /trop courte/);
+assert(D.verifier(ps, [], 60).some(m => /demande/.test(m.texte)) && !D.verifier(ps, [], 216).length);
+
+// Herbe interdite : une chute hors de la route élimine, sinon elle continue dans l'herbe.
+assert(rouler(plat(debut.concat([[40, 110, 0], [80, 60, 0]]), { strict: true }, true), { ecart: 9 }).v.mort);
+
+// Sens inversé et départ déplacé : même route, mêmes éléments au même endroit.
+const c = S.CIRCUITS[0], pts = c.points.map((q, j) => [...q, j === 2 ? 1 : j === 4 ? 2 : 0, j * 3, 0]), el = [{ t: 'cp', u: 3, e: 0, l: 0 }, { t: 'bloc', u: 5, e: 3, l: 3 }], p0 = S.creerPiste(pts, 14, true, { elements: el });
+for (const r of [D.inverser(pts, el, false), D.departIci(pts, el, 4)]) { const p1 = S.creerPiste(r.points, 14, true, { elements: r.elements }); pres(p1.L, p0.L, 1e-6, 'longueur'); for (const j of [0, 1]) { const u = D.lieu(p0, el[j]), v = D.lieu(p1, r.elements[j]); pres(Math.hypot(u.x - v.x, u.z - v.z, u.y - v.y), 0, 2.5, 'élément'); } pres(p1.trou.reduce((x, y) => x + y), p0.trou.reduce((x, y) => x + y), 1, 'trou'); }
+const dd = D.inverser(D.inverser(pts, el, true).points, null, true).points; assert.deepStrictEqual(dd.slice(0, -1), pts.slice(0, -1));
+const plus = [...pts.slice(0, 2), [75, 62, 0, 0, 0, 0], ...pts.slice(2)], p2 = S.creerPiste(plus, 14, true, { elements: [] }), rec = D.recaler(el, p0, p2); for (const j of [0, 1]) { const u = D.lieu(p0, el[j]), v = D.lieu(p2, rec[j]); pres(Math.hypot(u.x - v.x, u.z - v.z), 0, 3, 'recalé'); }
+const m2 = D.transformer(pts, [], { miroir: true }); assert.strictEqual(m2.points[1][4], -3); pres(S.creerPiste(m2.points, 14).L, p0.L, 1e-6, 'miroir');
+
+// Trait à main levée, relecture
+const rond = Array.from({ length: 200 }, (_, j) => [Math.sin(j / 200 * 6.283) * 80, Math.cos(j / 200 * 6.283) * 80]); let t = D.tracer(rond); assert(!t.ouvert && !S.creerPiste(t.points, 14).tropSerre); t = D.tracer(rond.slice(0, 100)); assert(t.ouvert); assert.throws(() => D.tracer(rond.slice(0, 5)), /court/);
+assert.strictEqual(D.lirePoints([[0, 0], [1, 1], [2, 2]]), null); assert.strictEqual(D.lirePoints(debut.map(q => [...q, 9]))[0][3], 0); assert.deepStrictEqual(D.lireElements([{ t: 'x', u: 1 }, { t: 'toString', u: 1 }, { t: 'bloc', u: 1, l: 99 }, null]), [{ t: 'bloc', u: 1, e: 0, l: 12 }]); assert.strictEqual(D.lireElements(undefined), null);
+console.log('OK');

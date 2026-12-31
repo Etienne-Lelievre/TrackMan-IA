@@ -1,7 +1,7 @@
 /* L'application : boucle d'apprentissage, éditeur de circuit, réglages, courses, sauvegardes. */
 'use strict';
 {
-const S = Sim, $ = id => document.getElementById(id), el = (t, o = {}, ...e) => { const n = Object.assign(document.createElement(t), o); n.append(...e); return n; };
+const S = Sim, Ed = Editeur, $ = id => document.getElementById(id), el = (t, o = {}, ...e) => { const n = Object.assign(document.createElement(t), o); n.append(...e); return n; };
 const nb = (x, d = 0) => x.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 // 20,214 s ou 1:02,345. ecart : -0,012 s
 const sec = t => { t = Math.round(t * 1000) / 1000; return t < 60 ? nb(t, 3) + ' s' : Math.floor(t / 60) + ':' + (t % 60 < 10 ? '0' : '') + nb(t % 60, 3); };
@@ -44,10 +44,12 @@ ${CORPS}}
 
 /* ---------- État ---------- */
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
-  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, raccourci: false };
+  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, elements: null, raccourci: false };
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
 const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
 const lireZones = z => (Array.isArray(z) ? z : []).filter(q => q && [q.x, q.z, q.r, q.p].every(Number.isFinite) && q.p).slice(0, 400).map(q => ({ x: q.x, z: q.z, r: S.borne(q.r, 1, 12), p: q.p })); E.zones = lireZones(E.zones);
+E.points = Ed.lirePoints(E.points) || copie(DEFAUT.points); E.elements = Ed.lireElements(E.elements);
+const batir = () => S.creerPiste(E.points, E.largeur, E.sauts, E); // la piste du circuit en cours
 const emballer = c => ({ rayons: c.rayons, t: c.t, w: Array.from(c.w, x => +x.toPrecision(9)) }); // 9 chiffres : poids identiques une fois relus, donc mêmes tours
 function deballer(c) { // une IA relue doit avoir la bonne forme, sinon null
   try {
@@ -56,7 +58,7 @@ function deballer(c) { // une IA relue doit avoir la bonne forme, sinon null
     return r >= 1 && r <= 15 && (t[0] === r + 7 || t[0] === r + 9) && t[t.length - 1] === 2 && Math.max(...t) <= 40 && w.length === n && w.every(Number.isFinite) ? { rayons: r, angles: S.anglesVue(r), t, w } : null;
   } catch { return null; }
 }
-let piste = S.creerPiste(E.points, E.largeur, E.sauts), pop, monde, entrainement, mode = 'entrainement', partants = [];
+let piste = batir(), pop, monde, entrainement, mode = 'entrainement', partants = [];
 let fonctions = { recompense: S.recompense, piloter: null };
 const neufs = n => Array.from({ length: n }, () => S.cerveauNeuf(E.rayons, E.neurones, Math.random, !!E.sauts));
 {
@@ -167,7 +169,7 @@ function finGen() {
   sauver(); lancerGen(); dessinerCourbe(); dessinerDetail();
 }
 function changerMonde(raison, pisteChange) { // le circuit ou la voiture change : la génération recommence, les cerveaux restent
-  if (pisteChange) { piste = S.creerPiste(E.points, E.largeur, E.sauts); scene.piste(piste); scene.zones(E.zones); E.hist = []; if (E.sauts) pop = pop.map(S.ouvrirHerbe); }
+  if (pisteChange) { piste = batir(); scene.piste(piste); scene.zones(E.zones); E.hist = []; if (E.sauts) pop = pop.map(S.ouvrirHerbe); }
   oublierTemps(); if (E.journal[0]?.[1] !== raison) noter(raison);
   if (mode !== 'entrainement') retour(); lancerGen(); sauver(); dessinerCourbe();
 }
@@ -176,13 +178,13 @@ function zero() { pop = neufs(E.pop); Object.assign(E, { gen: 1, hist: [], journ
 /* ---------- Courses ---------- */
 const TEINTES = ['#f0431e', '#1769c2', '#ffc81e', '#1fa84b', '#8b3fc0', '#ff8fb0', '#0aa6a6', '#ffffff', '#10222e', '#ff8a1f'];
 function courir(liste, quoi) {
-  mode = quoi; partants = liste;
-  const dMax = Math.max(60, piste.L / 5 * E.tours);
-  monde = new S.Monde(piste, E.auto, liste.map(p => p.cerveau), quoi === 'course' ? { course: true, tours: E.tours, repeche: true, duree: dMax * 1.5, piloter: null } : { course: true, tours: 1, duree: S.dureeAuto(piste) });
+  mode = quoi; partants = liste; const tours = piste.ouvert ? 1 : E.tours; // d'un départ à une arrivée : une seule fois
+  const dMax = Math.max(60, piste.L / 5 * tours);
+  monde = new S.Monde(piste, E.auto, liste.map(p => p.cerveau), quoi === 'course' ? { course: true, tours, repeche: true, duree: dMax * 1.5, piloter: null } : { course: true, tours: 1, duree: S.dureeAuto(piste) });
   monde.voitures.forEach((v, i) => { v.nom = liste[i].nom; v.teinte = new THREE.Color(TEINTES[i % 10]); v.css = TEINTES[i % 10]; });
   ordre = null; suivie = monde.voitures.find(v => v.humain) || null; acc = 0; compte = quoi === 'course' ? 3 : 1; pause(false); choisirVitesse(1); onglet(null);
   $('bRetour').hidden = false; $('podium').hidden = false; $('etiquettes').replaceChildren(...monde.voitures.map(v => { const b = el('b', { textContent: v.nom }); v.tag = b; return b; }));
-  $('lGen').textContent = quoi === 'course' ? 'Course' : 'Progrès'; scene.vue.pret = false; scene.tableau(quoi === 'course' ? 'COURSE' : 'LES PROGRÈS', quoi === 'course' ? E.tours + (E.tours > 1 ? ' tours' : ' tour') : 'Génération par génération');
+  $('lGen').textContent = quoi === 'course' ? 'Course' : 'Progrès'; scene.vue.pret = false; scene.tableau(quoi === 'course' ? 'COURSE' : 'LES PROGRÈS', quoi === 'course' ? tours + (tours > 1 ? ' tours' : ' tour') : 'Génération par génération');
 }
 // Le tour record, seul en piste et en boucle. La voiture repart du début de sa course sans être montrée, jusqu'au départ de ce tour : il est donc identique.
 function voirRecord() {
@@ -201,7 +203,7 @@ function finRecord() {
 }
 function retour() {
   if (mode === 'entrainement') return;
-  mode = 'entrainement'; monde = entrainement; ordre = null; suivie = null; compte = 0; scene.vue.pret = false; $('bRetour').hidden = $('podium').hidden = true; $('etiquettes').replaceChildren(); $('lGen').textContent = 'Génération'; ecranGen(); annoncer('');
+  mode = 'entrainement'; monde = entrainement; ordre = null; suivie = null; compte = 0; scene.vue.pret = false; $('bRetour').hidden = $('podium').hidden = true; $('bRetour').textContent = 'Reprendre l\'entraînement'; depuisEditeur = false; $('etiquettes').replaceChildren(); $('lGen').textContent = 'Génération'; ecranGen(); annoncer('');
 }
 function meilleurActuel() { return E.gen > 1 ? pop[0] : null; }
 function revoirProgres() {
@@ -257,7 +259,7 @@ function trame(t) {
   const dt = Math.min(0.1, (t - dernier) / 1000 || 0); dernier = t;
   if (tAnnonce && t > tAnnonce) annoncer('');
   images++; if (t - tFps >= 500) { if (images > 5) ecran = Math.min(ecran, (t - tFps) / images); $('nFps').textContent = Math.round(images * 1000 / (t - tFps)); images = 0; tFps = t; }
-  if (!$('plan').hidden) { dessinerPlan(); return; } // en mode plan, l'apprentissage attend
+  if (enEdition() || peint) return trameEdition(dt); // pendant l'édition, l'apprentissage attend
   avancer(dt); const t0 = performance.now();
   ordre = monde.classement(); choisirSuivie();
   const f = monde.fini ? 1 : S.borne(acc / S.DT, 0, 1), P = scene.place(suivie, f, monde, {}), cam = $('camera').value;
@@ -290,7 +292,7 @@ function afficher(t) {
 
 /* ---------- Petits dessins 2D ---------- */
 function toile2d(c) { const l = c.clientWidth, h = c.clientHeight, r = Math.min(2, devicePixelRatio || 1); if (c.width !== Math.round(l * r) || c.height !== Math.round(h * r)) { c.width = Math.round(l * r); c.height = Math.round(h * r); } const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, l, h); return [x, l, h]; }
-function tracer(x, p, X, Z) { x.beginPath(); for (let i = 0; i < p.n; i++) x.lineTo(X(p.x[i]), Z(p.z[i])); x.closePath(); }
+function tracer(x, p, X, Z) { x.beginPath(); for (let i = 0; i < p.n; i++) x.lineTo(X(p.x[i]), Z(p.z[i])); if (!p.ouvert) x.closePath(); }
 function dessinerMini() {
   const [x, l, h] = toile2d($('mini')), b = piste.bornes, k = Math.min((l - 12) / (b[2] - b[0]), (h - 12) / (b[3] - b[1])), X = v => (v - (b[0] + b[2]) / 2) * k + l / 2, Z = v => (v - (b[1] + b[3]) / 2) * k + h / 2;
   x.lineJoin = 'round'; tracer(x, piste, X, Z); x.strokeStyle = '#10222e'; x.lineWidth = 8; x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = 4.5; x.stroke();
@@ -368,91 +370,265 @@ function dessinerCourbe() {
 $('courbe').onpointermove = e => { survol = e.offsetX; dessinerCourbe(); }; $('courbe').onpointerleave = () => { survol = null; dessinerCourbe(); };
 function dessinerJournal() { $('journal').replaceChildren(...(E.journal.length ? E.journal : [[E.gen, 'Les IA ne savent encore rien. Leurs premiers réglages sont tirés au hasard.']]).map(([g, t]) => el('li', {}, el('b', { textContent: 'Gén. ' + g }), el('span', { textContent: t })))); }
 
-/* ---------- Éditeur de circuit (vu de dessus) ---------- */
-const plan = $('plan'), V = { x: 0, z: 0, k: 1 }, annule = []; let choisi = -1, geste = null, brouillon = null;
-const cadrer = () => { const b = piste.bornes, l = $('vue').clientWidth, h = $('vue').clientHeight; V.k = Math.min((l - 80) / (b[2] - b[0]), (h - 230) / (b[3] - b[1])); V.x = (b[0] + b[2]) / 2; V.z = (b[1] + b[3]) / 2; };
-const versPx = (x, z) => [(x - V.x) * V.k + plan.clientWidth / 2, (z - V.z) * V.k + plan.clientHeight / 2 + 10], versM = (a, b) => [(a - plan.clientWidth / 2) / V.k + V.x, (b - 10 - plan.clientHeight / 2) / V.k + V.z];
+/* ---------- Éditeur de circuit (vu de dessus, avec le profil des hauteurs et un aperçu 3D) ---------- */
+const plan = $('plan'), V = { x: 0, z: 0, k: 1 }, annule = [], refaire = [], choix = new Set(); // choix : points choisis
+let outil = 'choisir', elt = -1, geste = null, brouillon = null, grand3d = false, traitBrouillon = null; // elt : élément choisi
+const enEdition = () => ouvert === 'circuit', borneP = v => S.borne(v, -Ed.LIMITE, Ed.LIMITE);
+const NOMS = { cp: 'Checkpoint', turbo: 'Turbo', bloc: 'Bloc' }, COUL_SOLS = ['#454b52', '#454b52', '#9c6a3c', '#b9e2f2', '#57452f'];
+const cadrer = () => { const b = piste.bornes, l = $('vue').clientWidth, h = $('vue').clientHeight; // sans passer sous l'aperçu 3D : à sa gauche, ou en dessous de lui
+  const t = $('toile'), ap = enEdition() && !grand3d ? [t.clientWidth + 12, t.clientHeight + 30] : [0, 0], bas = h - $('profil').clientHeight - 20, k = (g, d) => Math.min((g - 50) / (b[2] - b[0]), (bas - d) / (b[3] - b[1])), gauche = k(l - ap[0], 84), sous = k(l, Math.max(84, ap[1])), cote = gauche > sous;
+  V.k = Math.max(0.1, Math.max(gauche, sous)); V.x = (b[0] + b[2]) / 2 + (cote ? ap[0] / 2 / V.k : 0); V.z = (b[1] + b[3]) / 2 + (milieuY() - (bas + (cote ? 84 : Math.max(84, ap[1]))) / 2) / V.k; };
+const milieuY = () => (plan.clientHeight - $('profil').clientHeight) / 2 + 30;
+const versPx = (x, z) => [(x - V.x) * V.k + plan.clientWidth / 2, (z - V.z) * V.k + milieuY()], versM = (a, b) => [(a - plan.clientWidth / 2) / V.k + V.x, (b - milieuY()) / V.k + V.z];
+// Les éléments du circuit. Un circuit d'avant l'éditeur n'en a pas la liste : ses checkpoints sont aux places d'origine.
+const elementsVus = () => E.elements || piste.controles.slice(1).map(i => ({ t: 'cp', u: piste.u[i], e: 0, l: 0 }));
+
+function dessinerRoute(x, p, X, Z) { // du plus bas au plus haut : un pont passe par-dessus
+  const etages = new Map(), n = p.n, fin = p.ouvert ? n - 1 : n;
+  for (let i = 0; i < fin; i++) { const s = (i + 1) % n; if (p.trou[i] || p.trou[s]) continue; const k = Math.floor((p.h[i] - p.sol) / 4); etages.has(k) ? etages.get(k).push(i) : etages.set(k, [i]); }
+  const bout = (i, e) => x.lineTo(X(p.x[i] - p.dz[i] * e), Z(p.z[i] + p.dx[i] * e)), carre = (i, a, b, c, d) => { const s = (i + 1) % n; x.beginPath(); bout(i, a); bout(i, b); bout(s, d); bout(s, c); x.closePath(); };
+  for (let i = 0; i < fin; i++) if (p.trou[i]) { const s = (i + 1) % n; carre(i, -p.demi[i] - 2, p.demi[i] + 2, -p.demi[s] - 2, p.demi[s] + 2); x.fillStyle = i & 2 ? '#8dbb6c' : '#ffc81e'; x.fill(); }
+  x.lineWidth = 0.8;
+  for (const [k, l] of [...etages].sort((a, b) => a[0] - b[0])) {
+    for (const [c, m] of [[k > 1 ? '#0002' : '', 5], ['#c9d3d8', 3], ['#fff', 0]]) { if (!c) continue; x.beginPath(); for (const i of l) { const s = (i + 1) % n, a = p.demi[i] + m, b = p.demi[s] + m; x.moveTo(X(p.x[i] + p.dz[i] * a), Z(p.z[i] - p.dx[i] * a)); bout(i, a); bout(s, b); bout(s, -b); x.closePath(); } x.fillStyle = x.strokeStyle = c; x.fill('nonzero'); if (m < 5) x.stroke(); }
+    for (const i of l) {
+      const s = (i + 1) % n, a = p.demi[i] - 0.5, b = p.demi[s] - 0.5; carre(i, -a, a, -b, b);
+      x.fillStyle = x.strokeStyle = Math.abs(p.courbe[i]) * p.demi[i] > 0.95 ? '#f0431e' : COUL_SOLS[p.sols ? p.sols[i] : 0]; x.fill(); x.stroke();
+      if (p.dev && Math.abs(p.dev[i]) > 0.02) { const h = -Math.sign(p.dev[i]); carre(i, 0, h * a, 0, h * b); x.fillStyle = `rgba(255,255,255,${Math.min(0.55, Math.abs(p.dev[i]) * 0.5)})`; x.fill(); } // dévers : le côté haut est éclairci
+    }
+  }
+}
+function dessinerElement(x, p, q, X, Z, actif, numero) {
+  const o = Ed.lieu(p, q), i = o.i, k = V.k; x.save(); x.translate(X(o.x), Z(o.z)); x.rotate(Math.atan2(p.dz[i], p.dx[i])); x.strokeStyle = actif ? '#f0431e' : '#10222e'; x.lineWidth = actif ? 4 : 1.5;
+  if (q.t === 'cp') { const w = (p.demi[i] * 2 + 4) * k, e = Math.max(4, 3 * k); x.fillStyle = '#1769c2'; x.fillRect(-e / 2, -w / 2, e, w); if (actif) x.strokeRect(-e / 2 - 2, -w / 2 - 2, e + 4, w + 4); x.translate(0, w / 2 + 13); x.rotate(-Math.atan2(p.dz[i], p.dx[i])); x.beginPath(); x.arc(0, 0, 11, 0, 7); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(numero || '', 0, 1); x.textBaseline = 'alphabetic'; }
+  if (q.t === 'turbo') { const l = Math.max(12, S.TURBO.longueur * k), w = Math.max(8, q.l * k); x.fillStyle = '#ff7a00'; x.fillRect(0, -w / 2, l, w); x.strokeRect(0, -w / 2, l, w); x.strokeStyle = '#ffe14a'; x.lineWidth = Math.max(2, 0.8 * k); x.beginPath(); for (const d of [0.2, 0.5]) { x.moveTo(l * d, -w * 0.32); x.lineTo(l * (d + 0.28), 0); x.lineTo(l * d, w * 0.32); } x.stroke(); }
+  if (q.t === 'bloc') { x.beginPath(); x.arc(0, 0, Math.max(5, q.l / 2 * k), 0, 7); x.fillStyle = '#d42a22'; x.fill(); if (!actif) x.strokeStyle = '#fff'; x.lineWidth = 3; x.stroke(); }
+  x.restore();
+}
 function dessinerPlan() {
   const [x, l, h] = toile2d(plan), p = brouillon || piste, X = v => versPx(v, 0)[0], Z = v => versPx(0, v)[1];
-  x.strokeStyle = '#ffffff70'; x.lineWidth = 1; const pas = V.k > 1.2 ? 20 : 50, [ax, az] = versM(0, 0), [bx, bz] = versM(l, h); x.beginPath();
+  x.strokeStyle = '#ffffff70'; x.lineWidth = 1; const pas = V.k > 1.2 ? 20 : V.k > 0.4 ? 50 : 200, [ax, az] = versM(0, 0), [bx, bz] = versM(l, h); x.beginPath();
   for (let q = Math.ceil(ax / pas) * pas; q < bx; q += pas) { x.moveTo(X(q), 0); x.lineTo(X(q), h); } for (let q = Math.ceil(az / pas) * pas; q < bz; q += pas) { x.moveTo(0, Z(q)); x.lineTo(l, Z(q)); } x.stroke();
-  x.lineJoin = 'round'; for (const [c, w] of [['#c9d3d8', p.largeur + 6], ['#fff', p.largeur], ['#454b52', p.largeur - 0.8]]) { tracer(x, p, X, Z); x.strokeStyle = c; x.lineWidth = w * V.k; x.stroke(); }
-  for (let i = 0; i < p.n; i++) { // un pont repasse par-dessus ; les virages trop serrés sont en rouge
-    const s = (i + 1) % p.n, pont = p.h[i] > 5 && !p.trou[i], serre = Math.abs(p.courbe[i]) * p.largeur / 2 > 0.95; if (!pont && !serre) continue;
-    x.strokeStyle = serre ? '#f0431e' : '#454b52'; x.lineWidth = (p.largeur - 0.8) * V.k; x.beginPath(); x.moveTo(X(p.x[i]), Z(p.z[i])); x.lineTo(X(p.x[s]), Z(p.z[s])); x.stroke();
-  }
-  if (p.sauts) { // trous en clair, checkpoints en bleu
-    for (let i = 0; i < p.n; i++) if (p.trou[i]) { const s = (i + 1) % p.n; x.strokeStyle = i & 2 ? '#7aa65a' : '#ffc81e'; x.lineWidth = (p.largeur + 6) * V.k; x.beginPath(); x.moveTo(X(p.x[i]), Z(p.z[i])); x.lineTo(X(p.x[s]), Z(p.z[s])); x.stroke(); }
-    x.strokeStyle = '#4db4ff'; x.lineWidth = 3 * V.k; for (const i of p.controles.slice(1)) { const d = p.largeur / 2; x.beginPath(); x.moveTo(X(p.x[i] - p.dz[i] * d), Z(p.z[i] + p.dx[i] * d)); x.lineTo(X(p.x[i] + p.dz[i] * d), Z(p.z[i] - p.dx[i] * d)); x.stroke(); }
-  }
-  const a = Math.atan2(p.dz[0], p.dx[0]); x.save(); x.translate(X(p.x[0]), Z(p.z[0])); x.rotate(a); x.fillStyle = '#fff'; const w = p.largeur * V.k; x.fillRect(-1.5 * V.k, -w / 2, 3 * V.k, w); x.beginPath(); x.moveTo(5 * V.k, -w / 4); x.lineTo(13 * V.k, 0); x.lineTo(5 * V.k, w / 4); x.fill(); x.restore();
+  x.lineJoin = 'round'; x.font = '600 ' + POLICE; x.textAlign = 'center'; dessinerRoute(x, p, X, Z);
+  const ligne = (i, fond, mot) => { const w = p.demi[i] * 2 * V.k, a = Math.atan2(p.dz[i], p.dx[i]); x.save(); x.translate(X(p.x[i]), Z(p.z[i])); x.rotate(a); x.fillStyle = '#fff'; x.fillRect(-1.5 * V.k, -w / 2, 3 * V.k, w);
+    if (mot !== 'Arrivée') { x.beginPath(); x.moveTo(5 * V.k, -w / 4); x.lineTo(13 * V.k, 0); x.lineTo(5 * V.k, w / 4); x.fill(); } else { x.fillStyle = '#10222e'; for (let k = 0; k < 8; k++) x.fillRect((k & 1 ? 0 : -1.5) * V.k, -w / 2 + k * w / 8, 1.5 * V.k, w / 8); }
+    x.restore(); if (mot) { const u = X(p.x[i] - p.dz[i] * (p.demi[i] + 9)), v = Z(p.z[i] + p.dx[i] * (p.demi[i] + 9)); x.lineWidth = 4; x.strokeStyle = '#fff'; x.fillStyle = fond; x.strokeText(mot, u, v); x.fillText(mot, u, v); } };
+  ligne(p.depart, '#0f7a35', p.ouvert ? 'Départ' : 'Départ et arrivée'); if (p.ouvert) ligne(p.arrivee, '#b92f10', 'Arrivée');
+  const L = elementsVus(), num = q => p.controles.indexOf(p.place(q.u)); L.forEach((q, i) => dessinerElement(x, p, q, X, Z, i === elt && enEdition(), Math.max(0, num(q))));
+  if (p.sauts && E.elements && p.controles.length === 2 && !L.some(q => q.t === 'cp')) dessinerElement(x, p, { t: 'cp', u: p.u[p.controles[1]] }, X, Z, false, 1); // celui que le site ajoute quand il n'y en a aucun
   for (const q of E.zones) { x.globalAlpha = 0.55; x.fillStyle = q.p > 0 ? '#17c553' : '#f0301a'; x.beginPath(); x.arc(X(q.x), Z(q.z), q.r * V.k, 0, 7); x.fill(); } x.globalAlpha = 1;
-  x.font = '600 ' + POLICE; x.textAlign = 'center';
   if (ouvert === 'points') { if (curseur) { x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(X(curseur[0]), Z(curseur[1]), pinceau.r * V.k, 0, 7); x.stroke(); } return; }
-  E.points.forEach((q, i) => { const [u, v] = versPx(q[0], q[1]); x.beginPath(); x.arc(u, v, i === choisi ? 11 : 8, 0, 7); x.fillStyle = i === choisi ? '#f0431e' : '#ffc81e'; x.fill(); x.strokeStyle = '#10222e'; x.lineWidth = 2; x.stroke(); if (q[2]) { x.lineWidth = 4; x.strokeStyle = '#fff'; x.fillStyle = '#10222e'; x.strokeText(nb(q[2]) + ' m', u, v - 16); x.fillText(nb(q[2]) + ' m', u, v - 16); } });
+  const poses = []; if (outil === 'choisir') E.points.forEach((q, i) => {
+    const [u, v] = versPx(q[0], q[1]), c = choix.has(i); x.beginPath(); x.arc(u, v, c ? 10 : 7, 0, 7); x.fillStyle = c ? '#f0431e' : '#ffc81e'; x.fill(); x.strokeStyle = '#10222e'; x.lineWidth = 2; x.stroke();
+    const t = [q[2] ? nb(q[2], q[2] % 1 ? 1 : 0) + ' m' : '', q[4] ? nb(Math.abs(q[4])) + '°' : ''].filter(Boolean).join(', '); if (!t || (!c && poses.some(o => Math.hypot(o[0] - u, o[1] - v) < 80))) return;
+    poses.push([u, v]); x.lineWidth = 4; x.strokeStyle = '#fff'; x.fillStyle = '#10222e'; x.strokeText(t, u, v - 15); x.fillText(t, u, v - 15);
+  });
+  x.strokeStyle = '#fff'; x.lineWidth = 2; if (geste && geste.type === 'cadre') { x.setLineDash([6, 4]); x.strokeRect(geste.a, geste.b, geste.a2 - geste.a, geste.b2 - geste.b); x.setLineDash([]); }
+  if (traitBrouillon) { x.lineWidth = Math.max(3, E.largeur * V.k); x.lineCap = 'round'; x.strokeStyle = '#454b5299'; x.beginPath(); for (const q of traitBrouillon) x.lineTo(X(q[0]), Z(q[1])); x.stroke(); x.lineCap = 'butt'; }
 }
-const memoriser = () => { annule.push(JSON.stringify([E.points, E.largeur, E.nom, E.zones, E.sauts])); if (annule.length > 60) annule.shift(); $('bAnnuler').disabled = false; };
-const essayer = () => { brouillon = S.creerPiste(E.points, E.largeur, E.sauts); $('alerte').hidden = !brouillon.tropSerre; };
-function appliquerCircuit(raison = 'Circuit modifié') { brouillon = null; changerMonde(raison, true); $('alerte').hidden = !piste.tropSerre; dessinerPoint(); dessinerCircuits(); }
-function chercher(e) {
-  const r = plan.getBoundingClientRect(), a = e.clientX - r.left, b = e.clientY - r.top;
-  let i = E.points.findIndex(q => { const [u, v] = versPx(q[0], q[1]); return Math.hypot(u - a, v - b) < 18; }); return [a, b, i];
+// Profil : la hauteur de la route tout au long du circuit
+let gesteP = null;
+const mesureProfil = p => { const l = $('profil').clientWidth, h = $('profil').clientHeight, max = gesteP ? gesteP.max : Math.max(16, ...E.points.map(q => (q[2] || 0) * 1.25)); return { max, X: i => 48 + i / (p.n - 1) * (l - 66), Y: y => h - 14 - y / max * (h - 40), H: v => (h - 14 - v) / (h - 40) * max }; };
+function dessinerProfil() {
+  const [x, l, h] = toile2d($('profil')), p = brouillon || piste, { max, X, Y } = mesureProfil(p), y = i => p.base[i] - p.sol - 0.15; x.font = POLICE; x.fillStyle = '#4b616e';
+  const pas = [5, 10, 20, 40].find(q => max / q <= 4) || 40; x.textAlign = 'right'; x.lineWidth = 1; for (let q = 0; q <= max; q += pas) { x.strokeStyle = '#e6eef2'; x.beginPath(); x.moveTo(48, Y(q)); x.lineTo(l - 14, Y(q)); x.stroke(); x.fillText(nb(q) + ' m', 42, Y(q) + 5); }
+  x.textAlign = 'left'; x.fillText('Hauteur : glisse un point vers le haut ou le bas', 48, 15);
+  const bas = p.sol + 0.15; for (let i = 0; i < p.n - 1; i++) { if (p.trou[i]) continue; x.fillStyle = COUL_SOLS[p.sols ? p.sols[i] : 0]; x.globalAlpha = 0.35; x.fillRect(X(i), Y(p.base[i]), X(i + 1) - X(i) + 0.6, Y(0) - Y(p.base[i])); } x.globalAlpha = 1;
+  x.strokeStyle = '#10222e'; x.lineWidth = 2; x.beginPath(); for (let i = 0; i < p.n; i++) p.trou[i] ? 0 : i && !p.trou[i - 1] ? x.lineTo(X(i), Y(p.base[i])) : x.moveTo(X(i), Y(p.base[i])); x.stroke();
+  x.fillStyle = '#1769c2'; for (const i of p.controles.slice(1)) x.fillRect(X(i) - 1.5, Y(0) - 14, 3, 14);
+  E.points.forEach((q, i) => { x.beginPath(); x.arc(X(p.place(i)), Y(q[2] || 0), choix.has(i) ? 8 : 5.5, 0, 7); x.fillStyle = choix.has(i) ? '#f0431e' : '#ffc81e'; x.fill(); x.strokeStyle = '#10222e'; x.lineWidth = 1.5; x.stroke(); });
+}
+$('profil').onpointerdown = e => {
+  const p = piste, m = mesureProfil(p); let k = -1, d = 16; E.points.forEach((q, i) => { const c = Math.hypot(m.X(p.place(i)) - e.offsetX, m.Y(q[2] || 0) - e.offsetY) - (choix.has(i) ? 3 : 0); if (c < d) { d = c; k = i; } });
+  if (k < 0) { const i = S.borne(Math.round((e.offsetX - 48) / ($('profil').clientWidth - 66) * (p.n - 1)), 0, p.n - 1); V.x = p.x[i]; V.z = p.z[i]; return; } // ailleurs : le plan va à cet endroit
+  $('profil').setPointerCapture(e.pointerId); elt = -1; if (e.shiftKey) choix.has(k) ? choix.delete(k) : choix.add(k); else if (!choix.has(k)) { choix.clear(); choix.add(k); }
+  gesteP = { y: e.offsetY, max: m.max, avant: photo(), h: new Map([...choix].map(i => [i, E.points[i][2] || 0])), bouge: false }; dessinerChoix();
+};
+$('profil').onpointermove = e => {
+  if (!gesteP || (!gesteP.bouge && Math.abs(e.offsetY - gesteP.y) < 3)) return; gesteP.bouge = true; const m = mesureProfil(piste), d = m.H(e.offsetY) - m.H(gesteP.y);
+  for (const [i, h] of gesteP.h) E.points[i][2] = Math.round(S.borne(h + d, 0, Ed.HAUT) * 2) / 2; essayer();
+};
+$('profil').onpointerup = $('profil').onpointercancel = () => { const g = gesteP; gesteP = null; if (g && g.bouge) { empiler(g.avant); appliquerCircuit(); } };
+
+/* Annuler, rétablir, appliquer */
+const CLES = ['points', 'largeur', 'nom', 'zones', 'sauts', 'ouvert', 'elements', 'strict'], circuit = () => Object.fromEntries(CLES.map(k => [k, E[k]]));
+const photo = () => JSON.stringify(circuit()), remettre = t => Object.assign(E, JSON.parse(t)), histoire = () => { $('bAnnuler').disabled = !annule.length; $('bRefaire').disabled = !refaire.length; };
+const empiler = t => { annule.push(t); if (annule.length > 100) annule.shift(); refaire.length = 0; histoire(); }, memoriser = () => empiler(photo());
+const essayer = () => { brouillon = batir(); alerter(brouillon); };
+function appliquerCircuit(raison = 'Circuit modifié') { brouillon = null; for (const i of choix) if (i >= E.points.length) choix.delete(i); if (elt >= elementsVus().length) elt = -1; changerMonde(raison, true); accorder(); alerter(piste); dessinerChoix(); dessinerCircuits(); }
+const accorder = () => { $('cSauts').checked = !!E.sauts; $('cStrict').checked = E.strict; $('strict').hidden = !E.sauts; $(E.ouvert ? 'fOuvert' : 'fBoucle').checked = true; }; // les cases suivent le circuit
+function modifier(f, structure = false) { // structure : des points apparaissent ou disparaissent, les éléments restent où ils sont
+  const avant = photo(), p0 = piste;
+  try { f(); if (structure && E.elements) E.elements = Ed.recaler(E.elements, p0, batir()); } catch (x) { remettre(avant); return annoncer(x.message[0].toUpperCase() + x.message.slice(1), 5); }
+  empiler(avant); appliquerCircuit();
+}
+const voyager = (de, vers) => { const t = de.pop(); if (!t) return; vers.push(photo()); remettre(t); choix.clear(); elt = -1; histoire(); appliquerCircuit(); reglagesCircuit(); compterZones(); };
+$('bAnnuler').onclick = () => voyager(annule, refaire); $('bRefaire').onclick = () => voyager(refaire, annule);
+function alerter(p) {
+  const l = Ed.verifier(p, E.elements, E.auto.vitesseMax * 3.6); $('alerte').hidden = !l.length;
+  $('alerte').replaceChildren(...l.slice(0, 5).map(m => el('li', {}, el('button', { textContent: m.texte, title: 'Voir l\'endroit', onclick: () => { if (m.i >= 0 && m.i < piste.n) { V.x = piste.x[m.i]; V.z = piste.z[m.i]; V.k = Math.max(V.k, 2); } } }))));
+  const s = Ed.sauts(p).length, c = p.controles.length - 1, h = Math.max(...p.base) - Math.min(...p.base); $('infoCircuit').textContent = `${nb(p.L)} m, ${nb(E.points.length)} points, ${c} checkpoint${c > 1 ? 's' : ''}, ${s} saut${s > 1 ? 's' : ''}, ${nb(h)} m de dénivelé.`;
+}
+
+/* Souris et clavier sur le plan */
+const OUTILS = { choisir: ['Choisir', 'Glisse un point pour le déplacer, clique sur la route pour en ajouter un. Maj et clic pour choisir plusieurs points, Maj et glisser pour un cadre. Glisse le fond pour bouger le plan, molette pour zoomer.'], dessin: ['Dessiner', 'Dessine tout le circuit d\'un seul trait. Reviens près du début pour faire une boucle, sinon l\'arrivée est au bout du trait. Remplace le circuit affiché (Annuler le retrouve).'],
+  cp: ['Checkpoint', 'Clique sur la route pour poser un checkpoint, glisse-le pour le déplacer. Leur ordre suit la route.'], turbo: ['Turbo', 'Clique sur la route pour poser un turbo : pendant une seconde, la voiture dépasse sa vitesse maximale.'], bloc: ['Bloc', 'Clique sur la route pour poser un bloc à éviter. Les rayons de l\'IA le voient. Avec les sauts, on peut passer par-dessus.'] };
+function choisirOutil(o) { outil = o; elt = -1; choix.clear(); $('outil-' + o).checked = true; $('aideOutil').textContent = OUTILS[o][1]; dessinerChoix(); }
+$('outilsPlan').append(...Object.entries(OUTILS).map(([k, [t]]) => el('label', {}, el('input', { type: 'radio', name: 'outilPlan', id: 'outil-' + k, onchange: () => choisirOutil(k) }), t)));
+const souris = e => { const r = plan.getBoundingClientRect(), a = e.clientX - r.left, b = e.clientY - r.top; return [a, b, ...versM(a, b)]; };
+const pointSous = (a, b) => { let k = -1, d = 17; E.points.forEach((q, i) => { const [u, v] = versPx(q[0], q[1]), c = Math.hypot(u - a, v - b) - (choix.has(i) ? 3 : 0); if (c < d) { d = c; k = i; } }); return k; };
+const elementSous = (x, z) => elementsVus().findIndex(q => { const o = Ed.lieu(piste, q), r = 13 / V.k; if (q.t !== 'cp') return Math.hypot(o.x - x, o.z - z) < Math.max(r, q.l / 2 + 1); const a = (x - o.x) * piste.dx[o.i] + (z - o.z) * piste.dz[o.i]; return Math.hypot(o.x - x, o.z - z) < piste.demi[o.i] + 2 + 24 / V.k && Math.abs(a) < Math.max(3, 9 / V.k); });
+const aimanter = v => { const g = $('cAimant').checked ? 10 : 1; return borneP(Math.round(v / g) * g); };
+function placerElement(q, x, z) { const p = piste, i = Ed.proche(p, x, z), m = Math.max(0, p.demi[i] - q.l / 2); q.u = +p.u[i].toFixed(3); q.e = q.t === 'cp' ? 0 : S.borne(Math.round(S.ecart(p, i, x, z) * 2) / 2, -m, m); }
+function insererPoint(i, x, z) { // sur la route, au morceau i ; avant le départ ou après l'arrivée d'un circuit ouvert, il le prolonge
+  const p = piste, P = E.points, u = p.u[i], k = Math.floor(u), f = u - k, A = P[Math.min(k, P.length - 1)], B = P[(k + 1) % P.length], m = (j, d) => (A[j] || d) + ((B[j] || d) - (A[j] || d)) * f, large = Math.round(m(5, E.largeur));
+  const q = [Math.round(x), Math.round(z), Math.round(p.base[i] * 2) / 2, A[3] || 0, Math.round(m(4, 0)), large === E.largeur ? 0 : large], j = p.ouvert && i < p.depart ? 0 : p.ouvert && i > p.arrivee ? P.length : k + 1; if (p.ouvert && (i < p.depart || i > p.arrivee)) q[3] = 0; P.splice(j, 0, q); if (E.elements) E.elements = Ed.recaler(E.elements, p, batir()); return j;
 }
 plan.onpointerdown = e => {
-  plan.setPointerCapture(e.pointerId); const [a, b, i] = chercher(e), [x, z] = versM(a, b);
-  if (ouvert === 'points') { if (surRoute(x, z)) { annuleZ.push(JSON.stringify(E.zones)); if (annuleZ.length > 60) annuleZ.shift(); geste = { type: 'zone', x, z }; peindre(x, z); } else geste = { type: 'plan', a, b, x: V.x, z: V.z }; return; }
-  if (i >= 0) { choisi = i; geste = { type: 'point', bouge: false, avant: JSON.stringify([E.points, E.largeur, E.nom, E.zones, E.sauts]) }; }
-  else {
-    let mi = 0, md = Infinity; for (let k = 0; k < piste.n; k++) { const d = Math.hypot(piste.x[k] - x, piste.z[k] - z); if (d < md) { md = d; mi = k; } }
-    if (md < E.largeur / 2 + 3 && E.points.length < 60) { // nouveau point, entre ses deux voisins le long de la route
-      const s = E.points.map(q => { let m = 0, d = Infinity; for (let k = 0; k < piste.n; k++) { const c = (piste.x[k] - q[0]) ** 2 + (piste.z[k] - q[1]) ** 2 + (piste.h[k] - (q[2] || 0)) ** 2; if (c < d) { d = c; m = k; } } return m; }); s[0] = 0;
-      let j = s.findIndex(q => q > mi); if (j < 0) j = E.points.length;
-      geste = { type: 'point', bouge: true, avant: JSON.stringify([E.points, E.largeur, E.nom, E.zones, E.sauts]) }; E.points.splice(j, 0, [Math.round(x), Math.round(z), Math.round(piste.h[mi]), ...(E.points[j - 1][3] ? [1] : [])]); choisi = j; essayer();
-    } else { choisi = -1; geste = { type: 'plan', a, b, x: V.x, z: V.z }; }
+  plan.setPointerCapture(e.pointerId); plan.focus({ preventScroll: true }); const [a, b, x, z] = souris(e), glisser = { type: 'plan', a, b, x: V.x, z: V.z };
+  if (ouvert === 'points') { if (Ed.surRoute(piste, x, z)) { annuleZ.push(JSON.stringify(E.zones)); if (annuleZ.length > 60) annuleZ.shift(); geste = { type: 'zone', x, z }; peindre(x, z); } else geste = glisser; return; }
+  if (e.button) { geste = glisser; return; }
+  if (outil === 'dessin') { traitBrouillon = [[x, z]]; geste = { type: 'trait' }; return; }
+  const k = outil === 'choisir' ? pointSous(a, b) : -1, avant = photo();
+  if (k >= 0) {
+    elt = -1; if (e.shiftKey) choix.has(k) ? choix.delete(k) : choix.add(k); else if (!choix.has(k)) { choix.clear(); choix.add(k); }
+    geste = { type: 'point', bouge: false, a, b, x, z, avant, de: new Map([...choix].map(i => [i, E.points[i].slice(0, 2)])) };
+  } else {
+    const q = elementSous(x, z), route = Ed.surRoute(piste, x, z, 2);
+    if (q >= 0 && !e.shiftKey) { choix.clear(); elt = q; geste = { type: 'element', bouge: false, a, b, avant }; }
+    else if (route && outil !== 'choisir') { if (elementsVus().length >= 200) return annoncer('200 éléments au plus'); const n = { t: outil, u: 0, e: 0, l: Ed.TAILLES[outil][0] }; placerElement(n, x, z); E.elements = [...elementsVus(), n]; choix.clear(); elt = E.elements.length - 1; geste = { type: 'element', bouge: true, a, b, avant }; essayer(); }
+    else if (e.shiftKey && outil === 'choisir') geste = { type: 'cadre', a, b, a2: a, b2: b };
+    else if (route && outil === 'choisir') {
+      if (E.points.length >= Ed.MAX_POINTS) return annoncer(`${Ed.MAX_POINTS} points au plus`);
+      const j = insererPoint(Ed.proche(piste, x, z), x, z); elt = -1; choix.clear(); choix.add(j); geste = { type: 'point', bouge: true, a, b, x, z, avant, de: new Map([[j, [x, z]]]) }; essayer();
+    } else { choix.clear(); elt = -1; geste = glisser; }
   }
-  dessinerPoint();
+  dessinerChoix();
 };
 plan.onpointermove = e => {
-  const [a, b] = chercher(e); if (ouvert === 'points') curseur = versM(a, b); if (!geste) return;
-  if (geste.type === 'zone') { // un trait : une zone tous les deux rayons
-    const [x, z] = curseur, l = Math.hypot(x - geste.x, z - geste.z), pas = pinceau.outil === 'gomme' ? 1 : pinceau.r * 2, n = Math.floor(l / pas), ux = (x - geste.x) / (l || 1), uz = (z - geste.z) / (l || 1);
-    for (let k = 0; k < n; k++) { geste.x += ux * pas; geste.z += uz * pas; if (surRoute(geste.x, geste.z)) peindre(geste.x, geste.z); } return;
+  const [a, b, x, z] = souris(e), g = geste; if (ouvert === 'points') curseur = [x, z]; if (!g) return;
+  if (g.type === 'zone') { // un trait : une zone tous les deux rayons
+    const l = Math.hypot(x - g.x, z - g.z), pas = pinceau.outil === 'gomme' ? 1 : pinceau.r * 2, n = Math.floor(l / pas), ux = (x - g.x) / (l || 1), uz = (z - g.z) / (l || 1);
+    for (let k = 0; k < n; k++) { g.x += ux * pas; g.z += uz * pas; if (Ed.surRoute(piste, g.x, g.z)) peindre(g.x, g.z); } return;
   }
-  if (geste.type === 'plan') { V.x = geste.x - (a - geste.a) / V.k; V.z = geste.z - (b - geste.b) / V.k; return; }
-  const [x, z] = versM(a, b), q = E.points[choisi]; if (!geste.bouge && Math.hypot(x - q[0], z - q[1]) * V.k < 4) return;
-  geste.bouge = true; q[0] = S.borne(Math.round(x), -600, 600); q[1] = S.borne(Math.round(z), -600, 600); essayer();
+  if (g.type === 'plan') { V.x = g.x - (a - g.a) / V.k; V.z = g.z - (b - g.b) / V.k; return; }
+  if (g.type === 'cadre') { g.a2 = a; g.b2 = b; return; }
+  if (g.type === 'trait') { const d = traitBrouillon[traitBrouillon.length - 1]; if (Math.hypot(d[0] - x, d[1] - z) > 3) traitBrouillon.push([borneP(x), borneP(z)]); return; }
+  if (!g.bouge && Math.hypot(a - g.a, b - g.b) < 4) return; g.bouge = true;
+  if (g.type === 'point') for (const [i, d] of g.de) { E.points[i][0] = aimanter(d[0] + x - g.x); E.points[i][1] = aimanter(d[1] + z - g.z); }
+  else { E.elements = elementsVus(); placerElement(E.elements[elt], x, z); }
+  essayer();
 };
 plan.onpointerleave = () => { curseur = null; };
-plan.onpointerup = plan.onpointercancel = () => { if (geste && geste.type === 'zone') appliquerZones(); if (geste && geste.type === 'point' && geste.bouge) { annule.push(geste.avant); $('bAnnuler').disabled = false; appliquerCircuit(); } geste = null; };
-plan.addEventListener('wheel', e => { e.preventDefault(); const [a, b] = chercher(e), [x, z] = versM(a, b); V.k = S.borne(V.k * Math.exp(-e.deltaY * 0.0012), 0.3, 12); const [x2, z2] = versM(a, b); V.x += x - x2; V.z += z - z2; }, { passive: false });
-plan.onkeydown = e => {
-  const d = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key];
-  if (d && choisi >= 0) { e.preventDefault(); memoriser(); E.points[choisi][0] += d[0]; E.points[choisi][1] += d[1]; appliquerCircuit(); }
-  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); $('bSuppr').click(); }
+plan.onpointerup = plan.onpointercancel = () => {
+  const g = geste; geste = null; if (!g) return;
+  if (g.type === 'zone') appliquerZones();
+  if (g.type === 'cadre') { E.points.forEach((q, i) => { const [u, v] = versPx(q[0], q[1]); if (u >= Math.min(g.a, g.a2) && u <= Math.max(g.a, g.a2) && v >= Math.min(g.b, g.b2) && v <= Math.max(g.b, g.b2)) choix.add(i); }); dessinerChoix(); }
+  if (g.type === 'trait') { const t = traitBrouillon; traitBrouillon = null; const n = annule.length; modifier(() => { const c = Ed.tracer(t); Object.assign(E, { points: c.points, ouvert: c.ouvert, elements: [], zones: [] }); }); if (annule.length > n) { choisirOutil('choisir'); reglagesCircuit(); compterZones(); } }
+  if ((g.type === 'point' || g.type === 'element') && g.bouge) { empiler(g.avant); appliquerCircuit(); }
 };
-$('bSuppr').onclick = () => { if (choisi < 0) return; if (E.points.length <= 4) return annoncer('Il faut au moins 4 points'); memoriser(); E.points.splice(choisi, 1); choisi = -1; appliquerCircuit(); };
-$('bInverser').onclick = () => { memoriser(); const P = E.points, n = P.length; E.points = P.map((_, i) => { const k = (n - i) % n, q = P[k].slice(0, 3); if (P[(k + n - 1) % n][3]) q[3] = 1; return q; }); if (Array.isArray(E.sauts)) E.sauts = E.sauts.map(f => 1 - f).reverse(); choisi = -1; appliquerCircuit(); };
-$('bAnnuler').onclick = () => { const a = annule.pop(); if (!a) return; [E.points, E.largeur, E.nom, E.zones, E.sauts] = JSON.parse(a); $('bAnnuler').disabled = !annule.length; choisi = -1; appliquerCircuit(); reglagesCircuit(); };
+plan.addEventListener('wheel', e => { e.preventDefault(); const [a, b, x, z] = souris(e); V.k = S.borne(V.k * Math.exp(-e.deltaY * 0.0012), 0.1, 14); const [x2, z2] = versM(a, b); V.x += x - x2; V.z += z - z2; }, { passive: false });
+plan.onkeydown = e => {
+  if (!enEdition()) return; const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], g = $('cAimant').checked ? 10 : 2;
+  if (d && choix.size) { e.preventDefault(); modifier(() => { for (const i of choix) { E.points[i][0] = borneP(E.points[i][0] + d[0] * g); E.points[i][1] = borneP(E.points[i][1] + d[1] * g); } }); }
+  else if (d && elt >= 0) { e.preventDefault(); modifier(() => { E.elements = elementsVus(); const q = E.elements[elt], o = Ed.lieu(piste, q); placerElement(q, o.x + d[0] * 2, o.z + d[1] * 2); }); }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); $('bSuppr').click(); }
+  if (e.key === 'Escape') { choix.clear(); elt = -1; dessinerChoix(); }
+  if (e.ctrlKey && e.key === 'a') { e.preventDefault(); $('bTout').click(); }
+};
+$('bTout').onclick = () => { choisirOutil('choisir'); E.points.forEach((_, i) => choix.add(i)); dessinerChoix(); };
+$('bSuppr').onclick = () => {
+  if (elt >= 0) { const k = elt; elt = -1; return modifier(() => { E.elements = elementsVus().filter((_, i) => i !== k); }); }
+  if (!choix.size) return; if (E.points.length - choix.size < 4) return annoncer('Il faut garder au moins 4 points');
+  const c = new Set(choix); choix.clear(); modifier(() => { E.points = E.points.filter((_, i) => !c.has(i)); if (E.ouvert && E.points[E.points.length - 1][3]) E.points[E.points.length - 1][3] = 0; }, true);
+};
+
+/* Réglages de ce qui est choisi */
+function dessinerChoix() {
+  const L = [...choix].filter(i => E.points[i]), q = E.points[L[0]], B = $('choix'), v = E.elements ? E.elements[elt] : elementsVus()[elt]; $('bSuppr').disabled = !q && !v;
+  const r = (nom, val, a, b, pas, texte, mettre) => reglage(nom, val, a, b, pas, texte, x => { mettre(x); essayer(); }, () => appliquerCircuit(), memoriser);
+  if (v) {
+    const m = Math.floor(piste.demi[piste.place(v.u)]); if (v.t === 'cp') return B.replaceChildren(el('h3', { textContent: 'Checkpoint ' + Math.max(1, piste.controles.indexOf(piste.place(v.u))) }), el('p', { className: 'note', textContent: 'Glisse-le le long de la route. Avec les sauts et raccourcis, le tour ne compte que si tous les checkpoints sont passés dans l\'ordre : leur place décide des raccourcis possibles.' }));
+    const maj = (k, x) => { E.elements = elementsVus(); E.elements[elt][k] = x; };
+    return B.replaceChildren(el('h3', { textContent: NOMS[v.t] }), r('Place en travers de la route', v.e, -m, m, 0.5, x => x ? nb(Math.abs(x), 1) + ' m à ' + (x > 0 ? 'droite' : 'gauche') : 'au milieu', x => maj('e', x)), r(v.t === 'turbo' ? 'Largeur du turbo' : 'Taille du bloc', v.l, Ed.TAILLES[v.t][1], Math.min(Ed.TAILLES[v.t][2], m * 2), 0.5, x => nb(x, 1) + ' m', x => maj('l', x)));
+  }
+  if (!q) return B.replaceChildren(el('p', { className: 'note', textContent: outil === 'choisir' ? 'Choisis un ou plusieurs points pour régler leur hauteur, leur inclinaison, leur largeur et leur sol.' : 'Choisis un élément déjà posé pour le régler.' }));
+  const tous = (k, x) => { for (const i of L) { while (E.points[i].length < k) E.points[i].push(0); E.points[i][k] = x; } }, sol = el('select', { id: 'sSol', onchange: e => modifier(() => { tous(3, +e.target.value); if (+e.target.value === 1) E.sauts ||= true; if (E.ouvert) E.points[E.points.length - 1][3] = 0; }) }, ...['Route', 'Trou, il faut sauter', 'Terre', 'Glace', 'Boue'].map((t, i) => el('option', { value: i, textContent: t }))); sol.value = q[3] || 0;
+  const s = q[3] === 1 && L.length === 1 && Ed.sauts(piste).find(s => Math.floor(piste.u[s.i]) === L[0]);
+  B.replaceChildren(el('h3', { textContent: L.length > 1 ? L.length + ' points choisis' : 'Point ' + (L[0] + 1) + (L[0] ? E.ouvert && L[0] === E.points.length - 1 ? ', arrivée' : '' : E.ouvert ? ', départ' : ', départ et arrivée') }),
+    r('Hauteur', q[2] || 0, 0, Ed.HAUT, 0.5, x => nb(x, x % 1 ? 1 : 0) + ' m', x => tous(2, x)), r('Inclinaison (dévers)', q[4] || 0, -Ed.DEVERS, Ed.DEVERS, 5, x => x ? nb(Math.abs(x)) + '° vers la ' + (x > 0 ? 'droite' : 'gauche') : 'à plat', x => tous(4, x)), r('Largeur à cet endroit', q[5] || E.largeur, 6, 40, 1, x => nb(x) + ' m', x => tous(5, x === E.largeur ? 0 : x)),
+    el('label', { className: 'choix' }, 'Sol après ' + (L.length > 1 ? 'ces points' : 'ce point'), sol), ...(s ? [el('p', { className: 'note', textContent: s.vitesse < Infinity ? `Saut de ${nb(s.longueur)} m : il faut environ ${nb(s.vitesse)} km/h.` : 'Saut impossible : la voiture part vers le bas.' })] : []),
+    ...(L.length === 1 && L[0] && !E.ouvert ? [el('button', { id: 'bDepart', textContent: 'Mettre le départ et l\'arrivée ici', onclick: () => { const k = L[0]; choix.clear(); choix.add(0); modifier(() => { E.elements = elementsVus(); Object.assign(E, Ed.departIci(E.points, E.elements, k)); if (Array.isArray(E.sauts)) E.sauts = true; }); } })] : []));
+}
+
+/* Pièces toutes faites */
+const M = (nom, val, a, b, pas = 1) => [nom, val, a, b, pas, v => nb(v) + ' m'], DEG = (nom, val, a, b, pas) => [nom, val, a, b, pas, v => nb(v) + '°'], MONTEE = ['Montée', 0, -40, 40, 1, v => v < 0 ? nb(-v) + ' m de descente' : nb(v) + ' m'], PIECES = {}; // bout : s'ajoute à la fin d'un circuit ouvert
+PIECES.droite = { nom: 'Ligne droite', bout: true, r: { longueur: M('Longueur', 100, 20, 400, 5), montee: MONTEE }, f: (P, o) => Ed.ligne(P, o) };
+for (const [c, s, t] of [['g', -1, 'gauche'], ['d', 1, 'droite']]) {
+  PIECES['virage-' + c] = { nom: 'Virage à ' + t, bout: true, r: { angle: DEG('Angle', 90, 15, 180, 5), rayon: M('Rayon', 45, 15, 200, 5), montee: MONTEE, devers: DEG('Inclinaison', 0, 0, 60, 5) }, f: (P, o) => Ed.virage(P, { ...o, angle: s * o.angle }) };
+  PIECES['epingle-' + c] = { nom: 'Épingle à ' + t, bout: true, r: { rayon: M('Rayon', 18, 12, 40), montee: MONTEE, devers: DEG('Inclinaison', 0, 0, 60, 5) }, f: (P, o) => Ed.virage(P, { ...o, angle: s * 180 }) };
+  PIECES['spirale-' + c] = { nom: 'Spirale à ' + t, bout: true, r: { tours: ['Tours', 2, 1, 5, 0.5, v => nb(v, v % 1 ? 1 : 0)], rayon: M('Rayon', 45, 25, 120, 5), montee: [...M('Montée', 24, 10, 70), v => nb(v) + ' m'].slice(0, 6), devers: DEG('Inclinaison', 15, 0, 60, 5) }, f: (P, o) => Ed.virage(P, { ...o, angle: s * 360 * o.tours }) };
+}
+PIECES.s = { nom: 'S', bout: true, r: { angle: DEG('Angle', 60, 20, 120, 5), rayon: M('Rayon', 40, 15, 120, 5), devers: DEG('Inclinaison', 0, 0, 60, 5) }, f: (P, o) => Ed.virage(Ed.virage(P, { ...o, angle: -o.angle }), o) };
+const NOMBRE = ['Nombre', 3, 1, 6, 1, v => nb(v)];
+PIECES.bosse = { nom: 'Bosse', r: { hauteur: M('Hauteur', 4, 1, 20), longueur: M('Longueur', 60, 30, 160, 5) } }; PIECES.vagues = { nom: 'Vagues', r: { hauteur: M('Hauteur', 2, 1, 8), nombre: NOMBRE } };
+PIECES.tremplin = { nom: 'Tremplin et saut', r: { hauteur: M('Hauteur du tremplin', 5, 2, 20), trou: M('Longueur du trou', 40, 10, 150, 5) } }; PIECES.chicane = { nom: 'Chicane', r: { decalage: M('Écart', 8, 3, 20), nombre: [...NOMBRE.slice(0, 1), 2, ...NOMBRE.slice(2)] } };
+const valeurs = {};
+$('sPiece').append(...[['Au bout du circuit', true], ['Sur une portion de route', false]].map(([t, b]) => el('optgroup', { label: t }, ...Object.entries(PIECES).filter(([, p]) => !!p.bout === b).map(([k, p]) => el('option', { value: k, textContent: p.nom })))));
+function dessinerPiece() {
+  const k = $('sPiece').value, p = PIECES[k], o = valeurs[k] ||= Object.fromEntries(Object.entries(p.r).map(([c, r]) => [c, r[1]]));
+  $('rPiece').replaceChildren(...Object.entries(p.r).map(([c, r]) => reglage(r[0], o[c], r[2], r[3], r[4], r[5], v => { o[c] = v; }, null, null, 'piece')));
+  $('notePiece').textContent = p.bout ? (E.ouvert ? 'La pièce s\'ajoute après l\'arrivée actuelle, dans son prolongement. L\'arrivée se met au bout.' : 'Ces pièces s\'ajoutent au bout d\'un circuit dont le départ et l\'arrivée sont séparés. Le tien est une boucle.') : E.ouvert ? 'Choisis le point avant la portion à transformer. Sans point choisi, la pièce s\'ajoute au bout.' : 'Choisis le point juste avant la portion de route à transformer.';
+  $('bPiece').disabled = !!p.bout && !E.ouvert; $('bNeuf').hidden = !p.bout || E.ouvert;
+}
+$('sPiece').onchange = dessinerPiece;
+$('bPiece').onclick = () => {
+  const n = $('sPiece').value, p = PIECES[n], o = valeurs[n], L = [...choix], auBout = p.bout || E.ouvert && (!L.length || L.includes(E.points.length - 1)); if (!auBout && L.length !== 1) return annoncer('Choisis d\'abord un seul point, juste avant la portion', 4);
+  const avant = annule.length; modifier(() => {
+    if (p.bout) { E.points = p.f(E.points, o); return; }
+    const k = auBout ? E.points.length - 1 : L[0]; if (auBout) E.points = Ed.ligne(E.points, { longueur: Ed.longueurPiece(n, o), n: 1 });
+    E.points = Ed.poser(batir(), E.points, k, Ed.PROFILS[n](o)); if (n === 'tremplin') E.sauts ||= true;
+  }, true);
+  if (annule.length === avant) return; choisirOutil('choisir'); if (auBout) { choix.add(E.points.length - 1); const [a, b] = versPx(...E.points[E.points.length - 1]); if (a < 40 || b < 90 || a > plan.clientWidth - 40 || b > plan.clientHeight - $('profil').clientHeight - 30) cadrer(); } dessinerChoix(); reglagesCircuit();
+};
+$('bNeuf').onclick = () => chargerCircuit(DE_A_B);
+
+/* Circuit entier */
+const transformer = o => modifier(() => { const t = Ed.transformer(E.points, [...choix], o); E.points = t.points; if (!t.tout) return; E.zones = E.zones.map(q => { const [x, z] = t.f(q.x, q.z); return { ...q, x, z, r: S.borne(q.r * (o.echelle || 1), 1, 12) }; }); if (o.miroir && E.elements) E.elements = E.elements.map(q => ({ ...q, e: -q.e || 0 })); });
+for (const [id, o] of [['bTourneG', { angle: -15 }], ['bTourneD', { angle: 15 }], ['bPlus', { echelle: 1.1 }], ['bMoins', { echelle: 1 / 1.1 }], ['bMiroir', { miroir: true }]]) $(id).onclick = () => transformer(o);
+$('bInverser').onclick = () => { choix.clear(); elt = -1; modifier(() => { E.elements = elementsVus(); Object.assign(E, Ed.inverser(E.points, E.elements, E.ouvert)); if (Array.isArray(E.sauts)) E.sauts = true; }); };
+for (const [id, v] of [['fBoucle', false], ['fOuvert', true]]) $(id).onchange = () => { modifier(() => { const l = elementsVus(); E.ouvert = v; E.elements = l.filter(q => !v || q.u <= E.points.length - 1); if (v) E.points[E.points.length - 1][3] = 0; }); dessinerPiece(); };
+$('cStrict').onchange = e => modifier(() => { E.strict = e.target.checked; });
+$('cSauts').onchange = e => { const v = e.target.checked; modifier(() => { E.sauts = v; }); reglagesCircuit(); };
 $('bTester').onclick = () => onglet('progres');
-function dessinerPoint() {
-  const q = E.points[choisi]; $('bSuppr').disabled = !q;
-  $('pointChoisi').replaceChildren(...(q ? [reglage('Hauteur du point', q[2] || 0, 0, 40, 1, v => nb(v) + ' m', v => { q[2] = v; essayer(); }, () => appliquerCircuit(), memoriser), ...(E.sauts ? [el('label', { className: 'coche' }, el('input', { type: 'checkbox', id: 'cTrou', checked: !!q[3], onchange: e => { memoriser(); if (e.target.checked) q[3] = 1; else q.length = 3; appliquerCircuit(); } }), 'Trou après ce point : il faut sauter')] : [])] : [el('p', { className: 'note', textContent: 'Choisis un point pour régler sa hauteur : une bosse, un pont, une descente.' })]));
+$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course'); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
+let depuisEditeur = false;
+$('bGrand').onclick = () => { grand3d = !grand3d; montrerEdition(); };
+function montrerEdition() { const v = $('vue'), e = enEdition(); if (!e) grand3d = false; v.classList.toggle('edite', e); v.classList.toggle('grand3d', grand3d); $('profil').hidden = !e || grand3d; $('bGrand').hidden = !e; $('bGrand').textContent = grand3d ? 'Revenir au plan' : 'Agrandir la 3D'; plan.hidden = !(e || peint) || grand3d; $('toile').hidden = peint; tailler(); }
+const tailler = () => { const t = $('toile'); if (t.clientWidth && t.clientHeight) scene.taille(t.clientWidth, t.clientHeight); };
+function trameEdition(dt) {
+  if (!grand3d) { dessinerPlan(); if (!enEdition()) return; dessinerProfil(); }
+  const i = [...choix].pop(), k = i !== undefined && E.points[i] ? piste.place(i) : -1, v = elementsVus()[elt], q = v ? Ed.lieu(piste, v) : k >= 0 ? { x: piste.x[k], y: piste.h[k], z: piste.z[k] } : null;
+  scene.edition(q); scene.camera(q ? 'point' : 'circuit', q || scene.centre, 0, dt); scene.dessiner();
 }
 const lireSauts = s => Array.isArray(s) ? (s.length === 2 && s.every(f => f > 0 && f < 1) ? s.map(Number) : true) : !!s;
 function chargerCircuit(c) {
-  const pts = Array.isArray(c.points) && c.points.length >= 4 && c.points.length <= 60 && c.points.every(q => Array.isArray(q) && q.slice(0, 3).every(Number.isFinite)); if (!pts) return annoncer('Ce circuit est illisible');
-  memoriser(); E.points = copie(c.points); E.largeur = S.borne(+c.largeur || 14, 8, 26); E.nom = String(c.nom); E.zones = lireZones(c.zones); E.sauts = lireSauts(c.sauts); choisi = -1; compterZones(); appliquerCircuit('Circuit : ' + E.nom); cadrer(); reglagesCircuit();
+  const pts = Ed.lirePoints(copie(c.points)); if (!pts) return annoncer('Ce circuit est illisible');
+  memoriser(); Object.assign(E, { points: pts, largeur: S.borne(+c.largeur || 14, 8, 26), nom: String(c.nom), zones: lireZones(c.zones), sauts: lireSauts(c.sauts), ouvert: !!c.ouvert, strict: !!c.strict, elements: Ed.lireElements(c.elements) }); choix.clear(); elt = -1; compterZones(); appliquerCircuit('Circuit : ' + E.nom); cadrer(); reglagesCircuit();
 }
-const NOUVEAU = { nom: 'Nouveau circuit', largeur: 14, points: [[-60, 60, 0], [60, 60, 0], [120, 0, 0], [60, -60, 0], [-60, -60, 0], [-120, 0, 0]] };
+const NOUVEAU = { nom: 'Nouvelle boucle', largeur: 14, elements: [], points: [[-60, 60, 0], [60, 60, 0], [120, 0, 0], [60, -60, 0], [-60, -60, 0], [-120, 0, 0]] };
+const DE_A_B = { nom: 'Nouveau, d\'un départ à une arrivée', largeur: 14, ouvert: true, elements: [], points: [[-50, 0, 0], [-15, 0, 0], [20, 0, 0], [55, 0, 0]] };
 function dessinerCircuits() {
-  const ligne = (c, id) => { const b = el('button', { textContent: c.nom, onclick: () => chargerCircuit(c) }); b.setAttribute('aria-pressed', c.nom === E.nom); return el('div', {}, b, ...(id ? [el('button', { className: 'oter', textContent: 'Supprimer', onclick: () => oter('circuits', id) })] : [])); };
-  $('circuits').replaceChildren(ligne(NOUVEAU), ...S.CIRCUITS.filter(c => !c.sauts).map(c => ligne(c)), el('h3', { textContent: 'Avec sauts, façon Trackmania' }), ...S.CIRCUITS.filter(c => c.sauts).map(c => ligne(c)), ...(garde.listes.circuits.length ? [el('h3', { textContent: 'Mes circuits' })] : []), ...garde.listes.circuits.map(c => ligne(c, c.id)));
+  const ligne = (c, id) => { const b = el('button', { textContent: c.nom, onclick: () => chargerCircuit(c) }); b.setAttribute('aria-pressed', c.nom === E.nom); return el('div', {}, b, ...(id ? [el('button', { className: 'oter', textContent: 'Supprimer', onclick: () => oter('circuits', id) })] : [])); }, C = S.CIRCUITS, miens = garde.listes.circuits, liste = (t, l) => l.length ? [el('h3', { textContent: t }), ...l] : [];
+  $('circuits').replaceChildren(ligne(NOUVEAU), ligne(DE_A_B), ...liste('Mes circuits', miens.map(c => ligne(c, c.id))), ...liste('Circuits simples', C.filter(c => !c.sauts && !c.elements).map(c => ligne(c))), ...liste('Avec sauts, façon Trackmania', C.filter(c => c.sauts && !c.elements).map(c => ligne(c))), ...liste('Avec toutes les pièces de l\'éditeur', C.filter(c => c.elements).map(c => ligne(c))));
 }
-$('fCircuit').onsubmit = e => { e.preventDefault(); const nom = $('nomCircuit').value.trim(); if (!nom) return $('nomCircuit').focus(); E.nom = nom; garder('circuits', { nom, largeur: E.largeur, points: copie(E.points), zones: copie(E.zones), sauts: E.sauts }); $('nomCircuit').value = ''; annoncer('Circuit enregistré'); sauver(); };
+$('fCircuit').onsubmit = e => {
+  e.preventDefault(); const nom = $('nomCircuit').value.trim(); if (!nom) return $('nomCircuit').focus(); E.nom = nom;
+  const ancien = garde.listes.circuits.find(c => c.nom === nom); if (ancien) oter('circuits', ancien.id); garder('circuits', copie(circuit())); annoncer(ancien ? 'Circuit mis à jour' : 'Circuit enregistré'); sauver();
+};
 
 /* ---------- Récompenses et punitions ---------- */
 const annuleZ = [], pinceau = { outil: 'plus', r: 2.5, plus: 30, moins: 100 }; let curseur = null, peint = false;
-const surRoute = (x, z) => { for (let i = 0; i < piste.n; i++) if (Math.hypot(piste.x[i] - x, piste.z[i] - z) < piste.largeur / 2 + 1) return true; return false; };
 function peindre(x, z) {
   if (pinceau.outil === 'gomme') E.zones = E.zones.filter(q => Math.hypot(q.x - x, q.z - z) > pinceau.r + q.r * 0.5);
   else if (E.zones.length < 400) E.zones = [...E.zones, { x: +x.toFixed(1), z: +z.toFixed(1), r: pinceau.r, p: pinceau.outil === 'plus' ? pinceau.plus : -pinceau.moins }];
@@ -487,16 +663,15 @@ function dessinerDetail() {
 }
 
 /* ---------- Réglages ---------- */
-function reglage(nom, val, min, max, pas, texte, pendant, fin, avant) {
-  const id = 'r-' + nom.normalize('NFD').replace(/[^a-zA-Z]/g, ''), o = el('output', { textContent: texte(val) }), i = el('input', { type: 'range', id, min, max, step: pas, value: val }); let commence = false;
+function reglage(nom, val, min, max, pas, texte, pendant, fin, avant, groupe = 'r') {
+  const id = groupe + '-' + nom.normalize('NFD').replace(/[^a-zA-Z]/g, ''), o = el('output', { textContent: texte(val) }), i = el('input', { type: 'range', id, min, max, step: pas, value: val }); let commence = false;
   i.oninput = () => { if (!commence && avant) avant(); commence = true; o.textContent = texte(+i.value); pendant(+i.value); }; i.onchange = () => { commence = false; fin && fin(+i.value); };
   return el('div', { className: 'reglage' }, el('label', { htmlFor: id, textContent: nom }), o, i);
 }
-$('cSauts').onchange = e => { memoriser(); E.sauts = e.target.checked; appliquerCircuit(E.sauts ? 'Sauts et raccourcis activés' : 'Sauts et raccourcis coupés'); reglagesVoiture(); };
-const reglagesCircuit = () => { reglagesVoiture(); $('cSauts').checked = !!E.sauts; $('rCircuit').replaceChildren(reglage('Largeur de la route', E.largeur, 8, 26, 1, v => nb(v) + ' m', v => { E.largeur = v; essayer(); }, () => appliquerCircuit(), memoriser)); };
+const reglagesCircuit = () => { reglagesVoiture(); accorder(); $('nomCircuit').value = garde.listes.circuits.some(c => c.nom === E.nom) ? E.nom : ''; dessinerPiece(); $('rCircuit').replaceChildren(reglage('Largeur de la route', E.largeur, 8, 26, 1, v => nb(v) + ' m', v => { E.largeur = v; essayer(); }, () => appliquerCircuit(), memoriser)); };
 function reglagesVoiture() {
   const r = (nom, cle, min, max, pas, texte, k = 1) => reglage(nom, E.auto[cle] * k, min, max, pas, texte, v => { E.auto[cle] = v / k; }, () => changerMonde('Conduite modifiée'));
-  $('rVoiture').replaceChildren(r('Vitesse maximale', 'vitesseMax', 60, 400, 1, v => nb(v) + ' km/h', 3.6), r('Accélération', 'acceleration', 3, 35, 0.5, v => nb(v, 1) + ' m/s²'), r('Freinage', 'freinage', 4, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Adhérence', 'adherence', 5, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Rapidité du volant', 'volant', 1, 12, 0.5, v => nb(v, 1)), ...(E.sauts ? [r("Vitesse et adhérence dans l'herbe", 'herbe', 20, 100, 5, v => nb(v) + ' %', 100)] : []));
+  $('rVoiture').replaceChildren(r('Vitesse maximale', 'vitesseMax', 60, 400, 1, v => nb(v) + ' km/h', 3.6), r('Accélération', 'acceleration', 3, 35, 0.5, v => nb(v, 1) + ' m/s²'), r('Freinage', 'freinage', 4, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Adhérence', 'adherence', 5, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Rapidité du volant', 'volant', 1, 12, 0.5, v => nb(v, 1)), r('Poids dans les côtes', 'cotes', 0, 100, 5, v => v ? nb(v) + ' %' : 'aucun', 100), ...(E.sauts ? [r("Vitesse et adhérence dans l'herbe", 'herbe', 20, 100, 5, v => nb(v) + ' %', 100)] : []));
 }
 $('bOrigine').onclick = () => { E.auto = { ...S.AUTO }; reglagesVoiture(); changerMonde("Conduite d'origine"); };
 function reglagesIA() {
@@ -580,7 +755,7 @@ $('bCourse').onclick = () => {
   for (const o of garde.listes.ias) if (coches.has(o.id)) { const c = deballer(o.c); if (c) l.push({ nom: String(o.nom), cerveau: c }); }
   if (!l.length) return annoncer('Coche au moins un pilote'); courir(l.slice(0, 30), 'course'); $('vue').querySelector('#toile').focus?.(); document.activeElement.blur();
 };
-$('bRetour').onclick = () => { retour(); onglet('progres'); };
+$('bRetour').onclick = () => { const e = depuisEditeur; retour(); onglet(e ? 'circuit' : 'progres'); };
 $('bRevoir').onclick = revoirProgres;
 $('bRecord').onclick = () => { choisirVitesse(1); voirRecord(); };
 $('bGarder').onclick = () => { if (E.gen < 2) return annoncer('Attends la fin de la première génération'); const nom = `${E.nom}, gén. ${E.gen - 1}`; garder('ias', { nom, c: emballer(pop[0]) }); coches.add(garde.listes.ias[garde.listes.ias.length - 1].id); dessinerPartants(); annoncer('IA gardée, elle t\'attend dans Courses'); };
@@ -591,10 +766,10 @@ $('bZero').onclick = e => { if (tZero) { clearTimeout(tZero); tZero = 0; e.targe
 const ONGLETS = [['progres', 'Progrès'], ['circuit', 'Circuit'], ['points', 'Récompenses'], ['voiture', 'Voiture'], ['ia', 'IA'], ['courses', 'Courses']]; let ouvert = 'progres';
 document.querySelector('nav').append(...ONGLETS.map(([k, t]) => { const b = el('button', { textContent: t, id: 't-' + k, onclick: () => onglet(k) }); b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'o-' + k); return b; }));
 function onglet(k) { // null : quitte seulement le plan
-  if (k === null) { k = ouvert === 'circuit' ? 'progres' : ouvert; peint = false; } if (k !== 'points') peint = false; ouvert = k;
+  if (k === null) { k = ouvert === 'circuit' ? 'progres' : ouvert; peint = false; } if (k !== 'points') peint = false; const avant = ouvert; ouvert = k;
   for (const [q] of ONGLETS) { $('o-' + q).hidden = q !== k; $('t-' + q).setAttribute('aria-selected', q === k); }
-  const edite = k === 'circuit' || peint; if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; curseur = null; choisi = -1; plan.hidden = !edite; $('toile').hidden = $('mini').hidden = $('chiffres').hidden = $('barre').hidden = edite;
-  if (edite) { cadrer(); dessinerPoint(); dessinerCircuits(); } if (k === 'progres') dessinerCourbe(); if (k === 'points') { compterZones(); dessinerDetail(); }
+  const edite = k === 'circuit' || peint; if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; curseur = null; $('mini').hidden = $('chiffres').hidden = $('barre').hidden = edite; montrerEdition();
+  if (k === 'circuit') { choisirOutil('choisir'); Object.assign(scene.vue, { lacet: 0.5, tangage: 0.85, dist: 28, pret: false }); alerter(piste); dessinerCircuits(); } else if (avant === 'circuit') $('camera').onchange(); if (edite) cadrer(); if (k === 'progres') dessinerCourbe(); if (k === 'points') { compterZones(); dessinerDetail(); }
 }
 const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max']];
 $('vitesses').append(...VIT.map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: 'vitesse', id: 'v' + v, checked: v === 1, onchange: () => { vitesse = v; } }), t)));
@@ -602,7 +777,9 @@ function choisirVitesse(v) { vitesse = v; $('v' + v).checked = true; }
 $('bPause').onclick = () => pause(!enPause); $('camera').onchange = () => { const m = $('camera').value; Object.assign(scene.vue, { lacet: 0, dist: m === 'foule' ? 50 : m === 'tete' ? 19 : 24, tangage: m === 'tete' ? 0.27 : m === 'foule' ? 0.27 : m === 'stade' ? 0.26 : 0.85, pret: false }); };
 const TOUCHES = { ArrowLeft: 'g', ArrowRight: 'd', ArrowUp: 'h', ArrowDown: 'b', q: 'g', d: 'd', z: 'h', s: 'b' };
 addEventListener('keydown', e => {
-  if (e.ctrlKey && e.key === 'z' && !plan.hidden) { e.preventDefault(); return $(peint ? 'bZAnnuler' : 'bAnnuler').click(); }
+  if ((e.ctrlKey || e.metaKey) && (enEdition() || peint) && !e.target.closest('textarea,input:not([type=range],[type=checkbox],[type=radio])')) {
+    const t = e.key.toLowerCase(), refait = t === 'y' || t === 'z' && e.shiftKey; if (refait || t === 'z') { e.preventDefault(); return $(peint ? 'bZAnnuler' : refait ? 'bRefaire' : 'bAnnuler').click(); }
+  }
   if (e.target.closest('input,textarea,select,aside,#plan') || e.ctrlKey || e.metaKey) return;
   const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t && suivie && suivie.humain) { touches.add(t); e.preventDefault(); return; }
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('bPause').click(); }
@@ -615,10 +792,10 @@ addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLow
 }
 
 /* ---------- Départ ---------- */
-const observeur = new ResizeObserver(() => { const v = $('vue'); if (v.clientWidth && v.clientHeight) scene.taille(v.clientWidth, v.clientHeight); dessinerCourbe(); });
-refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); if (!E.champion) retrouver(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); $('bAnnuler').disabled = true; $('bSuppr').disabled = true; observeur.observe($('vue'));
+const observeur = new ResizeObserver(() => { tailler(); dessinerCourbe(); });
+refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); if (!E.champion) retrouver(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); observeur.observe($('vue'));
 document.fonts?.ready.then(() => { scene.piste(piste); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
 requestAnimationFrame(trame);
-window.__etat = () => ({ mode, gen: E.gen, record: E.record, records: E.records, champion: E.champion, zones: E.zones, regles: E.regles, detail, script: E.script, versPx, hist: E.hist, monde, piste, ordre }); // pour les vérifications
+window.__etat = () => ({ mode, gen: E.gen, record: E.record, records: E.records, champion: E.champion, zones: E.zones, regles: E.regles, detail, E, choix, V, script: E.script, versPx, hist: E.hist, monde, piste, ordre }); // pour les vérifications
 }

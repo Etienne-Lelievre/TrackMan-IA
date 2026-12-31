@@ -13,6 +13,8 @@
 <main id="vue">
   <canvas id="toile" aria-label="Vue 3D du circuit et des voitures"></canvas>
   <canvas id="plan" tabindex="0" hidden aria-label="Plan du circuit. Fais glisser les points. Les flèches du clavier déplacent le point choisi."></canvas>
+  <canvas id="profil" hidden aria-label="Profil des hauteurs du circuit. Fais glisser un point vers le haut ou le bas. Au clavier, utilise le curseur Hauteur."></canvas>
+  <button id="bGrand" hidden>Agrandir la 3D</button>
   <div id="etiquettes" aria-hidden="true"></div>
   <header>
     <h1>IA Circuit</h1>
@@ -65,17 +67,31 @@
 
   <section id="o-circuit" role="tabpanel" hidden>
     <h2>Dessine ton circuit</h2>
-    <p class="note">Fais glisser un point pour le déplacer. Clique sur la route pour en ajouter un. Molette pour zoomer, glisse le fond pour bouger le plan.</p>
-    <p id="alerte" role="status" hidden>Un virage est trop serré pour cette largeur. Écarte les points en rouge ou réduis la largeur.</p>
-    <div id="pointChoisi"></div>
+    <fieldset id="outilsPlan" class="outils"><legend class="lu">Outil</legend></fieldset>
+    <p id="aideOutil" class="note"></p>
+    <div class="rang"><button id="bAnnuler">Annuler</button><button id="bRefaire">Rétablir</button><button id="bSuppr">Supprimer</button><button id="bTout">Tout choisir</button></div>
+    <label class="coche"><input type="checkbox" id="cAimant"> Aligner sur une grille de 10 m</label>
+    <ul id="alerte" role="status" hidden></ul>
+    <div id="choix"></div>
+    <div class="rang"><button id="bTester" class="fort">Voir l'IA dessus</button><button id="bConduire" class="fort">Conduire moi-même</button></div>
+    <p id="infoCircuit" class="note"></p>
+    <h2>Pièces toutes faites</h2>
+    <label class="choix">Pièce <select id="sPiece"></select></label>
+    <div id="rPiece"></div>
+    <p id="notePiece" class="note"></p>
+    <div class="rang"><button id="bPiece" class="fort">Ajouter la pièce</button><button id="bNeuf">Commencer un circuit ouvert</button></div>
+    <h2>Règles du circuit</h2>
+    <fieldset class="outils"><legend class="lu">Forme</legend><label><input type="radio" name="forme" id="fBoucle">Boucle</label><label><input type="radio" name="forme" id="fOuvert">Départ et arrivée séparés</label></fieldset>
     <div id="rCircuit"></div>
     <label class="coche"><input type="checkbox" id="cSauts"> Sauts et raccourcis</label>
-    <p class="note">La voiture peut décoller, retomber plus loin et rouler dans l'herbe pour couper où elle veut. Elle doit seulement passer les deux checkpoints dans l'ordre, dans un sens ou dans l'autre. L'herbe la ralentit : ça se règle dans l'onglet Voiture.</p>
-    <div class="rang"><button id="bAnnuler">Annuler</button><button id="bSuppr">Supprimer le point</button><button id="bInverser">Inverser le sens</button></div>
-    <div class="rang"><button id="bTester" class="fort">Voir l'IA dessus</button></div>
+    <p class="note">La voiture peut décoller, retomber plus loin et rouler dans l'herbe pour couper où elle veut. Elle doit seulement passer les checkpoints dans l'ordre, dans un sens ou dans l'autre. L'herbe la ralentit : ça se règle dans l'onglet Voiture.</p>
+    <label class="coche" id="strict"><input type="checkbox" id="cStrict"> Herbe interdite : tomber de la route élimine</label>
+    <h2>Transformer</h2>
+    <p class="note">Agit sur les points choisis s'il y en a plusieurs, sinon sur tout le circuit.</p>
+    <div class="rang"><button id="bTourneG">Tourner à gauche</button><button id="bTourneD">Tourner à droite</button><button id="bPlus">Agrandir</button><button id="bMoins">Réduire</button><button id="bMiroir">Miroir</button><button id="bInverser">Inverser le sens</button></div>
     <h2>Circuits</h2>
-    <div id="circuits" class="liste"></div>
     <form id="fCircuit" class="rang"><input id="nomCircuit" aria-label="Nom du circuit" placeholder="Nom du circuit" maxlength="40"><button>Enregistrer</button></form>
+    <div id="circuits" class="liste"></div>
   </section>
 
   <section id="o-points" role="tabpanel" hidden>
@@ -83,7 +99,7 @@
     <p class="note">Peins en vert là où tu veux qu'elles passent, en rouge là où tu ne veux pas. Un clic pose une zone, glisser trace un chemin. Chaque zone compte une fois par tour.</p>
     <div class="rang"><button id="bPeindre" class="fort">Peindre sur le circuit</button></div>
     <div id="peinture" hidden>
-      <fieldset id="outils"><legend class="lu">Pinceau</legend></fieldset>
+      <fieldset id="outils" class="outils"><legend class="lu">Pinceau</legend></fieldset>
       <div id="rPinceau"></div>
       <div class="rang"><button id="bZAnnuler">Annuler</button><button id="bZVider">Tout effacer</button></div>
     </div>
@@ -135,6 +151,7 @@
 </aside>
 <script src="three.min.js"></script>
 <script src="sim.js"></script>
+<script src="editeur.js"></script>
 <script src="sauvegarde.js"></script>
 <script src="scene.js"></script>
 <script src="app.js"></script>
