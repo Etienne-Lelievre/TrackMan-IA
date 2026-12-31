@@ -7,6 +7,8 @@
   const GRAVITE = 20, EMPATTEMENT = 2.8, BRAQUAGE = 0.45, TRAINEE = 0.003;
   // La route est une dalle de 1,6 m d'épaisseur, avec 1,6 m de bordure de chaque côté (mode sauts). Depuis l'herbe, une voiture monte une marche de 30 cm au plus ; plus haut, elle bute contre le flanc, et passe dessous dès qu'il y a 1,2 m de vide.
   const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2;
+  // L'ouverture d'une arche (départ, checkpoint, arrivée) : ses poteaux sont à 0,8 m du bord de la route, son bandeau à 6,3 m de haut. scene.js la dessine avec ces mêmes nombres.
+  const PORTE = { cote: 0.8, haut: 6.3 };
   // Dérapage, comme dans Trackmania : freiner à fond en tournant fort, à plus de `depart` m/s et sur la route, pendant plus de `delai` s. L'arrière part alors peu à peu (`vers` rad/s, à partir de `plein` m/s ; moins si elle va moins vite). Un freinage court ou volant droit ne fait rien.
   // Frein lâché, volant gardé, l'angle se referme doucement (`tenu` rad/s) ; volant relâché, contre-braqué ou sous `fin` m/s, il se referme vite (`retour`). angle : au plus (rad) ; serre : part de virage en plus à cet angle.
   const GLISSE = { depart: 90 / 3.6, plein: 140 / 3.6, fin: 70 / 3.6, delai: 0.2, vers: 1.6, tenu: 0.25, retour: 1.8, angle: 0.45, serre: 0.1 };
@@ -170,7 +172,11 @@
   const ecart = (p, i, x, z) => (z - p.z[i]) * p.dx[i] - (x - p.x[i]) * p.dz[i];
   const abscisse = (p, i, x, z) => i * p.pas + (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i];
 
-  const hauteurPorte = (p, c, v) => p.dev ? p.h[c] - ecart(p, c, v.x, v.z) * p.dev[c] : p.h[c];
+  // Le milieu d'une voiture posée en (x, y, z) est-il entre les poteaux et sous le bandeau de l'arche du morceau c ? L'arche penche avec la route.
+  function sousArche(p, c, x, y, z) {
+    const d = p.dev ? p.dev[c] : 0, k = Math.sqrt(1 + d * d), e = ecart(p, c, x, z), w = y - p.h[c], haut = (w + e * d) / k + CARROSSERIE / 2;
+    return Math.abs(e - w * d) / k <= p.demi[c] * k + PORTE.cote && haut >= 0 && haut <= PORTE.haut;
+  }
   // La route sous le point (x, z), en partant du morceau i. Entre deux morceaux, c'est exactement la surface dessinée par scene.js : ce qu'on voit est ce sur quoi on roule.
   // Remplit T : i (morceau), y (hauteur), gx et gz (pente), e (écart à droite), plein (faux au-dessus d'un trou ou après un bout), levre (juste après le bord d'un tremplin : à pleine vitesse, les roues avant y restent en ligne, sinon la voiture piquerait du nez à chaque saut).
   const T = { i: 0, y: 0, gx: 0, gz: 0, e: 0, plein: true, levre: false };
@@ -350,7 +356,8 @@
           v.sorties++;
           if (o.repeche && p.sauts) this.repecher(v);
           else if (o.repeche) { // en course : remise au milieu de la piste, 1,5 s de pénalité
-            const i = this.libre(mi); v.idx = i; v.x = v.px = p.x[i]; v.z = v.pz = p.z[i]; v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); v.v = v.volant = v.glisse = 0; this.asseoir(v); v.bloque = 1.5;
+            const i = this.libre(mi); let d = i * p.pas - abscisse(p, mi, v.x, v.z); if (d < -p.L / 2) d += p.L; v.dist += d; // la distance suit la voiture : sinon l'arrivée se déplacerait
+            v.idx = i; v.x = v.px = p.x[i]; v.z = v.pz = p.z[i]; v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); v.v = v.volant = v.glisse = 0; this.asseoir(v); v.bloque = 1.5;
           } else this.eliminer(v, true);
         } else if (this.t - v.tRepere > (v.herbe || (v.humain && p.sauts) ? 10 : 4)) { // presque à l'arrêt depuis 4 s, ou n'avance plus vers le checkpoint
           if (o.repeche && p.sauts && v.dist - v.repere < 6) this.repecher(v);
@@ -399,7 +406,8 @@
       const p = this.piste; let s = p.etapes[v.etape];
       // Checkpoint : une porte, à passer dans l'ordre mais dans n'importe quel sens, d'où qu'on vienne
       const c = s.vers, lx = p.dx[c], lz = p.dz[c], s0 = (v.px - p.x[c]) * lx + (v.pz - p.z[c]) * lz, s1 = (v.x - p.x[c]) * lx + (v.z - p.z[c]) * lz;
-      if ((s0 < 0) !== (s1 < 0) && Math.abs(ecart(p, c, v.x, v.z)) <= p.demi[c] + 3 && v.y > hauteurPorte(p, c, v) - 2 && v.y < hauteurPorte(p, c, v) + 10 && (v.vol || v.herbe || Math.abs((v.idx - c + p.n * 1.5) % p.n - p.n / 2) < 8)) {
+      const f = s0 / (s0 - s1); // où elle coupe le plan de l'arche, entre deux calculs
+      if ((s0 < 0) !== (s1 < 0) && sousArche(p, c, v.px + (v.x - v.px) * f, v.py + (v.y - v.py) * f, v.pz + (v.z - v.pz) * f) && (v.vol || v.herbe || Math.abs((v.idx - c + p.n * 1.5) % p.n - p.n / 2) < 8)) {
         this.rejoindre(v, c); v.etape = (v.etape + 1) % p.etapes.length; s = p.etapes[v.etape];
         if (!v.etape) this.boucler(v, Math.abs(s1 / (s1 - s0)) * DT);
         v.dist = v.tours * p.L + (s.de - p.depart) * p.pas; v.passage = { idx: c, dist: v.dist, v: v.v };
@@ -616,6 +624,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { ROUES, CAISSE, BORDURE, piliers, surface, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, recompense, morceau, rangerZones, borne };
+  G.Sim = { PORTE, ROUES, CAISSE, BORDURE, piliers, surface, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
