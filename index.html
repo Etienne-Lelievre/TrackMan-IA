@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>IA Circuit</title>
+<meta name="description" content="Une foule de voitures pilotées par des réseaux de neurones apprend à conduire en direct, en partant de zéro. Dessine tes circuits, règle ta voiture et fais courir les IA entre elles.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🏁%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&family=Saira+Semi+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="vue">
+  <canvas id="toile" aria-label="Vue 3D du circuit et des voitures"></canvas>
+  <canvas id="plan" tabindex="0" hidden aria-label="Plan du circuit. Fais glisser les points. Les flèches du clavier déplacent le point choisi."></canvas>
+  <div id="etiquettes" aria-hidden="true"></div>
+  <header>
+    <h1>IA Circuit</h1>
+    <dl id="chiffres">
+      <div><dt id="lGen">Génération</dt><dd id="nGen">1</dd></div>
+      <div><dt>En piste</dt><dd id="nPiste">0</dd></div>
+      <div><dt>Temps</dt><dd id="nTemps">0,000 s</dd></div>
+      <div><dt>Meilleur tour</dt><dd id="nTour">aucun</dd></div>
+      <div><dt>FPS</dt><dd id="nFps">0</dd></div>
+    </dl>
+  </header>
+  <p id="annonce" role="status"></p>
+  <ol id="podium" hidden></ol>
+  <canvas id="mini" aria-hidden="true"></canvas>
+  <div id="barre">
+    <button id="bPause" aria-pressed="false">Pause</button>
+    <fieldset id="vitesses"><legend>Vitesse</legend></fieldset>
+    <label class="choix">Caméra <select id="camera"><option value="foule">Foule</option><option value="tete">Première</option><option value="circuit">Circuit entier</option><option value="stade">Stade</option></select></label>
+    <label class="coche"><input type="checkbox" id="cRayons" checked> Rayons</label>
+    <button id="bRetour" class="fort" hidden>Reprendre l'entraînement</button>
+  </div>
+</main>
+<aside>
+  <nav role="tablist" aria-label="Réglages"></nav>
+
+  <section id="o-progres" role="tabpanel">
+    <h2>Le cerveau de la première, en direct</h2>
+    <canvas id="cerveau" aria-label="Réseau de neurones de la voiture en tête"></canvas>
+    <h2>Temps au tour</h2>
+    <div class="rang"><button id="bRecord" class="fort" disabled>Voir le record, une seule voiture</button></div>
+    <p id="infoRecord" class="note"></p>
+    <dl id="chronos"></dl>
+    <label class="choix">Courbe <select id="periode"><option value="0">Depuis le premier tour</option><option value="100">100 dernières générations</option></select></label>
+    <canvas id="courbeT" aria-label="Courbe du record et du meilleur tour de chaque génération"></canvas>
+    <h2>Records battus</h2>
+    <ol id="records"></ol>
+    <h2>Distance parcourue par génération</h2>
+    <canvas id="courbe" aria-label="Courbe de la meilleure distance et de la distance médiane"></canvas>
+    <div class="rang"><button id="bRevoir" class="fort">Revoir les progrès</button><button id="bGarder">Garder cette IA</button><button id="bZero">Repartir de zéro</button></div>
+    <p class="note">Revoir les progrès fait partir ensemble la meilleure voiture de plusieurs générations, de la première à aujourd'hui.</p>
+    <h2>Sauvegarde</h2>
+    <p class="note">Un seul fichier avec tes circuits, tes IA, ton entraînement, ton script et ton modèle de voiture. Pour les garder à l'abri ou les reprendre sur un autre PC.</p>
+    <div class="rang"><button id="bExporter" class="fort">Exporter</button></div>
+    <label class="fichier">Importer un fichier (.json)<input type="file" id="fImport" accept=".json"></label>
+    <p id="infoSauve" role="status"></p>
+    <div id="choixImport" class="rang" hidden><button id="bOuiImport" class="fort">Importer et remplacer</button><button id="bNonImport">Annuler</button></div>
+    <h2>Moments clés</h2>
+    <ul id="journal"></ul>
+  </section>
+
+  <section id="o-circuit" role="tabpanel" hidden>
+    <h2>Dessine ton circuit</h2>
+    <p class="note">Fais glisser un point pour le déplacer. Clique sur la route pour en ajouter un. Molette pour zoomer, glisse le fond pour bouger le plan.</p>
+    <p id="alerte" role="status" hidden>Un virage est trop serré pour cette largeur. Écarte les points en rouge ou réduis la largeur.</p>
+    <div id="pointChoisi"></div>
+    <div id="rCircuit"></div>
+    <label class="coche"><input type="checkbox" id="cSauts"> Sauts et raccourcis</label>
+    <p class="note">La voiture peut décoller, quitter une route en hauteur et retomber plus loin. Elle doit quand même passer les deux checkpoints.</p>
+    <div class="rang"><button id="bAnnuler">Annuler</button><button id="bSuppr">Supprimer le point</button><button id="bInverser">Inverser le sens</button></div>
+    <div class="rang"><button id="bTester" class="fort">Voir l'IA dessus</button></div>
+    <h2>Circuits</h2>
+    <div id="circuits" class="liste"></div>
+    <form id="fCircuit" class="rang"><input id="nomCircuit" aria-label="Nom du circuit" placeholder="Nom du circuit" maxlength="40"><button>Enregistrer</button></form>
+  </section>
+
+  <section id="o-points" role="tabpanel" hidden>
+    <h2>Chemin à suivre</h2>
+    <p class="note">Peins en vert là où tu veux qu'elles passent, en rouge là où tu ne veux pas. Un clic pose une zone, glisser trace un chemin. Chaque zone compte une fois par tour.</p>
+    <div class="rang"><button id="bPeindre" class="fort">Peindre sur le circuit</button></div>
+    <div id="peinture" hidden>
+      <fieldset id="outils"><legend class="lu">Pinceau</legend></fieldset>
+      <div id="rPinceau"></div>
+      <div class="rang"><button id="bZAnnuler">Annuler</button><button id="bZVider">Tout effacer</button></div>
+    </div>
+    <p id="infoZones" role="status"></p>
+    <h2>Récompenses</h2>
+    <div id="rPlus"></div>
+    <h2>Punitions</h2>
+    <div id="rMoins"></div>
+    <p class="note">Une punition trop forte par rapport aux récompenses leur apprend à ne plus avancer. Un changement met quelques dizaines de générations à se voir.</p>
+    <button id="bRegles0">Réglages d'origine</button>
+    <p id="infoScript" hidden>Ton script de l'onglet IA calcule ses propres points. Utilise v.points dedans pour que ces réglages comptent.</p>
+    <h2>Points de la meilleure voiture</h2>
+    <dl id="detail"></dl>
+  </section>
+
+  <section id="o-voiture" role="tabpanel" hidden>
+    <h2>Modèle</h2>
+    <div id="modeles" class="liste"></div>
+    <label class="fichier">Importer mon modèle (.glb)<input type="file" id="fGlb" accept=".glb"></label>
+    <button id="bTourner" hidden>Tourner le modèle d'un quart de tour</button>
+    <p id="infoModele" class="note" role="status">Dans Blender : Fichier, Exporter, glTF 2.0, format .glb. Les matières noires restent noires, le reste prend la couleur du classement.</p>
+    <h2>Conduite</h2>
+    <div id="rVoiture"></div>
+    <button id="bOrigine">Réglages d'origine</button>
+    <h2>Couleurs de la foule</h2>
+    <div id="couleurs" class="rang"></div>
+    <p class="note">Quand tu changes la conduite, l'IA garde ce qu'elle sait et doit s'adapter.</p>
+  </section>
+
+  <section id="o-ia" role="tabpanel" hidden>
+    <h2>Apprentissage</h2>
+    <div id="rIA"></div>
+    <h2>Forme du cerveau</h2>
+    <div id="rCerveau"></div>
+    <p class="note">Changer la forme du cerveau fait repartir l'IA de zéro.</p>
+    <h2>Script de l'IA</h2>
+    <textarea id="script" spellcheck="false" aria-label="Script de l'IA" rows="22"></textarea>
+    <p id="etatScript" role="status"></p>
+    <div class="rang"><button id="bScript" class="fort">Appliquer le script</button><button id="bScript0">Script d'origine</button></div>
+  </section>
+
+  <section id="o-courses" role="tabpanel" hidden>
+    <h2>Qui prend le départ ?</h2>
+    <div id="partants" class="liste"></div>
+    <p class="note">Garde des IA depuis l'onglet Progrès pour les retrouver ici. Au volant : flèches, ou ZQSD. Une sortie de piste coûte 1,5 s. Les voitures ne se touchent pas.</p>
+    <div id="rCourse"></div>
+    <button id="bCourse" class="fort">Lancer la course</button>
+  </section>
+</aside>
+<script src="three.min.js"></script>
+<script src="sim.js"></script>
+<script src="sauvegarde.js"></script>
+<script src="scene.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
