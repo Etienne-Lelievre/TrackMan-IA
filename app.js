@@ -139,11 +139,19 @@ function battre(gen, t) { E.record = t; E.records.push([gen, +t.toFixed(4)]); if
 // La voiture du meilleur tour : son cerveau exact, le numéro de ce tour et le script qui l'aidait.
 function couronner(g, v) { if (v.meilleurTour && (!E.champion || v.meilleurTour < E.champion.t - 0.0005)) E.champion = { g, t: v.meilleurTour, tour: v.numeroMeilleur, c: emballer(v.cerveau), script: fonctions.piloter ? E.script : '' }; }
 // Sauvegarde d'une version sans chrono précis ou sans voiture du record : les IA encore là refont le circuit.
-function retrouver() {
+function retrouver(plus = []) { // plus : d'autres IA à essayer, { g, c }
   const temps = !E.records; E.records ??= []; if (!E.record) return; if (temps) E.record = 0;
-  const change = E.journal.find(j => !/^(Un quart|La moitié|Premier tour|Nouveau record|Raccourci)/.test(j[1])), ph = E.photos.filter(p => p.g > (change ? change[0] : 0)), der = Math.max(1, E.gen - 1);
+  const change = E.journal.find(j => !/^(Un quart|La moitié|Premier tour|Nouveau record|Raccourci)/.test(j[1])), ph = [...E.photos.filter(p => p.g > (change ? change[0] : 0)), ...plus.filter(p => deballer(p.c))], der = Math.max(1, E.gen - 1);
   try { const m = new S.Monde(piste, E.auto, [...ph.map(p => deballer(p.c)), ...pop.slice(0, 30)], { ...essai(), piloter: fonctions.piloter }); while (!m.fini) m.pas();
     m.voitures.forEach((v, i) => { const t = v.meilleurTour, g = ph[i] ? ph[i].g : der; couronner(g, v); if (t && (!E.record || t < E.record - 0.0005)) battre(g, t); }); } catch { /* script en erreur : les temps reviendront à la prochaine génération */ }
+}
+const piloterDe = c => { if (c.script) try { return compiler(c.script).piloter; } catch { /* sans script, le chrono dira la vérité */ } return null; };
+// Après une mise à jour du site (moteur, checkpoints...), le tour record peut ne plus être possible. Au démarrage, sa voiture le refait : si le temps n'est plus le même, le record est repris par la meilleure IA encore là.
+function verifierRecord() {
+  const c = E.champion; if (!c) return retrouver();
+  try { if (Math.abs(S.rejouer(piste, E.auto, deballer(c.c), c.tour, { ...essai(), piloter: piloterDe(c) }) - c.t) < 0.0006) return; } catch { /* voiture illisible */ }
+  const vieux = E.record; oublierTemps(); E.record = vieux; E.records = null; retrouver([c]);
+  noter(`L'ancien record, ${sec(vieux)}, n'est plus possible avec les règles actuelles du site.` + (E.record ? ' Nouveau record : ' + sec(E.record) : '')); sauver();
 }
 // La conduite a changé (3 : dérapage au frein, 4 : dérapage progressif, 5 : nouveau moteur physique) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
 const PHYSIQUE = 5;
@@ -196,8 +204,7 @@ function courir(liste, quoi, n = E.tours) {
 // Le tour record, seul en piste et en boucle. La voiture repart du début de sa course sans être montrée, jusqu'au départ de ce tour : il est donc identique.
 function voirRecord() {
   const c = E.champion; if (!c) return;
-  let piloter = null; if (c.script) try { piloter = compiler(c.script).piloter; } catch { /* sans script, le chrono dira la vérité */ }
-  mode = 'record'; monde = new S.Monde(piste, E.auto, [deballer(c.c)], { ...essai(), piloter });
+  mode = 'record'; monde = new S.Monde(piste, E.auto, [deballer(c.c)], { ...essai(), piloter: piloterDe(c) });
   while (!monde.fini && monde.voitures[0].tours < c.tour - 1) monde.pas();
   ordre = null; suivie = monde.voitures[0]; acc = 0; compte = 0.8; scene.vue.pret = false; pause(false); annoncer('');
   $('bRetour').hidden = false; $('podium').hidden = true; $('etiquettes').replaceChildren(); $('lGen').textContent = 'Record, gén.'; scene.tableau('RECORD', sec(c.t));
@@ -1094,7 +1101,7 @@ addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLow
 
 /* ---------- Départ ---------- */
 const observeur = new ResizeObserver(() => { tailler(); dessinerCourbe(); });
-refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); changerPhysique(); if (!E.champion) retrouver(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); observeur.observe($('vue'));
+refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); changerPhysique(); verifierRecord(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); observeur.observe($('vue'));
 document.fonts?.ready.then(() => { scene.piste(piste); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
 requestAnimationFrame(trame);

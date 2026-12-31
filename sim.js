@@ -601,6 +601,9 @@
     }
   }
   const dureeAuto = (p, tours = 1) => Math.max(borne(Math.round(p.L / 13), 25, 100), Math.round(p.L * tours / 25));
+  function rejouer(piste, auto, cerveau, tour, options) { // refait le tour n° `tour` d'une IA, seule en piste depuis le départ : son temps, 0 si elle ne le finit pas
+    const m = new Monde(piste, auto, [cerveau], options), v = m.voitures[0]; while (!m.fini && v.tours < tour) m.pas(); return v.tours >= tour ? v.dernierTour : 0;
+  }
   const recompense = v => v.points; // total des réglages de l'onglet Récompenses
 
   // Les circuits fournis : [x, z, hauteur]
@@ -624,6 +627,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { PORTE, ROUES, CAISSE, BORDURE, piliers, surface, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, recompense, morceau, rangerZones, borne };
+  G.Sim = { PORTE, ROUES, CAISSE, BORDURE, piliers, surface, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
