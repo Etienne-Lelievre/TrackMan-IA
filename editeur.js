@@ -141,8 +141,8 @@
     const X = Q.map(q => q[0]), Z = Q.map(q => q[1]), mx = r1(x - (Math.min(...X) + Math.max(...X)) / 2), mz = r1(z - (Math.min(...Z) + Math.max(...Z)) / 2), N = Q.map(q => { const n = q.slice(); while (n.length < 6) n.push(0); n[0] = r1(n[0] + mx); n[1] = r1(n[1] + mz); return n; }), n0 = N[0], n1 = N[N.length - 1];
     if (N.some(q => Math.abs(q[0]) > LIMITE - 30 || Math.abs(q[1]) > LIMITE - 30)) throw new Error('cette pièce sort du terrain');
     const cle = (q, c) => caps.set(q[0] + ',' + q[1], c), rend = (points) => { if (points.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`); return { points, de: points.indexOf(n0), a: points.indexOf(n1) }; };
-    const long = Q.reduce((s, q, j) => j ? s + Math.hypot(q[0] - Q[j - 1][0], q[1] - Q[j - 1][1]) : 0, 0) / 2; if (bout) { // tout près du bout, ou si le raccord serait trop serré, la pièce se colle à la route
-      const r = Math.hypot(x - z0[0], z - z0[1]) > long + 25 && relier(P, n0, phi, [P.slice(0, -1)], 30); if (r) { cle(n1, sortie); const R = [...r.Q, ...N]; if (R.length > MAX_POINTS || !S.creerPiste(R, o.largeur, true, o).tropSerre) return rend(R); }
+    const long = Math.hypot(n1[0] - n0[0], n1[1] - n0[1]) / 2, demi = Math.max(Math.max(...X) - Math.min(...X), Math.max(...Z) - Math.min(...Z)) / 2; if (bout) { // tout près du bout, ou si le raccord serait trop serré, la pièce se colle à la route
+      const r = Math.hypot(x - z0[0], z - z0[1]) > demi + 25 && relier(P, n0, phi, [P.slice(0, -1)], 30); if (r) { cle(n1, sortie); const R = [...r.Q, ...N]; if (R.length > MAX_POINTS || !S.creerPiste(R, o.largeur, true, o).tropSerre) return rend(R); }
       const R = f(P); return { points: R, de: P.length - 1, a: R.length - 1 };
     }
     const vus = new Set(), choix = [];
@@ -159,6 +159,30 @@
     if (!p.ouvert) { let k = R.indexOf(p0); if (k < 0) { const d = q => Math.hypot(q[0] - p0[0], q[1] - p0[1]); k = R.indexOf(d(mieux.A) < d(mieux.B) ? mieux.A : mieux.B); } R = departIci(R, null, k).points; } // le départ revient à sa place
     return rend(R);
   }
+
+  /* ---------- Formes simples ---------- */
+  // Les côtés d'une forme : [longueur, angle tourné au bout, en degrés], puis le cap du premier. longueur et largeur : la taille hors tout.
+  const COTES = {
+    carre: L => [Array(4).fill([L, 90]), 90], rectangle: (L, l) => [[[L, 90], [l, 90], [L, 90], [l, 90]], 90], triangle: L => [Array(3).fill([L, 120]), 90], hexagone: L => [Array(6).fill([L / 2, 60]), 90],
+    losange: (L, l) => { const c = Math.hypot(L, l) / 2, a = 2 * Math.atan(l / L) / RAD; return [[[c, 180 - a], [c, a], [c, 180 - a], [c, a]], 90 + a / 2]; }, etoile: L => [Array.from({ length: 10 }, (_, i) => [L * 0.382, i & 1 ? 144 : -72]), 126]
+  };
+  // Les morceaux d'une forme : [longueur] tout droit ou [angle, rayon]. boucle : le tour complet, depuis le milieu du premier côté. Sinon la route entre par un coin, fait le tour et ressort en croisant son entrée ; plat : ce qui reste au sol avant et après.
+  function contour(nom, { longueur: L, largeur: l = L, arrondi = 20 }, boucle) {
+    if (nom === 'cercle' || nom === 'ovale') { // un ovale est fait de deux demi-tours ; un cercle est un ovale sans ligne droite
+      const R = (nom === 'cercle' ? L : Math.min(l, L)) / 2, d = nom === 'cercle' ? 0 : Math.max(0, L - l); return boucle ? { cap: 90, tour: [[d / 2], [180, R], [d], [180, R], [d / 2]] } : { avant: d + 0.27 * R + 18, tour: [[180, R], [d], [150, R]], apres: 0.27 * R + 34 };
+    }
+    const [C, cap] = COTES[nom](L, l), n = C.length, t = C.map(([, a]) => Math.tan(Math.abs(a) * RAD / 2)), R = Math.min(arrondi, ...C.map(([c], i) => 0.92 * c / (t[i] + t[(i + n - 1) % n]))), der = n - 1, tour = [], hors = Math.min(35, 16 / Math.abs(Math.sin(C[der][1] * RAD)));
+    const demi = (C[0][0] - R * (t[0] + t[der])) / 2; // une boucle part du milieu de sa première ligne droite
+    C.forEach(([c, a], i) => { tour.push([boucle && !i ? demi : c - (i ? R * t[i - 1] : 0) - (i < der || boucle ? R * t[i] : 0)]); if (i < der || boucle) tour.push([a, R]); }); if (boucle) tour.push([demi]);
+    return { cap, avant: hors, tour, apres: hors };
+  }
+  const suivre = (P, tour, sens, montee = 0) => { const long = ([a, R]) => R ? Math.abs(a) * RAD * R : a, T = tour.reduce((s, q) => s + long(q), 0); for (const q of tour) if (long(q) > 1) P = q[1] ? virage(P, { angle: sens * q[0], rayon: q[1], montee: montee * long(q) / T }) : ligne(P, { longueur: q[0], montee: montee * q[0] / T }); return P; };
+  function forme(nom, o, x = 0, z = 0, tourne = 0) { // un circuit fermé, centré en (x, z)
+    const c = contour(nom, o, true), a = (c.cap + tourne) * RAD, k = 0.01; caps.set(k + ',0', a); const P = suivre([[k - Math.sin(a) * 20, -Math.cos(a) * 20, 0], [k, 0, 0]], c.tour, -1).slice(1, -1), m = j => { const v = P.map(q => q[j]); return (Math.min(...v) + Math.max(...v)) / 2; }, mx = x - m(0), mz = z - m(1), Q = P.map(q => point(q[0] + mx, q[1] + mz));
+    if (Q.some(q => Math.abs(q[0]) > LIMITE - 30 || Math.abs(q[1]) > LIMITE - 30)) throw new Error('cette forme sort du terrain'); return Q;
+  }
+  // La même forme au bout de P : la route en fait le tour et repasse par-dessus son entrée, sur un pont.
+  function tourDe(P, nom, o) { const c = contour(nom, o, false); return ligne(suivre(ligne(P, { longueur: c.avant }), c.tour, 1, 7), { longueur: c.apres }); }
 
   /* ---------- Circuit entier ou points choisis ---------- */
   // choix : numéros des points. angle en degrés, miroir gauche-droite.
@@ -212,6 +236,6 @@
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, surRoute, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, surRoute, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

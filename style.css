@@ -137,8 +137,8 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
 #familles button[aria-pressed=true]{background:var(--ink);color:#fff}
 #conseil{flex:1 1 280px;margin:0}
 #tuiles{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 2px}
-#tuiles button{flex:none;width:128px;min-height:0;padding:0 0 6px;display:flex;flex-direction:column;overflow:hidden;font-size:14px;line-height:1.2;border-radius:4px}
-#tuiles canvas{width:128px;height:79px;display:block;margin-bottom:6px;pointer-events:none}
+#tuiles button{flex:1 0 100px;max-width:128px;min-height:0;padding:0 0 6px;display:flex;flex-direction:column;overflow:hidden;font-size:14px;line-height:1.2;border-radius:4px}
+#tuiles canvas{width:100%;height:auto;display:block;margin-bottom:6px;pointer-events:none}
 #tuiles button{touch-action:pan-x;cursor:grab;user-select:none;-webkit-user-select:none}
 #main{position:fixed;left:0;top:0;z-index:5;pointer-events:none!important}#main canvas{display:block;width:134px;height:83px;transform:translate(-50%,-60%) rotate(-3deg);border:3px solid #ffc81e;border-radius:4px}
 .en-prise,.en-prise *{cursor:grabbing!important}

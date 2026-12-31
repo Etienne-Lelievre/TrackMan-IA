@@ -503,6 +503,11 @@ const NOMBRE = v => ['Nombre', v, 1, 6, 1, v => nb(v)];
 PIECES.bosse = { nom: 'Bosse', r: { hauteur: M('Hauteur', 4, 1, 20), longueur: M('Longueur', 60, 30, 160, 5) } }; PIECES.vagues = { nom: 'Vagues', r: { hauteur: M('Hauteur', 2, 1, 8), nombre: NOMBRE(3) } };
 for (const [n, t] of SOL_NOMS.entries()) PIECES['sol-' + n] = { nom: t, sol: n, r: { longueur: M('Longueur', 40, 10, 300, 5) } };
 PIECES.tremplin = { nom: 'Saut', r: { trou: M('Longueur du trou', 40, 10, 150, 5), hauteur: M('Hauteur du tremplin', 5, 2, 20) } }; PIECES.chicane = { nom: 'Chicane', r: { decalage: M('Écart', 8, 3, 20), nombre: NOMBRE(2) } };
+// Formes simples : [nom, taille d'un circuit entier, taille au milieu d'une route]. Sur un circuit neuf la forme devient le circuit, sinon la route en fait le tour.
+const FORMES = { cercle: ['Cercle', { longueur: 180 }, { longueur: 100 }], ovale: ['Ovale', { longueur: 260, largeur: 120 }, { longueur: 140, largeur: 70 }], carre: ['Carré', { longueur: 180 }, { longueur: 100 }], rectangle: ['Rectangle', { longueur: 260, largeur: 130 }, { longueur: 140, largeur: 75 }], losange: ['Losange', { longueur: 280, largeur: 170 }, { longueur: 150, largeur: 95 }], triangle: ['Triangle', { longueur: 230 }, { longueur: 130 }], hexagone: ['Hexagone', { longueur: 220 }, { longueur: 120 }], etoile: ['Étoile', { longueur: 340, arrondi: 35 }, { longueur: 170, arrondi: 20 }] };
+for (const [k, [nom, , t]] of Object.entries(FORMES)) PIECES[k] = { nom, forme: true, f: (P, o) => Ed.tourDe(P, k, o), r: { longueur: M(t.largeur ? 'Longueur' : 'Taille', t.longueur, k === 'etoile' ? 130 : 60, 600, 10), ...(t.largeur ? { largeur: M('Largeur', t.largeur, 50, 400, 10) } : {}), ...(k === 'cercle' || k === 'ovale' ? {} : { arrondi: M('Arrondi des coins', 20, 10, 80, 5) }) } };
+const neuve = () => E.ouvert && E.points.length <= 4; // rien n'est encore construit
+function taillerForme(k) { const d = PIECES[k]; if (d && d.forme && d.grand !== neuve()) { d.grand = neuve(); Object.assign(valeurs[k], FORMES[k][d.grand ? 1 : 2]); } }
 const valeurs = Object.fromEntries(Object.entries(PIECES).map(([k, p]) => [k, Object.fromEntries(Object.entries(p.r).map(([c, r]) => [c, r[1]]))]));
 // Change le circuit. ou : { k: numéro d'un point }, { i: morceau de route, e: écart } ou { x, z, tour }: n'importe où, sinon au bout. Rend les points de la pièce.
 function construire(nom, o, ou) {
@@ -511,6 +516,9 @@ function construire(nom, o, ou) {
   if (d.sol !== undefined) {
     const m = Math.round(o.longueur / 2 / p.pas), f = i => p.ouvert ? S.borne(i, p.depart, p.arrivee) : (i + p.n) % p.n, u = f(ou.i - m), v = f(ou.i + m), xz = [u, v].map(i => [p.x[i], p.z[i]]); E.points = Ed.peindreSol(p, E.points, u, v, d.sol); if (d.sol === 1) E.sauts ||= true; recaler();
     const [de, a] = xz.map(([x, z]) => E.points.reduce((k, q, j) => Math.hypot(q[0] - x, q[1] - z) < Math.hypot(E.points[k][0] - x, E.points[k][1] - z) ? j : k, 0)); return { de, a };
+  }
+  if (d.forme && neuve()) {
+    const m = j => ou && ou.x !== undefined ? [ou.x, ou.z][j] : E.points.reduce((s, q) => s + q[j], 0) / E.points.length; E.points = Ed.forme(nom, o, m(0), m(1), ou && ou.tour || 0); E.ouvert = false; E.elements = []; return { de: 0, a: E.points.length - 1 };
   }
   if (ou && ou.x !== undefined) { if (nom === 'tremplin') E.sauts ||= true; const r = Ed.deposer(E.points, E, ou.x, ou.z, ou.tour, P => d.f ? d.f(P, o) : Ed.relief(P, Ed.PROFILS[nom](o))); E.points = r.points; recaler(); return r; }
   if (d.f) {
@@ -525,9 +533,12 @@ function construire(nom, o, ou) {
 const endroit = () => { const k = [...choix].pop(); return k === undefined || (E.ouvert && k === E.points.length - 1) ? null : { k }; };
 function placer(nom, ou = endroit()) {
   if (!PIECES[nom].f && !E.ouvert && !ou) return choisirOutil({ piece: nom }); // relief sur une boucle : il faut montrer l'endroit
-  const avant = photo(), boucle = !E.ouvert; fantome = null; let r; try { r = construire(nom, valeurs[nom], ou); } catch (x) { remettre(avant); return dire(x); }
-  empiler(avant); derniere = { nom, avant, ou, de: r.de, a: r.a }; outil = null; elt = -1; choix.clear(); if (ou && r.a < E.points.length - 1) choix.add(r.a); appliquerCircuit(); marquerOutil();
-  const i = piste.place(r.a), [u, v] = versPx(piste.x[i], piste.z[i], piste.h[i]); if (u < 80 || u > plan.clientWidth - 330 || v < 110 || v > plan.clientHeight - 260) { Cb.x = piste.x[i]; Cb.z = piste.z[i]; } // la vue suit la construction
+  taillerForme(nom); const avant = photo(), boucle = !E.ouvert, entier = PIECES[nom].forme && neuve(); fantome = null; let r; try { r = construire(nom, valeurs[nom], ou); } catch (x) { remettre(avant); return dire(x); }
+  empiler(avant); derniere = { nom, avant, ou, de: r.de, a: r.a }; outil = null; elt = -1; choix.clear(); if (ou && r.a < E.points.length - 1) choix.add(r.a); appliquerCircuit(); marquerOutil(); if (entier) return cadrer();
+  if (PIECES[nom].forme) { const q = E.points.slice(r.de, r.a + 1), m = j => { const v = q.map(p => p[j]), a = Math.min(...v), b = Math.max(...v); return [(a + b) / 2, b - a]; }, [x, l] = m(0), [z, h] = m(1); Object.assign(Cb, { x, z: z + 20, dist: Math.max(Cb.dist, l * 1.3, h * 1.9) }); } // une forme se regarde en entier
+  else {
+    const i = piste.place(r.a), [u, v] = versPx(piste.x[i], piste.z[i], piste.h[i]); if (u < 80 || u > plan.clientWidth - 330 || v < 110 || v > plan.clientHeight - 260) { Cb.x = piste.x[i]; Cb.z = piste.z[i]; } // la vue suit la construction
+  }
   if (boucle && E.ouvert) annoncer('La boucle est ouverte. Clique « Fermer la boucle » quand tu as fini.', 5);
 }
 function reglerPiece(c, v) { // rejoue la dernière pièce avec le nouveau réglage
@@ -535,13 +546,13 @@ function reglerPiece(c, v) { // rejoue la dernière pièce avec le nouveau régl
   try { const r = construire(d.nom, o, d.ou); d.de = r.de; d.a = r.a; if (choix.size) { choix.clear(); choix.add(r.a); } essayer(); } catch (x) { o[c] = a; remettre(ici); dire(x); }
 }
 function previsualiser(nom) { // au survol d'une pièce : où elle irait
-  const ou = endroit(); if (geste || (!PIECES[nom].f && !E.ouvert && !ou)) return; const avant = photo(), o = { ...valeurs[nom] };
+  const ou = endroit(); if (geste || (!PIECES[nom].f && !E.ouvert && !ou)) return; taillerForme(nom); const avant = photo(), o = { ...valeurs[nom] };
   try { const r = construire(nom, o, ou), p = batir(); fantome = { p, i0: p.place(r.de), i1: p.place(r.a) }; } catch { fantome = null; } remettre(avant);
 }
 $('bFermer').onclick = () => { if (modifier(() => { E.points = Ed.fermer(E.points); E.ouvert = false; }, true)) { choix.clear(); dessinerChoix(); cadrer(); annoncer('Boucle fermée'); } };
 
 /* La palette du bas : des familles, et des images */
-const FAMILLES = { route: ['Route', ['droite', 'virage-g', 'virage-d', 'releve-g', 'releve-d', 'epingle-g', 'epingle-d', 's', 'chicane', 'dessin']], relief: ['Relief', ['montee', 'descente', 'tremplin', 'bosse', 'vagues', 'spirale-g', 'spirale-d']], sol: ['Sol', ['sol-0', 'sol-2', 'sol-3', 'sol-4', 'sol-1']], objets: ['Objets', ['cp', 'turbo', 'bloc']] };
+const FAMILLES = { route: ['Route', ['droite', 'virage-g', 'virage-d', 'releve-g', 'releve-d', 'epingle-g', 'epingle-d', 's', 'chicane', 'dessin', ...Object.keys(FORMES)]], relief: ['Relief', ['montee', 'descente', 'tremplin', 'bosse', 'vagues', 'spirale-g', 'spirale-d']], sol: ['Sol', ['sol-0', 'sol-2', 'sol-3', 'sol-4', 'sol-1']], objets: ['Objets', ['cp', 'turbo', 'bloc']] };
 const nomTuile = k => PIECES[k] ? PIECES[k].nom : NOMS[k] || (k === 'dessin' ? 'Dessiner à la main' : SOL_NOMS[k.slice(4)]), outilDe = k => k === 'dessin' ? k : k.startsWith('sol-') ? { sol: +k.slice(4) } : { t: k };
 function route2d(x, l, h, p) { // la route vue de dessus, ajustée au cadre
   const b = p.bornes, k = Math.min((l - 24) / (b[2] - b[0]), (h - 24) / (b[3] - b[1]), 2.4), X = i => (p.x[i] - (b[0] + b[2]) / 2) * k + l / 2, Y = i => (p.z[i] - (b[1] + b[3]) / 2) * k + h / 2, w = S.borne(p.largeur * k, 5, 14);
@@ -552,13 +563,13 @@ const MONTRE = { droite: { longueur: 40 }, chicane: { decalage: 13 }, montee: { 
 function maquette(k) {
   const o = { ouvert: true, elements: [], doux: true }, d = PIECES[k], v = d && { ...Object.fromEntries(Object.entries(d.r).map(([a, r]) => [a, r[1]])), ...MONTRE[k] }, objet = NOMS[k], h = k === 'descente' ? 24 : 0; let P = [[0, 0, h], [0, 16, h]];
   if (k === 'dessin') P = [[0, 0], [22, 18], [18, 48], [-14, 66], [-20, 96], [8, 116]]; else if (objet) { P = [[0, 0], [0, 10], [0, 20], [0, 30]]; o.elements = [{ t: k, u: k === 'turbo' ? 1 : 1.6, e: 0, l: k === 'cp' ? 0 : k === 'bloc' ? 6 : 10 }]; }
-  else if (d.sol !== undefined) P = [[0, 0], [0, 11, 0, d.sol], [0, 35], [0, 46]]; else P = d.f ? d.f(P, v) : Ed.ligne(Ed.relief(P, Ed.PROFILS[k](v)), { longueur: 12 });
-  return scene.maquette(S.creerPiste(P, 14, true, o), k === 'cp' ? 'cp' : 'rien', d && d.f || k === 'chicane');
+  else if (d.forme) { P = Ed.forme(k, { ...FORMES[k][2], arrondi: 14 }); o.ouvert = false; } else if (d.sol !== undefined) P = [[0, 0], [0, 11, 0, d.sol], [0, 35], [0, 46]]; else P = d.f ? d.f(P, v) : Ed.ligne(Ed.relief(P, Ed.PROFILS[k](v)), { longueur: 12 });
+  return scene.maquette(S.creerPiste(P, 14, true, o), k === 'cp' ? 'cp' : 'rien', d && d.f && !d.forme || k === 'chicane');
 }
 const maquettes = new Map(), aPhoto = new Set(); let tournante = null; // tournante : la tuile sous la souris, sa maquette se balance
 function photoTuile(k, balance = 0) {
-  if (!maquettes.has(k)) maquettes.set(k, maquette(k)); const cote = /montee|descente|bosse|vagues|tremplin/.test(k), t = $('tuile-' + k).firstChild;
-  const ok = scene.photographier(maquettes.get(k), t, (cote ? 1.05 : NOMS[k] || k.startsWith('sol') ? 0.75 : 0.3) + Math.sin(balance * 1.6) * 0.55, cote ? 0.3 : NOMS[k] || k.startsWith('sol') ? 0.42 : 0.72);
+  if (!maquettes.has(k)) maquettes.set(k, maquette(k)); const cote = /montee|descente|bosse|vagues|tremplin/.test(k), t = $('tuile-' + k).firstChild, forme = FORMES[k];
+  const ok = scene.photographier(maquettes.get(k), t, (forme ? Math.PI : cote ? 1.05 : NOMS[k] || k.startsWith('sol') ? 0.75 : 0.3) + Math.sin(balance * 1.6) * 0.55, forme ? 0.95 : cote ? 0.3 : NOMS[k] || k.startsWith('sol') ? 0.42 : 0.72);
   if (k === 'dessin') { const x = t.getContext('2d'); x.save(); x.translate(140, 62); x.rotate(-0.8); x.fillStyle = '#ffb400'; x.fillRect(16, -10, 52, 20); x.fillStyle = '#10222e'; x.beginPath(); x.moveTo(0, 0); x.lineTo(16, -10); x.lineTo(16, 10); x.fill(); x.restore(); } return ok;
 }
 function trameTuiles(dt) { // quelques photos par image, seulement pour la famille affichée
@@ -582,8 +593,8 @@ for (const [f, [, l]] of Object.entries(FAMILLES)) for (const k of l) {
 let prise = null;
 const surPalette = (x, y) => y > $('palette').getBoundingClientRect().top;
 function prendre(o) { // k : quoi ; avant : le circuit sans la pièce ; ici : le circuit tel qu'il est ; neuf : elle vient de la palette ; tour : angle en plus
-  prise = { tour: 0, x: 0, y: 0, change: true, ...o }; tournante = fantome = survole = null; if (o.neuf) { choix.clear(); elt = -1; derniere = null; outil = null; marquerOutil(); dessinerChoix(); }
-  remettre(prise.avant); prise.p = batir(); remettre(prise.ici); $('main').replaceChildren(copieToile($('tuile-' + o.k).firstChild)); $('palette').classList.toggle('jeter', !o.neuf); document.body.classList.add('en-prise');
+  const d = PIECES[o.k]; prise = { tour: 0, x: 0, y: 0, change: true, ...o }; tournante = fantome = survole = null; if (o.neuf) { choix.clear(); elt = -1; derniere = null; outil = null; marquerOutil(); dessinerChoix(); }
+  remettre(prise.avant); if (o.neuf) taillerForme(o.k); prise.entier = d && d.forme && neuve(); prise.p = batir(); remettre(prise.ici); $('main').replaceChildren(copieToile($('tuile-' + o.k).firstChild)); $('palette').classList.toggle('jeter', !o.neuf); document.body.classList.add('en-prise');
 }
 const copieToile = c => { const t = el('canvas', { width: c.width, height: c.height }); t.getContext('2d').drawImage(c, 0, 0); return t; };
 function porter(e) { const p = prise; [p.x, p.y] = [e.clientX, e.clientY]; p.change = true; $('main').style.transform = `translate(${p.x}px,${p.y}px)`; }
@@ -597,13 +608,14 @@ function trainer() { // appelé à chaque image
   if (!dehors) { if (t && !(route && d.f)) ou = { i: t.i, e: t.e }; else if (route) { const [x, z] = t ? [t.x, t.z] : versM(a, b, q.p.sol); ou = { x: Math.round(x / g) * g, z: Math.round(z / g) * g, tour: q.tour }; } }
   const cle = JSON.stringify(ou); if (cle === q.cle) return; q.cle = cle; q.ou = ou; q.r = null; let mot = '';
   remettre(q.avant); if (ou) try { q.r = construire(q.k, d ? valeurs[q.k] : null, ou); } catch (x) { remettre(q.avant); mot = x.message[0].toUpperCase() + x.message.slice(1) + '.'; } else if (!dehors) mot = 'Amène-le sur la route.';
-  $('main').hidden = !!q.r; $('conseil').textContent = mot || (dehors ? q.neuf ? 'Glisse la pièce dans la vue.' : 'Lâche ici pour l\'enlever.' : route && ou.x !== undefined ? 'Lâche pour poser, la route se raccorde toute seule. Molette ou R : tourner la pièce.' : 'Lâche pour poser.'); essayer();
+  $('main').hidden = !!q.r; $('conseil').textContent = mot || (dehors ? q.neuf ? 'Glisse la pièce dans la vue.' : 'Lâche ici pour l\'enlever.' : route && ou.x !== undefined ? (q.entier ? 'Lâche pour poser, ce sera ton circuit.' : 'Lâche pour poser, la route se raccorde toute seule.') + ' Molette ou R : tourner la pièce.' : 'Lâche pour poser.'); essayer();
 }
 function lacher(annuler) {
   const q = prise; q.change = true; if (!annuler) trainer(); prise = null; $('main').replaceChildren(); $('palette').classList.remove('jeter'); document.body.classList.remove('en-prise');
   if (annuler || !q.r) { remettre(q.ici); brouillon = null; aRefaire = false; scene.piste(piste, true); if (!annuler && !q.neuf && surPalette(q.x, q.y)) { derniere = q.derniere; return supprimer(); } dessinerChoix(); return conseil(); }
-  if (q.neuf) empiler(q.avant); choix.clear(); elt = -1; derniere = null; if (PIECES[q.k]) derniere = { nom: q.k, avant: q.avant, ou: q.ou, de: q.r.de, a: q.r.a }; else elt = E.elements.length - 1; appliquerCircuit(); if (E.sauts) reglagesVoiture(); conseil();
+  if (q.neuf) empiler(q.avant); choix.clear(); elt = -1; derniere = null; if (PIECES[q.k]) derniere = { nom: q.k, avant: q.avant, ou: q.ou, de: q.r.de, a: q.r.a }; else elt = E.elements.length - 1; appliquerCircuit(); if (q.entier) cadrer(); if (E.sauts) reglagesVoiture(); conseil();
 }
+$('tuiles').addEventListener('wheel', e => { if (prise) return tournerPrise(Math.sign(e.deltaY)); if (!e.deltaX && $('tuiles').scrollWidth > $('tuiles').clientWidth) { e.preventDefault(); $('tuiles').scrollLeft += e.deltaY; } }, { passive: false });
 function choisirFamille(f) { famille = f; choisirOutil(null, true); }
 function choisirOutil(o, garder = false) { outil = o; fantome = null; if (!garder || o) { choix.clear(); elt = -1; } if (o) derniere = null; marquerOutil(); dessinerChoix(); }
 function marquerOutil() {
@@ -748,7 +760,7 @@ const images2 = new Map(), vignette = c => { const k = JSON.stringify([c.points,
 function dessinerCircuits() {
   if (!$('dCircuits').open) return; // les images ne sont faites que si on les regarde
   const carte = (c, id) => { const b = el('button', { onclick: () => chargerCircuit(c) }, vignette(c), el('span', { textContent: c.nom })); b.setAttribute('aria-pressed', c.nom === E.nom); return el('div', { className: 'carteC' }, b, ...(id ? [el('button', { className: 'oter', textContent: 'Supprimer', onclick: () => { oter('circuits', id); } })] : [])); }, groupe = (t, l) => l.length ? [el('h3', { textContent: t }), el('div', { className: 'grille' }, ...l)] : [], C = S.CIRCUITS;
-  $('circuits').replaceChildren(...groupe('Mes circuits', garde.listes.circuits.map(c => carte(c, c.id))), ...groupe('Circuits simples', C.filter(c => !c.sauts && !c.elements).map(c => carte(c))), ...groupe('Avec sauts, façon Trackmania', C.filter(c => c.sauts && !c.elements).map(c => carte(c))), ...groupe('Avec toutes les pièces', C.filter(c => c.elements).map(c => carte(c))));
+  $('circuits').replaceChildren(...groupe('Mes circuits', garde.listes.circuits.map(c => carte(c, c.id))), ...groupe('Formes simples', Object.entries(FORMES).map(([k, [nom, t]]) => carte({ nom, largeur: 14, doux: true, points: Ed.forme(k, t) }))), ...groupe('Circuits simples', C.filter(c => !c.sauts && !c.elements).map(c => carte(c))), ...groupe('Avec sauts, façon Trackmania', C.filter(c => c.sauts && !c.elements).map(c => carte(c))), ...groupe('Avec toutes les pièces', C.filter(c => c.elements).map(c => carte(c))));
 }
 $('bCircuits').onclick = () => { $('dCircuits').showModal(); dessinerCircuits(); }; $('bFermeC').onclick = () => $('dCircuits').close(); $('bNeuf').onclick = () => { chargerCircuit(NOUVEAU); Object.assign(Cb, { dist: 170, z: 10 }); choisirFamille('route'); };
 $('fCircuit').onsubmit = e => {

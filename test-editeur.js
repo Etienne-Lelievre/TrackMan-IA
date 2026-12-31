@@ -69,6 +69,14 @@ for (const [u, v] of [[40, 90], [300, 20], [90, 40]]) { const r = S.creerPiste(D
   const loin = D.deposer(debut, { ...o, ouvert: true }, 60, 260, 0, P => D.relief(P, D.PROFILS.tremplin({ hauteur: 5, trou: 30 }))), [u, v] = milieu(loin), B = S.creerPiste(loin.points, 14, true, { ...o, ouvert: true, elements: [] }); pres(Math.hypot(u - 60, v - 260), 0, 0.3, 'prolongée'); assert(!B.tropSerre && D.sauts(B).length === 1 && loin.a === loin.points.length - 1, 'saut au bout');
   const b = debut[debut.length - 1], colle = D.deposer(debut, { ...o, ouvert: true }, b[0], b[1] + 20, 0, f); assert.strictEqual(colle.de, debut.length - 1, 'collée au bout'); }
 
+// Formes simples : un circuit fermé roulable, et la même forme au bout d'une route, qui repasse par-dessus son entrée
+for (const [k, min] of Object.entries({ cercle: 60, ovale: 60, carre: 60, rectangle: 60, losange: 60, triangle: 60, hexagone: 60, etoile: 130 })) for (const L of [min, 250, 600]) for (const l of [50, 400]) for (const arrondi of [10, 80]) {
+  const o = { longueur: L, largeur: l, arrondi }, P = D.forme(k, o, 30, -40), B = S.creerPiste(P, 14, false, { doux: true, elements: [] }), X = P.map(q => q[0]); assert(!B.tropSerre, `${k} ${L} ${l} ${arrondi} : trop serré`); pres((Math.min(...X) + Math.max(...X)) / 2, 30, 0.2, 'centre');
+  if (L !== 250) continue; assert.strictEqual(rouler(B, { gaz: v => v.v < 9 ? 1 : 0, duree: 400 }).v.tours > 0, true, k + ' roulable');
+  const T = S.creerPiste(D.tourDe(debut, k, o), 14, false, { ouvert: true, doux: true, elements: [] }); assert(!T.tropSerre, k + ' en route'); let ponts = 0;
+  for (let i = 0; i < T.n; i++) for (let j = i + 20; j < T.n; j++) if (Math.hypot(T.x[i] - T.x[j], T.z[i] - T.z[j]) < 3) { ponts++; assert(Math.abs(T.h[i] - T.h[j]) > 5, k + ' : croisement au même niveau'); } assert(ponts > 0, k + ' : pas de pont');
+}
+
 // Trait à main levée, relecture
 const rond = Array.from({ length: 200 }, (_, j) => [Math.sin(j / 200 * 6.283) * 80, Math.cos(j / 200 * 6.283) * 80]); let t = D.tracer(rond); assert(!t.ouvert && !S.creerPiste(t.points, 14).tropSerre); t = D.tracer(rond.slice(0, 100)); assert(t.ouvert); assert.throws(() => D.tracer(rond.slice(0, 5)), /court/);
 assert.strictEqual(D.lirePoints([[0, 0], [1, 1], [2, 2]]), null); assert.strictEqual(D.lirePoints(debut.map(q => [...q, 9]))[0][3], 0); assert.deepStrictEqual(D.lireElements([{ t: 'x', u: 1 }, { t: 'toString', u: 1 }, { t: 'bloc', u: 1, l: 99 }, null]), [{ t: 'bloc', u: 1, e: 0, l: 12 }]); assert.strictEqual(D.lireElements(undefined), null);
