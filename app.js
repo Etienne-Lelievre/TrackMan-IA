@@ -685,7 +685,7 @@ $('vDessus').onclick = () => { Cb.tangage = Cb.tangage > 1.3 ? 0.95 : 1.55; if (
 $('vProfil').onclick = () => { const o = $('profil').hidden; $('profil').hidden = !o; $('vProfil').setAttribute('aria-pressed', o); };
 $('bFini').onclick = $('bTester').onclick = () => onglet('progres');
 let depuisEditeur = false;
-$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course'); if (!aBord()) { $('camera').value = 'tete'; $('camera').onchange(); } depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
+$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course'); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
 function montrerEdition() {
   const e = enEdition(); document.body.classList.toggle('en-atelier', e); $('atelier').hidden = !e; plan.hidden = !(e || peint); plan.style.cursor = ''; brouillon = null; geste = trait = fantome = survole = null;
   if (e) { choisirOutil(null); derniere = null; dessinerChoix(); accorder(); alerter(piste); $('options').hidden = true; $('aide').hidden = !!lireLocal('ia-aide', 0); } else { if ($('dCircuits').open) $('dCircuits').close(); scene.rangerStade(); } tailler();
@@ -860,6 +860,7 @@ $('vitesses').append(...VIT.map(([v, t]) => el('label', {}, el('input', { type: 
 function choisirVitesse(v) { vitesse = v; $('v' + v).checked = true; }
 $('bPause').onclick = () => pause(!enPause); $('camera').onchange = () => { const m = $('camera').value; Object.assign(scene.vue, { lacet: 0, dist: m === 'foule' ? 50 : m === 'tete' || m === 'pilote' ? 19 : 24, tangage: m === 'tete' || m === 'pilote' ? 0.27 : m === 'foule' ? 0.27 : m === 'stade' ? 0.26 : 0.85, pret: false }); $('podium').title = m === 'pilote' ? 'Clique un pilote pour monter à bord' : ''; };
 $('podium').onpointerdown = e => { const v = ordre[[...$('podium').children].indexOf(e.target.closest('li'))]; if (v && aBord() && !suivie.humain) suivie = v; }; // vue pilote : cliquer un nom fait monter dans sa voiture
+$('bConduire').addEventListener('click', () => { if (aBord()) setTimeout(() => { $('camera').value = 'pilote'; $('camera').onchange(); }); }, true); // Conduire passe derrière la voiture, sauf si la vue pilote était choisie
 const TOUCHES = { ArrowLeft: 'g', ArrowRight: 'd', ArrowUp: 'h', ArrowDown: 'b', q: 'g', d: 'd', z: 'h', s: 'b' };
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (enEdition() || peint) && !e.target.closest('textarea,input:not([type=range],[type=checkbox],[type=radio])')) {
