@@ -138,7 +138,7 @@
       this.chocs.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3)); this.chocs.frustumCulled = false;
       s.add(this.lignes, this.chocs);
       this.vue = { cible: new V3(), cap: 0, lacet: 0, tangage: 0.27, dist: 50, pret: false };
-      this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new V3(); this.un = new V3(1, 1, 1); this.c = new THREE.Color();
+      this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new V3(); this.haut = new V3(); this.nez = new V3(); this.rot = new THREE.Matrix4(); this.un = new V3(1, 1, 1); this.c = new THREE.Color();
       this.modele(MODELES.formule());
     }
 
@@ -175,49 +175,44 @@
     bornes(p) { return (this.bLibres || []).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
     route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
       const i0 = nu ? p.depart : 0, i1 = nu && p.ouvert ? p.arrivee : p.ouvert ? p.n - 1 : p.n, n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = p.sol;
-      const pos = [], col = [], lisses = [], val = (q, i) => typeof q === 'function' ? q(i) : q; // lisses : [place, normale] des bandes à plat
-      const normale = i => { const t = Math.tan(p.pente[i]), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
+      const pos = [], col = [], nor = [];
+      const normale = (i, e) => { const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, t = Math.tan(p.pente[i]) - (p.dev && !p.trou[a] && !p.trou[b] ? e * (dev(b) - dev(a)) / (2 * p.pas) : 0), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
       const pt = (i, e, y) => [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i), p.z[i] + p.dx[i] * e];
-      // Une bande le long de la piste, entre deux écarts (e, hauteur), fixes ou fonctions de i. couleur(i) nulle : morceau sauté.
-      const bande = (e1, y1, e2, y2, couleur) => {
-        for (let i = i0; i < i1; i++) {
-          const c = p.trou[i] || p.trou[(i + 1) % n] ? null : couleur(i); if (!c) continue;
-          if (val(e1, i) > val(e2, i)) [e1, y1, e2, y2] = [e2, y2, e1, y1]; // face vers le haut, sinon les ombres se trompent de côté
-          const s = (i + 1) % n, a = pt(i, val(e1, i), y1), b = pt(i, val(e2, i), y2), d = pt(s, val(e1, s), y1), f = pt(s, val(e2, s), y2);
-          if (val(e1, i) !== val(e2, i)) { const N = normale(i), M = normale(s); lisses.push([pos.length, [...N, ...N, ...M, ...N, ...M, ...M]]); }
-          pos.push(...a, ...b, ...d, ...b, ...f, ...d); for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
-        }
-      };
+      const facette = (a, b, d, f, c, N) => { pos.push(...a, ...b, ...d, ...b, ...f, ...d); nor.push(...N[0], ...N[1], ...N[2], ...N[1], ...N[3], ...N[2]); for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b); };
       const gris = coul('#5a5d62'), gomme = coul('#484b50'), beton = coul('#c2c5c3'), flanc = coul('#7b858b'), blanc = coul('#ffffff'), rouge = coul('#d42a22');
       const lisse = Float64Array.from(p.courbe, (_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += p.courbe[(i + k + n) % n]; return s / 13; });
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
       const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
       const jaune = coul('#f5bb12'), terrains = [null, null, coul('#9c6a3c'), coul('#c4e9f7'), coul('#4a3a26')], tremplin = i => { for (let k = 1; k <= 7; k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
-      bande(moins(D), 0, D, 0, tremplin); bande(i => ligne(i) - 1.5, 0.012, i => ligne(i) + 1.5, 0.012, i => p.sols && p.sols[i] ? null : gomme);
       const orange = coul('#ff7a00'), or = coul('#ffe14a'); // turbos : des bandes en travers de la plaque
-      if (p.turbos) for (let t = 0; t < Math.max(...p.turbos.map(q => q ? q.length : 0)); t++) { const q = i => p.turbos[i] && p.turbos[i][t], v = (i, c) => { const o = q(i) || q((i + n - 1) % n); return o ? S.borne(o[0] + c * o[1], -D(i), D(i)) : 0; }; bande(i => v(i, -1), 0.04, i => v(i, 1), 0.04, i => q(i) ? (i & 1 ? orange : or) : null); }
-      for (const s of [-1, 1]) {
-        const b = d => i => s * (D(i) + d);
-        bande(b(-0.4), 0.025, b(-0.1), 0.025, () => blanc);
-        bande(b(-0.05), 0.05, b(1.2), 0.07, vibreur);
-        bande(b(0), 0, b(1.6), 0, () => beton);
-        bande(b(1.6), 0, b(1.6), -1.6, () => flanc);
+      // Le dessus de la route est une seule surface, celle sur laquelle roulent les voitures (voir surface dans sim.js). Chaque tronçon est découpé dans sa largeur, là où la couleur change et au moins tous les 2 m :
+      // rien n'est posé par-dessus, donc rien ne scintille ni ne dépasse, même en plein dévers. couches : [bord gauche, bord droit, couleur], la dernière gagne ; un bord est fixe ou fonction de i.
+      const V = (q, i) => typeof q === 'function' ? q(i) : q;
+      for (let i = i0; i < i1; i++) {
+        const s = (i + 1) % n; if (p.trou[i] || p.trou[s]) continue;
+        const couches = [[moins(B), B, beton], [moins(D), D, tremplin(i)]], vib = vibreur(i);
+        if (!(p.sols && p.sols[i])) couches.push([j => ligne(j) - 1.5, j => ligne(j) + 1.5, gomme]);
+        for (const [e, l] of p.turbos && p.turbos[i] || []) couches.push([j => S.borne(e - l, -D(j), D(j)), j => S.borne(e + l, -D(j), D(j)), i & 1 ? orange : or]);
+        for (const c of [-1, 1]) { const a = d => j => c * (D(j) + d), paire = (u, v, q) => couches.push(c < 0 ? [a(v), a(u), q] : [a(u), a(v), q]); paire(-0.4, -0.1, blanc); if (vib) paire(0, 1.2, vib); }
+        const bords = couches.flatMap(([a, b]) => [[V(a, i), V(a, s)], [V(b, i), V(b, s)]]), N = Math.ceil(B(i)); for (let k = 1; k < N; k++) { const t = 2 * k / N - 1; bords.push([t * B(i), t * B(s)]); }
+        bords.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
+        for (let k = 0, a = bords[0]; k < bords.length - 1; k++) {
+          const b = [Math.max(a[0], bords[k + 1][0]), Math.max(a[1], bords[k + 1][1])], m = (a[0] + b[0]) / 2, o = (a[1] + b[1]) / 2; if (b[0] - a[0] + b[1] - a[1] < 0.02) continue;
+          let c = beton; for (const [u, v, q] of couches) if (m + o > V(u, i) + V(u, s) && m + o < V(v, i) + V(v, s)) c = q;
+          facette(pt(i, a[0], 0), pt(i, b[0], 0), pt(s, a[1], 0), pt(s, b[1], 0), c, [normale(i, a[0]), normale(i, b[0]), normale(s, a[1]), normale(s, b[1])]); a = b;
+        }
+        for (const c of [-1, 1]) { const N = [-p.dz[i] * c, 0, p.dx[i] * c], M = [-p.dz[s] * c, 0, p.dx[s] * c]; facette(pt(i, c * B(i), 0), pt(i, c * B(i), -1.6), pt(s, c * B(s), 0), pt(s, c * B(s), -1.6), flanc, [N, N, M, M]); } // les flancs
+        if (p.h[i] + B(i) * Math.abs(dev(i)) - 1.6 > sol) { const N = normale(i, 0).map(q => -q); facette(pt(i, B(i), -1.6), pt(i, -B(i), -1.6), pt(s, B(s), -1.6), pt(s, -B(s), -1.6), flanc, [N, N, N, N]); } // le dessous
+        for (const [j, autre, c] of [[i, (i + n - 1) % n, -1], [s, (s + 1) % n, 1]]) if (p.trou[autre]) { const N = [p.dx[j] * c, 0, p.dz[j] * c]; facette(pt(j, -B(j), 0), pt(j, -B(j), -1.6), pt(j, B(j), 0), pt(j, B(j), -1.6), flanc, [N, N, N, N]); } // le bout, au bord d'un saut
       }
-      bande(moins(B), -1.6, B, -1.6, i => p.h[i] - 1.6 > sol ? flanc : null);
       for (let k = 1; k <= 12 && !nu; k++) { // cases de départ
         const i = p.ouvert ? p.depart - k * 4 : (n * 4 - k * 4) % n; if (i < 0) break; const e = D(i) * (k & 1 ? -0.45 : 0.45), c = (u, w) => { const q = pt(i, e + u, 0.03); return [q[0] + p.dx[i] * w, q[1], q[2] + p.dz[i] * w]; };
-        for (const [u1, w1, u2, w2] of [[-1.4, 0, 1.4, 0.25], [-1.4, -1.6, -1.2, 0], [1.2, -1.6, 1.4, 0]]) { pos.push(...c(u1, w1), ...c(u2, w1), ...c(u1, w2), ...c(u2, w1), ...c(u2, w2), ...c(u1, w2)); for (let j = 0; j < 6; j++) col.push(1, 1, 1); }
+        for (const [u1, w1, u2, w2] of [[-1.4, 0, 1.4, 0.25], [-1.4, -1.6, -1.2, 0], [1.2, -1.6, 1.4, 0]]) { pos.push(...c(u1, w1), ...c(u2, w1), ...c(u1, w2), ...c(u2, w1), ...c(u2, w2), ...c(u1, w2)); for (let j = 0; j < 6; j++) { col.push(1, 1, 1); nor.push(...normale(i, 0)); } }
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); for (const [k, n] of lisses) g.attributes.normal.array.set(n, k);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
       const route = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35 }), 'route', 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);')); route.receiveShadow = route.castShadow = true; G.add(route);
-      // Piliers sous la route en hauteur, sauf là où ils tomberaient sur une autre portion
-      const pil = [];
-      for (let i = i0; i < Math.min(n, i1 + 1); i += 8) for (const s of [-1, 1]) {
-        const [x, y, z] = pt(i, s * D(i) * 0.72, 0), H = y - 1.5 - sol; if (H < 0.6 || p.trou[i]) continue;
-        let libre = true; for (let j = 0; j < n && libre; j++) if (p.h[j] < p.h[i] - 3 && Math.hypot(p.x[j] - x, p.z[j] - z) < D(j) + 3) libre = false;
-        if (libre) pil.push([x, sol + H / 2, z, 0, 1, H, 1]);
-      }
+      const pil = S.piliers(p, i0, Math.min(n, i1 + 1)).map(([x, z, y]) => [x, (sol + y) / 2, z, 0, 1, y - sol, 1]);
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil, null, G);
       if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
       if (!nu) { if (p.ouvert) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
@@ -315,7 +310,7 @@
       const pres = (x, z, de, a) => { let m = de, d = Infinity; for (let i = de; i <= a; i++) { const j = (i + p.n * 9) % p.n, c = (p.x[j] - x) ** 2 + (p.z[j] - z) ** 2; if (c < d) { d = c; m = j; } } return m; };
       liste.forEach((q, k) => {
         const m = S.morceau(p, q), f = Math.ceil(q.r / p.pas) + 3, demi = p.demi[m]; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
-        const pt = (x, z) => { const i = pres(x, z, m - f, m + f), e = S.borne(S.ecart(p, i, x, z), -demi, demi), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]; return [p.x[i] + p.dx[i] * l - p.dz[i] * e, p.h[i] + l * Math.tan(p.pente[i]) - (p.dev ? e * p.dev[i] : 0) + 0.05 + k % 40 * 0.0005, p.z[i] + p.dz[i] * l + p.dx[i] * e]; };
+        const pt = (x, z) => { const i = pres(x, z, m - f, m + f), e = S.borne(S.ecart(p, i, x, z), -demi, demi), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], X = p.x[i] + p.dx[i] * l - p.dz[i] * e, Z = p.z[i] + p.dz[i] * l + p.dx[i] * e; return [X, S.hauteur(p, i, X, Z) + 0.05 + k % 40 * 0.0005, Z]; };
         const o = pt(q.x, q.z), t = Array.from({ length: 21 }, (_, j) => pt(q.x + Math.cos(j * Math.PI / 10) * q.r, q.z + Math.sin(j * Math.PI / 10) * q.r)), c = q.p > 0 ? vert : rouge;
         for (let j = 0; j < 20; j++) { pos.push(...o, ...t[j + 1], ...t[j]); for (let u = 0; u < 3; u++) col.push(c.r, c.g, c.b); }
       });
@@ -352,8 +347,7 @@
     // Position affichée d'une voiture ; une voiture sortie part en tête-à-queue et, si la route est haute, tombe sur l'herbe.
     place(v, f, monde, sortie) {
       const p = this.p, i = v.idx; let x = v.px + (v.x - v.px) * f, z = v.pz + (v.z - v.pz) * f, tour = 0;
-      let y = p.h[i] + ((x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]) * Math.tan(p.pente[i]); if (p.dev) y -= S.ecart(p, i, x, z) * p.dev[i];
-      if (p.sauts) { y = v.py + (v.y - v.py) * f; if (v.mort) y = Math.max(this.ySol, v.y - 12 * (monde.t - v.mort) ** 2); }
+      let y = v.py + (v.y - v.py) * f; if (p.sauts && v.mort) y = Math.max(this.ySol, v.y - 12 * (monde.t - v.mort) ** 2);
       if (v.mort && v.sorti) {
         const t = monde.t - v.mort, k = 1 - Math.exp(-t * 1.8), l = v.v / 1.8 * k, u = 3 * 1.8 / Math.max(v.v, 0.1); // quitte la bordure après 3 m environ
         x = v.x + Math.sin(v.a + v.glisse) * l; z = v.z + Math.cos(v.a + v.glisse) * l; tour = k * v.v * 0.05 * (v.id % 2 ? 1 : -1) * (0.4 + v.id % 7 / 6);
@@ -361,16 +355,20 @@
       }
       sortie.x = x; sortie.y = y; sortie.z = z; sortie.tour = tour; return sortie;
     }
+    // Comment la caisse est tournée : le nez suit l'angle a (vu du ciel), le haut suit la suspension de sim.js. Dans this.q et this.e.
+    orienter(v, a, f) {
+      const x = v.pnx + (v.nx - v.pnx) * f, y = v.pny + (v.ny - v.pny) * f, z = v.pnz + (v.nz - v.pnz) * f, l = Math.hypot(x, y, z) || 1, h = this.haut.set(x / l, y / l, z / l), s = Math.sin(a), c = Math.cos(a), k = Math.abs(h.y) + 1e-6, n = this.nez.set(s * k, -(s * h.x + c * h.z) * (h.y < 0 ? -1 : 1), c * k).normalize();
+      this.e.setFromQuaternion(this.q.setFromRotationMatrix(this.rot.makeBasis(this.v.crossVectors(h, n), h, n)));
+    }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
     voitures(monde, ordre, f, couleur, bord) {
       const P = {}, O = bord && this.place(bord, f, monde, {}), oa = bord && bord.pa + (bord.a - bord.pa) * f, n = Math.min(MAX, ordre.length); let k = 0;
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P);
         if (O && v !== bord) { const x = P.x - O.x, z = P.z - O.z, s = Math.sin(oa), c = Math.cos(oa); if (Math.abs(x * c - z * s) < 2.1 && Math.abs(x * s + z * c) < 5.5 && Math.abs(P.y - O.y) < 3) continue; } // les voitures se traversent : celles qui sont dans la nôtre boucheraient la vue
-        const p = this.p, i = v.idx, a = v.pa + (v.a - v.pa) * f + P.tour, enlair = p.sauts && (v.vol || v.mort), b = p.dev && !enlair && !v.herbe ? Math.atan(p.dev[i]) : 0, t = b ? a - Math.atan2(p.dx[i], p.dz[i]) : 0; // b : dévers, t : angle de la voiture par rapport à la route
-        this.e.set(enlair ? (v.mort ? 0 : -0.7 * Math.atan2(v.vy, Math.max(v.v, 8))) : v.herbe ? 0 : -p.pente[i] * Math.cos(P.tour) - b * Math.sin(t), a, (v.mort ? 0 : v.volant * Math.min(v.v, 40) * 0.0022) + b * Math.cos(t));
+        const a = v.pa + (v.a - v.pa) * f + P.tour; this.orienter(v, a, f);
         if (v === bord) { this.bord = { x: P.x, y: P.y + 0.03, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); continue; }
-        this.m.compose(this.v.set(P.x, P.y + 0.03 + (n - r) * 0.00015, P.z), this.q.setFromEuler(this.e), this.un);
+        this.m.compose(this.v.set(P.x, P.y + 0.03 + (n - r) * 0.00015, P.z), this.q, this.un);
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
         if (this.peinture) this.peinture.setColorAt(k, couleur(v, r));
         k++;
@@ -383,7 +381,7 @@
       const P = this.place(v, f, monde, {}), a = v.pa + (v.a - v.pa) * f, L = this.lignes.geometry.attributes.position, C = this.chocs.geometry.attributes.position, an = v.cerveau.angles;
       an.forEach((b, i) => {
         const d = Sim.rayon(this.p, P.x, P.z, a - b), x = P.x + Math.sin(a - b) * d, z = P.z + Math.cos(a - b) * d;
-        let y = P.y + 0.6 + Math.tan(this.p.pente[v.idx]) * d * Math.cos(b) - (this.p.dev ? this.p.dev[v.idx] * d * Math.sin(b) : 0); // suit la pente et le dévers
+        const y = P.y + 0.6 - (v.nx * (x - P.x) + v.nz * (z - P.z)) / Math.max(0.3, v.ny); // dans le plan de la voiture
         L.setXYZ(i * 2, P.x, P.y + 0.6, P.z); L.setXYZ(i * 2 + 1, x, y, z); C.setXYZ(i, x, y, z);
       });
       this.lignes.geometry.setDrawRange(0, an.length * 2); this.chocs.geometry.setDrawRange(0, an.length); L.needsUpdate = C.needsUpdate = true;
