@@ -118,4 +118,10 @@ assert.deepStrictEqual(D.lireElements([{ t: 'turbo', u: 1, l: 5, a: 270 }, { t: 
 // Trait à main levée, relecture
 const rond = Array.from({ length: 200 }, (_, j) => [Math.sin(j / 200 * 6.283) * 80, Math.cos(j / 200 * 6.283) * 80]); let t = D.tracer(rond); assert(!t.ouvert && !S.creerPiste(t.points, 14).tropSerre); t = D.tracer(rond.slice(0, 100)); assert(t.ouvert); assert.throws(() => D.tracer(rond.slice(0, 5)), /court/);
 assert.strictEqual(D.lirePoints([[0, 0], [1, 1], [2, 2]]), null); assert.strictEqual(D.lirePoints(debut.map(q => [...q, 9]))[0][3], 0); assert.deepStrictEqual(D.lireElements([{ t: 'x', u: 1 }, { t: 'toString', u: 1 }, { t: 'bloc', u: 1, l: 99 }, null]), [{ t: 'bloc', u: 1, e: 0, l: 12 }]); assert.strictEqual(D.lireElements(undefined), null);
+// Murs, route jusqu'à 90° : relecture, place, miroir, pièce qui se couche puis se redresse.
+{ const S = require('./sim.js'), [m, t] = D.lireElements([{ t: 'mur', u: 1.5, e: 60, l: 900, a: 200, h: 99 }, { t: 'mur', u: 1, e: 0 }]); assert.deepStrictEqual(m, { t: 'mur', u: 1.5, a: -160, h: 10, e: 60, l: 300 }); assert.deepStrictEqual([t.l, t.h, t.a], [24, 2, undefined]);
+  assert.strictEqual(D.lirePoints([[0, 0, 0, 0, 120], [0, 50], [50, 50], [50, 0]])[0][4], 90);
+  const P = D.composees.mur([[0, 0, 0], [0, 30, 0], [0, 60, 0]], { longueur: 80, devers: 90 }, -1), p = S.creerPiste(P, 14, true, { ouvert: true, doux: true, bords: true, elements: [{ t: 'mur', u: 1, e: 30, l: 20, h: 2 }] }); assert.strictEqual(P[P.length - 1][4], 0); assert.strictEqual(Math.min(...P.map(q => q[4] || 0)), -90); assert(!D.verifier(p, [], 200).length);
+  const o = D.lieu(p, { t: 'mur', u: 1, e: 30 }); pres(o.y, 0, 0.01, 'mur dans l\'herbe'); pres(o.x, -30, 0.5, 'mur à droite'); assert(p.murs.length > 1 && p.murs.every(q => Math.abs(q.x + 30) < 0.5));
+  const c = D.couper(p, P, p.place(P.findIndex(q => q[4] === -90)) + 6), n = c.points[c.j]; pres(Math.abs(n[4]), 90, 1, 'un point ajouté sur le mur garde son inclinaison'); }
 console.log('OK');

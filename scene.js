@@ -172,24 +172,27 @@
       const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
       this.vue.pret = false;
     }
-    libres(l) { this.vider(this.groupeLibres); for (const p of l) this.route(p, this.groupeLibres, true); this.bLibres = l.length ? l.map(p => p.bornes) : null; } // les morceaux détachés de l'éditeur ; à appeler avant piste(), qui agrandit le stade pour eux
-    bornes(p) { return (this.bLibres || []).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
+    libres(l) { this.vider(this.groupeLibres); l.forEach((p, k) => { const G = new THREE.Group(); this.route(p, G, true); G.traverse(o => { if (o.material) Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 + k % 6 }); }); this.groupeLibres.add(G); }); // un peu en arrière : là où elle croise une autre route à la même hauteur, l'image ne scintille pas
+      this.bLibres = l.length ? l.map(p => p.bornes) : null; } // les morceaux détachés de l'éditeur ; à appeler avant piste(), qui agrandit le stade pour eux
+    bornes(p) { return [...(this.bLibres || []), ...p.murs.map(q => [Math.min(q.x, q.x2), Math.min(q.z, q.z2), Math.max(q.x, q.x2), Math.max(q.z, q.z2)])].reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
     route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
       const i0 = nu ? p.depart : 0, i1 = nu && p.ouvert ? p.arrivee : p.ouvert ? p.n - 1 : p.n, n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = p.sol;
       const pos = [], col = [], nor = [];
-      const normale = (i, e) => { const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, t = Math.tan(p.pente[i]) - (p.dev && !p.trou[a] && !p.trou[b] ? e * (dev(b) - dev(a)) / (2 * p.pas) : 0), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
-      const pt = (i, e, y) => [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i), p.z[i] + p.dx[i] * e];
+      const raide = i => p.ch !== null && p.ch[i] < 1, lieu3 = (i, e, y) => { const c = p.ch ? p.ch[i] : 1, d = dev(i), u = e * c + y * d; return [p.x[i] - p.dz[i] * u, p.h[i] + y * c - e * d, p.z[i] + p.dx[i] * u]; }; // une route penchée à plus de 60° quelque part : l'épaisseur se compte à angle droit de la route
+      const normale = (i, e) => { if (raide(i)) { const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, u = lieu3(p.trou[a] ? i : a, e, 0), v = lieu3(p.trou[b] ? i : b, e, 0), T = v.map((q, k) => q - u[k]), R = [-p.dz[i] * p.ch[i], -dev(i), p.dx[i] * p.ch[i]], N = [R[1] * T[2] - R[2] * T[1], R[2] * T[0] - R[0] * T[2], R[0] * T[1] - R[1] * T[0]], l = Math.hypot(...N) || 1; return N.map(q => q / l); }
+        const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, t = Math.tan(p.pente[i]) - (p.dev && !p.trou[a] && !p.trou[b] ? e * (dev(b) - dev(a)) / (2 * p.pas) : 0), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
+      const pt = (i, e, y) => raide(i) ? lieu3(i, e, y) : [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i), p.z[i] + p.dx[i] * e];
       const facette = (a, b, d, f, c, N) => { pos.push(...a, ...b, ...d, ...b, ...f, ...d); nor.push(...N[0], ...N[1], ...N[2], ...N[1], ...N[3], ...N[2]); for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b); };
       const gris = coul('#5a5d62'), gomme = coul('#484b50'), beton = coul('#c2c5c3'), flanc = coul('#7b858b'), blanc = coul('#ffffff'), rouge = coul('#d42a22');
       const lisse = Float64Array.from(p.courbe, (_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += p.courbe[(i + k + n) % n]; return s / 13; });
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
       const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
-      const jaune = coul('#f5bb12'), terrains = [null, null, coul('#9c6a3c'), coul('#c4e9f7'), coul('#4a3a26')], tremplin = i => { for (let k = 1; k <= 7; k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
+      const jaune = coul('#f5bb12'), terrains = [null, null, coul('#9c6a3c'), coul('#c4e9f7'), coul('#4a3a26')], tremplin = i => { for (let k = 1; k <= 7 && !(nu && i + k >= i1); k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
       // Le dessus de la route est une seule surface, celle sur laquelle roulent les voitures (voir surface dans sim.js). Chaque tronçon est découpé dans sa largeur, là où la couleur change et au moins tous les 2 m :
       // rien n'est posé par-dessus, donc rien ne scintille ni ne dépasse, même en plein dévers. couches : [bord gauche, bord droit, couleur], la dernière gagne ; un bord est fixe ou fonction de i.
       const V = (q, i) => typeof q === 'function' ? q(i) : q;
       // Turbos : les mêmes facettes que la route, repeintes par matTurbo là où la plaque les couvre. lieu : position dans la plaque, en mètres.
-      const tp = [], tn = [], tl = [], td = [], plaque = (q, a, b, d, f, N) => { const v = [a, b, d, b, f, d], w = v.map(c => { const x = c[0] - q.x, z = c[2] - q.z; return [z * q.dx - x * q.dz, x * q.dx + z * q.dz]; }); if (w.every(c => c[0] > q.l) || w.every(c => c[0] < -q.l) || w.every(c => c[1] > q.long) || w.every(c => c[1] < -q.long)) return; for (let k = 0; k < 6; k++) { tp.push(...v[k]); tl.push(...w[k]); tn.push(...N[[0, 1, 2, 1, 3, 2][k]]); td.push(q.l, q.long); } };
+      const tp = [], tn = [], tl = [], td = [], plaque = (q, a, b, d, f, N) => { const v = [a, b, d, b, f, d], w = v.map(c => { const x = c[0] - q.x, z = c[2] - q.z; if (q.raide) { const i = q.i, k = Math.hypot(p.ch[i], dev(i)), C = Math.cos(q.a), N = Math.sin(q.a), u = x * p.dx[i] + z * p.dz[i], t = ((z * p.dx[i] - x * p.dz[i]) * p.ch[i] - (c[1] - S.lieu(p, i, q.e)[1]) * dev(i)) / k; return [t * C - u * N, u * C + t * N]; } return [z * q.dx - x * q.dz, x * q.dx + z * q.dz]; }); if (w.every(c => c[0] > q.l) || w.every(c => c[0] < -q.l) || w.every(c => c[1] > q.long) || w.every(c => c[1] < -q.long)) return; for (let k = 0; k < 6; k++) { tp.push(...v[k]); tl.push(...w[k]); tn.push(...N[[0, 1, 2, 1, 3, 2][k]]); td.push(q.l, q.long); } };
       for (let i = i0; i < i1; i++) {
         const s = (i + 1) % n; if (p.trou[i] || p.trou[s]) continue;
         const couches = [[moins(B), B, beton], [moins(D), D, tremplin(i)]], vib = vibreur(i);
@@ -205,10 +208,18 @@
           for (const q of plaques) if (Math.abs(m + o) < D(i) + D(s)) plaque(q, pt(i, a[0], 0), pt(i, b[0], 0), pt(s, a[1], 0), pt(s, b[1], 0), N);
           a = b;
         }
-        for (const c of [-1, 1]) { const N = [-p.dz[i] * c, 0, p.dx[i] * c], M = [-p.dz[s] * c, 0, p.dx[s] * c]; facette(pt(i, c * B(i), 0), pt(i, c * B(i), -1.6), pt(s, c * B(s), 0), pt(s, c * B(s), -1.6), flanc, [N, N, M, M]); } // les flancs
+        for (const c of [-1, 1]) { const cote = i => raide(i) ? [-p.dz[i] * p.ch[i] * c, -dev(i) * c, p.dx[i] * p.ch[i] * c] : [-p.dz[i] * c, 0, p.dx[i] * c], N = cote(i), M = cote(s); facette(pt(i, c * B(i), 0), pt(i, c * B(i), -1.6), pt(s, c * B(s), 0), pt(s, c * B(s), -1.6), flanc, [N, N, M, M]); } // les flancs
         if (p.h[i] + B(i) * Math.abs(dev(i)) - 1.6 > sol) { const N = normale(i, 0).map(q => -q); facette(pt(i, B(i), -1.6), pt(i, -B(i), -1.6), pt(s, B(s), -1.6), pt(s, -B(s), -1.6), flanc, [N, N, N, N]); } // le dessous
         for (const [j, autre, c] of [[i, (i + n - 1) % n, -1], [s, (s + 1) % n, 1]]) if (p.trou[autre]) { const N = [p.dx[j] * c, 0, p.dz[j] * c]; facette(pt(j, -B(j), 0), pt(j, -B(j), -1.6), pt(j, B(j), 0), pt(j, B(j), -1.6), flanc, [N, N, N, N]); } // le bout, au bord d'un saut
       }
+      // Les murs posés : du béton, avec un bandeau bleu en haut. Même maillage et même matière que la route.
+      const bleu = coul('#1769c2'), cotes = p.murs.map(q => { const x = q.x2 - q.x, z = q.z2 - q.z, l = Math.hypot(x, z) || 1; return [-z / l, x / l]; }), coin = (a, b) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+      p.murs.forEach((q, k) => {
+        const N = cotes[k], suit = (a, b) => a && b && a.x2 === b.x && a.z2 === b.z, A = suit(p.murs[k - 1], q) ? coin(cotes[k - 1], N) : N, B = suit(q, p.murs[k + 1]) ? coin(N, cotes[k + 1]) : N, e = S.MUR.epais / 2, P = (b, c, y) => { const M = b ? B : A; return [(b ? q.x2 : q.x) + M[0] * e * c, (b ? q.y2 : q.y) + y, (b ? q.z2 : q.z) + M[1] * e * c]; }, H = q.haut, h = H - Math.min(0.5, H * 0.3);
+        for (const c of [-1, 1]) { const n0 = [A[0] * c, 0, A[1] * c], n1 = [B[0] * c, 0, B[1] * c]; for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(0, c, u), P(0, c, v), P(1, c, u), P(1, c, v), q, [n0, n0, n1, n1]); }
+        const haut = [0, 1, 0]; facette(P(0, -1, H), P(0, 1, H), P(1, -1, H), P(1, 1, H), bleu, [haut, haut, haut, haut]);
+        for (const [b, fin] of [[0, A === N], [1, B === N]]) if (fin) { const l = b ? 1 : -1, M = [N[1] * l, 0, -N[0] * l]; for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(b, -1, u), P(b, 1, u), P(b, -1, v), P(b, 1, v), q, [M, M, M, M]); }
+      });
       for (let k = 1; k <= 12 && !nu; k++) { // cases de départ
         const i = p.ouvert ? p.depart - k * 4 : (n * 4 - k * 4) % n; if (i < 0) break; const e = D(i) * (k & 1 ? -0.45 : 0.45), c = (u, w) => { const q = pt(i, e + u, 0.03); return [q[0] + p.dx[i] * w, q[1], q[2] + p.dz[i] * w]; };
         for (const [u1, w1, u2, w2] of [[-1.4, 0, 1.4, 0.25], [-1.4, -1.6, -1.2, 0], [1.2, -1.6, 1.4, 0]]) { pos.push(...c(u1, w1), ...c(u2, w1), ...c(u1, w2), ...c(u2, w1), ...c(u2, w2), ...c(u1, w2)); for (let j = 0; j < 6; j++) { col.push(1, 1, 1); nor.push(...normale(i, 0)); } }
@@ -222,7 +233,8 @@
       }
       const pil = S.piliers(p, i0, Math.min(n, i1 + 1)).map(([x, z, y]) => [x, (sol + y) / 2, z, 0, 1, y - sol, 1]);
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil, null, G);
-      if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
+      const droits = p.blocs.filter(b => !b.raide); for (const b of p.blocs) if (b.raide) for (const [y, h, k, c] of [[1, 2, 1, '#d42a22'], [1.1, 0.6, 1.02, '#ffffff']]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(b.r * k, b.r * k, h, 20), new THREE.MeshLambertMaterial({ color: c })), N = new V3(...normale(b.i, 0)); m.position.set(b.x, b.y, b.z).addScaledVector(N, y); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), N); m.castShadow = true; G.add(m); }
+      if (droits.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => droits.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
       if (!nu) { if (p.ouvert) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
     get matTurbo() { // de la peinture sur la route, même matière et même grain qu'elle : fond orange, cadre et flèches blancs
@@ -325,9 +337,9 @@
       if (this.mZones) { this.s.remove(this.mZones); this.mZones.geometry.dispose(); this.mZones.material.dispose(); this.mZones = null; }
       const p = this.p, pos = [], col = [], vert = coul('#17c553'), rouge = coul('#f0301a');
       const pres = (x, z, de, a) => { let m = de, d = Infinity; for (let i = de; i <= a; i++) { const j = (i + p.n * 9) % p.n, c = (p.x[j] - x) ** 2 + (p.z[j] - z) ** 2; if (c < d) { d = c; m = j; } } return m; };
-      liste.forEach((q, k) => {
-        const m = S.morceau(p, q), f = Math.ceil(q.r / p.pas) + 3, demi = p.demi[m]; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
-        const pt = (x, z) => { const i = pres(x, z, m - f, m + f), e = S.borne(S.ecart(p, i, x, z), -demi, demi), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], X = p.x[i] + p.dx[i] * l - p.dz[i] * e, Z = p.z[i] + p.dz[i] * l + p.dx[i] * e; return [X, S.hauteur(p, i, X, Z) + 0.05 + k % 40 * 0.0005, Z]; };
+      liste.forEach((q, rang) => {
+        const k = rang, m = S.morceau(p, q), f = Math.ceil(q.r / p.pas) + 3, demi = p.demi[m]; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
+        const pt = (x, z) => { const i = pres(x, z, m - f, m + f), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], c = p.ch ? p.ch[i] : 1, e = S.borne(S.ecart(p, i, x, z) / c, -demi, demi); if (c < 1) { const q = S.lieu(p, i, e), k = 0.05 + rang % 40 * 0.0005; return [q[0] + p.dx[i] * l - p.dz[i] * p.dev[i] * k, q[1] + c * k, q[2] + p.dz[i] * l + p.dx[i] * p.dev[i] * k]; } const X = p.x[i] + p.dx[i] * l - p.dz[i] * e, Z = p.z[i] + p.dz[i] * l + p.dx[i] * e; return [X, S.hauteur(p, i, X, Z) + 0.05 + k % 40 * 0.0005, Z]; };
         const o = pt(q.x, q.z), t = Array.from({ length: 21 }, (_, j) => pt(q.x + Math.cos(j * Math.PI / 10) * q.r, q.z + Math.sin(j * Math.PI / 10) * q.r)), c = q.p > 0 ? vert : rouge;
         for (let j = 0; j < 20; j++) { pos.push(...o, ...t[j + 1], ...t[j]); for (let u = 0; u < 3; u++) col.push(c.r, c.g, c.b); }
       });
@@ -340,12 +352,12 @@
       c.fillStyle = fond; c.fillRect(0, 0, 1024, 128); if (damier) for (const x of [0, 800]) for (let a = 0; a < 7; a++) for (let b = 0; b < 4; b++) { c.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; c.fillRect(x + a * 32, b * 32, 32, 32); }
       c.fillStyle = '#fff'; c.font = '700 86px "Saira Semi Condensed", "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(mot, 512, 68);
       const tex = image(t);
-      const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: damier ? '#10222e' : fond }), l = p.demi[i] * 2 * (p.dev ? Math.hypot(1, p.dev[i]) : 1), L = l + S.PORTE.cote * 2 + 0.8; // l : largeur de la route, mesurée le long du dévers
+      const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: damier ? '#10222e' : fond }), l = p.demi[i] * 2 * Math.hypot(p.ch ? p.ch[i] : 1, p.dev ? p.dev[i] : 0), L = l + S.PORTE.cote * 2 + 0.8; // l : largeur de la route, mesurée le long du dévers
       for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 8.4, 1.2), mat); m.position.set(s * (L / 2), 4.2, 0); m.castShadow = true; g.add(m); }
       const face = new THREE.MeshBasicMaterial({ map: tex }), ban = new THREE.Mesh(new THREE.BoxGeometry(L + 0.8, 2.2, 1.2), [mat, mat, mat, mat, face, face]); ban.position.y = S.PORTE.haut + 1.1; ban.castShadow = true; g.add(ban);
       if (damier) { const d = document.createElement('canvas'); d.width = 256; d.height = 32; const k = d.getContext('2d'); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { k.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; k.fillRect(a * 16, b * 16, 16, 16); }
         const dm = new THREE.Mesh(new THREE.PlaneGeometry(l, l / 8), new THREE.MeshLambertMaterial({ map: image(d) })); dm.rotation.x = -Math.PI / 2; dm.position.y = 0.06; dm.receiveShadow = true; g.add(dm); }
-      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = Math.atan(p.dev[i]); G.add(g);
+      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = p.angle[i] * Math.PI / 180; G.add(g);
     }
 
     /* ---------- Voitures ---------- */
@@ -370,11 +382,11 @@
         x = v.x + Math.sin(v.a + v.glisse) * l; z = v.z + Math.cos(v.a + v.glisse) * l; tour = k * v.v * 0.05 * (v.id % 2 ? 1 : -1) * (0.4 + v.id % 7 / 6);
         if (u < 1 && !p.sauts) y = Math.max(this.ySol, y - 12 * Math.max(0, t + Math.log(1 - u) / 1.8) ** 2);
       }
-      sortie.x = x; sortie.y = y; sortie.z = z; sortie.tour = tour; return sortie;
+      sortie.x = x; sortie.y = y; sortie.z = z; sortie.tour = tour; sortie.nx = v.nx; sortie.ny = v.ny; sortie.nz = v.nz; return sortie;
     }
     // Comment la caisse est tournée : le nez suit l'angle a (vu du ciel), le haut suit la suspension de sim.js. Dans this.q et this.e.
     orienter(v, a, f) {
-      const x = v.pnx + (v.nx - v.pnx) * f, y = v.pny + (v.ny - v.pny) * f, z = v.pnz + (v.nz - v.pnz) * f, l = Math.hypot(x, y, z) || 1, h = this.haut.set(x / l, y / l, z / l), s = Math.sin(a), c = Math.cos(a), k = Math.abs(h.y) + 1e-6, n = this.nez.set(s * k, -(s * h.x + c * h.z) * (h.y < 0 ? -1 : 1), c * k).normalize();
+      const x = v.pnx + (v.nx - v.pnx) * f, y = v.pny + (v.ny - v.pny) * f, z = v.pnz + (v.nz - v.pnz) * f, l = Math.hypot(x, y, z) || 1, h = this.haut.set(x / l, y / l, z / l), s = Math.sin(a), c = Math.cos(a), k = Math.abs(h.y) + 1e-6, n = this.nez; if (this.p.ch3 && !v.mort) { n.set(v.pfx + (v.fx - v.pfx) * f, v.pfy + (v.fy - v.pfy) * f, v.pfz + (v.fz - v.pfz) * f); n.addScaledVector(h, -n.dot(h)).normalize(); } else n.set(s * k, -(s * h.x + c * h.z) * (h.y < 0 ? -1 : 1), c * k).normalize(); // sur un mur, l'angle vu du ciel ne suffit plus
       this.e.setFromQuaternion(this.q.setFromRotationMatrix(this.rot.makeBasis(this.v.crossVectors(h, n), h, n)));
     }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
@@ -396,7 +408,9 @@
     rayons(v, f, monde, visible) {
       this.lignes.visible = this.chocs.visible = visible; if (!visible) return;
       const P = this.place(v, f, monde, {}), a = v.pa + (v.a - v.pa) * f, L = this.lignes.geometry.attributes.position, C = this.chocs.geometry.attributes.position, an = v.cerveau.angles;
+      const D = this.p.ch3 && monde.deplier(v); if (D) this.orienter(v, a, f);
       an.forEach((b, i) => {
+        if (D) { const d = Sim.rayon(this.p, D.x, D.z, D.a - b), q = this.v.crossVectors(this.nez, this.haut).multiplyScalar(Math.sin(b)).addScaledVector(this.nez, Math.cos(b)).multiplyScalar(d), h = this.haut, x = P.x + h.x * 0.6, y = P.y + h.y * 0.6, z = P.z + h.z * 0.6; L.setXYZ(i * 2, x, y, z); L.setXYZ(i * 2 + 1, x + q.x, y + q.y, z + q.z); C.setXYZ(i, x + q.x, y + q.y, z + q.z); return; }
         const d = Sim.rayon(this.p, P.x, P.z, a - b), x = P.x + Math.sin(a - b) * d, z = P.z + Math.cos(a - b) * d;
         const y = P.y + 0.6 - (v.nx * (x - P.x) + v.nz * (z - P.z)) / Math.max(0.3, v.ny); // dans le plan de la voiture
         L.setXYZ(i * 2, P.x, P.y + 0.6, P.z); L.setXYZ(i * 2 + 1, x, y, z); C.setXYZ(i, x, y, z);
@@ -405,7 +419,7 @@
     }
 
     /* ---------- Caméra ---------- */
-    optique(angle, pres, bord) { const c = this.cam; this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } }
+    optique(angle, pres, bord) { const c = this.cam; c.up.set(0, 1, 0); this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } }
     // Vue pilote : les yeux dans la voiture v (après voitures(), qui donne sa position). La tête subit l'accélération et regarde vers la sortie du virage.
     aBord(v, monde, dt, calme) {
       const V = this.vue, B = this.bord, p = this.p, g = this.poste, neuf = !V.pret || V.qui !== v, T = neuf ? V.tete = { tangue: B.tangue, roule: B.roule, regard: 0, x: 0, z: 0 } : V.tete, k = q => neuf ? 1 : 1 - Math.exp(-dt * q), vers = (c, but, q) => { T[c] += (but - T[c]) * k(q); };
@@ -429,10 +443,11 @@
       let d = cap - V.cap; d = Math.atan2(Math.sin(d), Math.cos(d)); V.cap += d * (V.pret ? 1 - Math.exp(-dt * (mode === 'tete' ? 3 : 0.7)) : 1);
       V.pret = true;
       const a = (fixe ? 0 : V.cap + Math.PI) + V.lacet, base = mode === 'stade' ? this.demiStade / 24 : fixe ? this.etendue * (1.16 / Math.min(1.25, this.cam.aspect)) / 24 : 1, D = V.dist * base;
-      this.cam.position.set(V.cible.x + Math.sin(a) * Math.cos(V.tangage) * D, V.cible.y + 1.5 + Math.sin(V.tangage) * D, V.cible.z + Math.cos(a) * Math.cos(V.tangage) * D);
+      const n = V.haut ||= new V3(0, 1, 0), p = !fixe && this.p.ch3 && cible.ny !== undefined ? S.borne((0.8 - cible.ny) / 0.5, 0, 1) * 0.75 : 0; n.lerp(this.v.set((cible.nx || 0) * p, 1 - p + (cible.ny || 0) * p, (cible.nz || 0) * p).normalize(), 1 - Math.exp(-dt * 4)).normalize(); // sur une route en mur, la caméra penche avec la voiture
+      const u = 1.5 + Math.sin(V.tangage) * D; this.cam.up.copy(n); this.cam.position.set(V.cible.x + Math.sin(a) * Math.cos(V.tangage) * D + n.x * u, V.cible.y + n.y * u, V.cible.z + Math.cos(a) * Math.cos(V.tangage) * D + n.z * u);
       this.cam.position.y = Math.max(this.cam.position.y, this.ySol + 1.5); // jamais sous l'herbe
       this.ciel.position.copy(this.cam.position);
-      this.cam.lookAt(V.cible.x, V.cible.y + 1.5, V.cible.z);
+      this.cam.lookAt(V.cible.x + n.x * 1.5, V.cible.y + n.y * 1.5, V.cible.z + n.z * 1.5);
       this.ombre(V.cible, Math.min(fixe ? this.etendue * 0.6 : Math.max(60, D * 1.6), 320));
     }
     // La vue du moment, au format de libre() : la visite commence là où on regardait

@@ -24,7 +24,7 @@ Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Avec N
 
 ```
 node test-sauvegarde.js     # l'export se relit à l'identique
-node test-editeur.js        # pièces, dévers, sols, turbos, blocs, circuits ouverts
+node test-editeur.js        # pièces, dévers, sols, turbos, blocs, murs, circuits ouverts
 node test-tours.js          # nombre de tours des IA
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers

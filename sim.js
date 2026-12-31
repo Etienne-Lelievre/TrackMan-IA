@@ -19,15 +19,18 @@
   const touche = x => x > 1 / 3 ? 1 : x < -1 / 3 ? -1 : 0; // conduite aux touches : à fond d'un côté, à fond de l'autre, ou relâché
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
   const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 }];
+  const RAIDE = 60, COLLE = [10, 22]; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
+  const MUR = { epais: 0.5, haut: 2 }; // murs posés sur le circuit
   const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
 
   /* ---------- Piste ---------- */
   // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut décoller, quitter la route et retomber plus loin, comme dans Trackmania. 
-  // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite), largeur (0 : celle du circuit)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
+  // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite, 90 au plus : un mur), largeur (0 : celle du circuit)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
   // o.doux : voir plus bas. o.trace : seulement la forme de la route, sans la grille des rayons (bien plus rapide, pour l'éditeur) : aucune voiture ne peut y rouler.
   // o.bords (avec doux et sauts) : de chaque côté d'un trou, la route garde sa propre direction. La réception peut être décalée ou tournée sans tordre le tremplin.
-  // o.elements : [{ t: 'cp' | 'turbo' | 'bloc', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: turbo tourné vers la droite (degrés) }]. Absent : deux checkpoints aux tiers.
+  // o.annexes : d'autres pistes (Ed.pisteLibre) sur lesquelles on peut rouler, sans qu'elles fassent partie du tour. o.solide : c'est l'une d'elles.
+  // o.elements : [{ t: 'cp' | 'turbo' | 'bloc' | 'mur', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur d'un mur }]. Absent : deux checkpoints aux tiers.
   function creerPiste(points, largeur, sauts = false, o = {}) {
     const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bords = !!(sauts && o.doux && o.bords), bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
     for (let i = 0; i < (ouvert ? P - 1 : P); i++) {
@@ -53,14 +56,18 @@
     const F = ouvert ? fin.length - 1 : fin.length, cumul = [0];
     for (let i = 0; i < F; i++) { const q = fin[(i + 1) % fin.length]; cumul.push(cumul[i] + Math.hypot(q[0] - fin[i][0], q[1] - fin[i][1])); }
     const total = cumul[F], n = Math.max(20, Math.round(total / 2)) + (ouvert ? 1 : 0), pas = total / (ouvert ? n - 1 : n);
-    const x = new Float64Array(n), z = new Float64Array(n), h = new Float64Array(n), dx = new Float64Array(n), dz = new Float64Array(n), courbe = new Float64Array(n), pente = new Float64Array(n), trou = new Uint8Array(n), u = new Float64Array(n), demi = new Float64Array(n), dev = new Float64Array(n), sols = new Uint8Array(n);
+    const x = new Float64Array(n), z = new Float64Array(n), h = new Float64Array(n), dx = new Float64Array(n), dz = new Float64Array(n), courbe = new Float64Array(n), pente = new Float64Array(n), trou = new Uint8Array(n), u = new Float64Array(n), demi = new Float64Array(n), dev = new Float64Array(n), ch = new Float64Array(n).fill(1), angle = new Float64Array(n), sols = new Uint8Array(n);
     const lisse = (a, b, t) => { t = t * t * (3 - 2 * t); return a + (b - a) * t; };
+    // Une route penchée garde sa largeur vue du ciel. Mais si elle dépasse 60° quelque part, toute la partie penchée d'un seul tenant garde sa vraie largeur : ch et dev disent de combien on va de côté et on descend, par mètre vers la droite.
+    const vraie = points.map(q => Math.abs(q[4] || 0) > RAIDE), suivre = k => { if (points[k][4] && (vraie[(k + 1) % P] && (!ouvert || k < P - 1) || vraie[(k + P - 1) % P] && (!ouvert || k))) vraie[k] = true; };
+    if (vraie.includes(true)) for (let t = 0; t < 2; t++) { for (let k = 0; k < P; k++) suivre(k); for (let k = P; k--;) suivre(k); }
     for (let i = 0, j = 0; i < n; i++) {
       while (j < F - 1 && cumul[j + 1] < i * pas) j++;
       const t = (i * pas - cumul[j]) / Math.max(1e-6, cumul[j + 1] - cumul[j]), p = fin[j], q = fin[(j + 1) % fin.length];
       x[i] = p[0] + (q[0] - p[0]) * t; z[i] = p[1] + (q[1] - p[1]) * t; h[i] = p[2] + (q[2] - p[2]) * t; 
       const v = u[i] = U[j] + ((U[j + 1] ?? P) - U[j]) * t, k = Math.min(P - 1, v | 0), A = points[k], B = points[(k + 1) % P]; // tout ce qui est réglé point par point
-      demi[i] = lisse(A[5] || largeur, B[5] || largeur, v - k) / 2; dev[i] = Math.tan(lisse(A[4] || 0, B[4] || 0, v - k) * Math.PI / 180);
+      demi[i] = lisse(A[5] || largeur, B[5] || largeur, v - k) / 2; angle[i] = lisse(A[4] || 0, B[4] || 0, v - k); const pli = angle[i] * Math.PI / 180;
+      if (vraie[k] || vraie[(k + 1) % P]) { ch[i] = Math.max(1e-9, Math.cos(pli)); dev[i] = Math.sin(pli); } else dev[i] = Math.tan(pli);
       const type = ouvert && k === P - 1 ? 0 : points[ouvert ? k : j / 40 | 0][3] || 0; if (type === 1) trou[i] = sauts ? 1 : 0; else sols[i] = type;
     }
     const sol = Math.min(...points.map(q => q[2] || 0)); for (let i = 0; i < n; i++) if (h[i] < sol) h[i] = sol; // l'herbe est au niveau du point le plus bas, et la courbe ne passe jamais dessous : la route y est posée à plat
@@ -85,12 +92,13 @@
     }
     // Grille "distance au bord" (1 case = 1 m) : positive sur la piste. Elle rend les rayons très rapides.
     // ponytail: grille à plat, donc à un pont les rayons voient aussi l'autre route. Une grille par étage si ça gêne.
-    const m = Math.ceil(Math.max(...demi)) + 3;
+    const annexes = o.annexes && o.annexes.length && sauts ? o.annexes : null, m = Math.ceil(Math.max(...demi, ...(annexes || []).map(q => Math.max(...q.demi)))) + 3;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < n; i++) { x0 = Math.min(x0, x[i]); x1 = Math.max(x1, x[i]); z0 = Math.min(z0, z[i]); z1 = Math.max(z1, z[i]); }
+    if (annexes) for (const q of annexes) for (let i = q.depart; i <= q.arrivee; i++) { x0 = Math.min(x0, q.x[i]); x1 = Math.max(x1, q.x[i]); z0 = Math.min(z0, q.z[i]); z1 = Math.max(z1, q.z[i]); }
     x0 = Math.floor(x0) - m - 1; z0 = Math.floor(z0) - m - 1;
     const W = Math.ceil(x1) + m + 2 - x0, H = Math.ceil(z1) + m + 2 - z0, grille = o.trace ? null : new Float32Array(W * H).fill(-3);
-    if (grille) for (let i = 0; i < (ouvert ? n - 1 : n); i++) {
+    const tracer = (x, z, demi, de, a, n) => { for (let i = de; i < a; i++) {
       const s = (i + 1) % n, ex = x[s] - x[i], ez = z[s] - z[i], l2 = ex * ex + ez * ez || 1;
       const ca = Math.round(x[i] - x0), cb = Math.round(z[i] - z0);
       for (let b = cb - m; b <= cb + m; b++) for (let a = ca - m; a <= ca + m; a++) {
@@ -99,30 +107,47 @@
         const v = demi[i] + (demi[s] - demi[i]) * t - Math.hypot(qx - ex * t, qz - ez * t);
         if (v > grille[b * W + a]) grille[b * W + a] = v;
       }
-    }
+    } };
+    if (grille) { tracer(x, z, demi, 0, ouvert ? n - 1 : n, n); if (annexes) for (const q of annexes) for (let i = q.depart; i < q.arrivee; i++) if (!q.trou[i] && !q.trou[i + 1]) tracer(q.x, q.z, q.demi, i, i + 1, q.n); }
     let cases = null; // pour retrouver la route sous une voiture en vol : morceaux de piste par case de 8 m
-    if (sauts && grille) {
+    if (sauts && (grille || o.solide)) {
       cases = new Map();
       for (let i = 0; i < n; i++) if (!trou[i]) for (let a = Math.floor((x[i] - demi[i] - 7) / 8); a <= Math.floor((x[i] + demi[i] + 7) / 8); a++) for (let b = Math.floor((z[i] - demi[i] - 7) / 8); b <= Math.floor((z[i] + demi[i] + 7) / 8); b++) { const k = a * 4096 + b; if (cases.has(k)) cases.get(k).push(i); else cases.set(k, [i]); }
     }
     // Départ, arrivée et éléments posés sur la route
     const depart = ouvert ? Math.round(ELAN / pas) : 0, arrivee = ouvert ? n - 1 - Math.round(FUITE / pas) : 0, L = ouvert ? (arrivee - depart) * pas : total;
-    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], turbos = E.some(q => q.t === 'turbo') ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [];
+    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], turbos = E.some(q => q.t === 'turbo') ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [], murs = [];
     for (const q of E) {
-      const i = place(q.u), e = borne(q.e || 0, -demi[i], demi[i]);
+      const i = place(q.u), e = q.t === 'mur' ? q.e || 0 : borne(q.e || 0, -demi[i], demi[i]);
       if (q.t === 'turbo') { // une plaque : son milieu (x, z), sa direction (dx, dz), sa demi-longueur et sa demi-largeur
-        const c = ouvert ? Math.min(n - 1, i + Math.round(TURBO.longueur / 2 / pas)) : (i + Math.round(TURBO.longueur / 2 / pas)) % n, t = -(q.a || 0) * Math.PI / 180, C = Math.cos(t), N = Math.sin(t), l = q.l / 2, T = { i: c, x: x[c] - dz[c] * e, z: z[c] + dx[c] * e, dx: dx[c] * C + dz[c] * N, dz: dz[c] * C - dx[c] * N, long: TURBO.longueur / 2, l, tourne: !!q.a };
+        const c = ouvert ? Math.min(n - 1, i + Math.round(TURBO.longueur / 2 / pas)) : (i + Math.round(TURBO.longueur / 2 / pas)) % n, t = -(q.a || 0) * Math.PI / 180, C = Math.cos(t), N = Math.sin(t), l = q.l / 2, T = { i: c, e, x: x[c] - dz[c] * e * ch[c], z: z[c] + dx[c] * e * ch[c], raide: ch[c] < 1, a: -t, dx: dx[c] * C + dz[c] * N, dz: dz[c] * C - dx[c] * N, long: TURBO.longueur / 2, l, tourne: !!q.a };
         plaques.push(T); for (let k = -Math.ceil((Math.hypot(T.long, l) + 2) / pas), f = -k; k <= f; k++) { const j = c + k; if (!ouvert || j >= 0 && j < n) (turbos[(j + n) % n] ||= []).push(T); }
       }
-      if (q.t === 'bloc') blocs.push({ i, x: x[i] - dz[i] * e, z: z[i] + dx[i] * e, y: h[i] - e * dev[i], r: q.l / 2 });
+      if (q.t === 'bloc') blocs.push({ i, x: x[i] - dz[i] * e * ch[i], z: z[i] + dx[i] * e * ch[i], y: h[i] - e * dev[i], r: q.l / 2, px: x[i] - dz[i] * e, pz: z[i] + dx[i] * e, raide: ch[i] < 1 });
+      if (q.t === 'mur') { // aligné, il suit la route ; tourné ou loin d'elle, il est droit. Au-delà de la bordure, il est posé dans l'herbe.
+        const l = (q.l || 12) / 2, t = -(q.a || 0) * Math.PI / 180, haut = q.h || MUR.haut, P = [], dedans = j => ouvert ? borne(j, 0, n - 1) : (j + n) % n;
+        const pied = (j, e) => Math.abs(e) > demi[j] + BORDURE ? sol : trou[j] || ch[j] < 0.5 ? null : h[j] - e * dev[j], cote = (j, e) => Math.abs(e) > demi[j] + BORDURE ? e : e * ch[j]; // sur une route presque verticale, rien
+        if (q.a || Math.abs(e) > demi[i] + 12) { const X = dx[i] * Math.cos(t) + dz[i] * Math.sin(t), Z = dz[i] * Math.cos(t) - dx[i] * Math.sin(t), N = Math.max(1, Math.ceil(l / 2)); for (let k = -N; k <= N; k++) { const d = l * k / N, w = cote(i, e) + d * (Z * dx[i] - X * dz[i]), j = dedans(i + Math.round(d * (X * dx[i] + Z * dz[i]) / pas)); P.push([x[i] - dz[i] * cote(i, e) + X * d, z[i] + dx[i] * cote(i, e) + Z * d, pied(j, Math.abs(w) <= (demi[j] + BORDURE) * ch[j] ? w / ch[j] : Math.abs(w) + demi[j] * 2)]); } }
+        else { const N = Math.max(1, Math.ceil(l / 4)); for (let k = -N; k <= N; k++) { const d = l * k / N / pas, f = Math.floor(d), g = d - f; if (ouvert && (i + d < 0 || i + d > n - 1)) continue; const a = dedans(i + f), b = dedans(i + f + 1), m = v => v[a] + (v[b] - v[a]) * g, y = pied(a, e), y2 = pied(b, e), c = cote(a, e) + (cote(b, e) - cote(a, e)) * g; P.push([m(x) - m(dz) * c, m(z) + m(dx) * c, y === null || y2 === null ? null : y + (y2 - y) * g]); } }
+        for (let k = 1; k < P.length; k++) if (P[k][2] !== null && P[k - 1][2] !== null) murs.push({ x: P[k - 1][0], z: P[k - 1][1], y: P[k - 1][2], x2: P[k][0], z2: P[k][1], y2: P[k][2], haut, k: o.elements.indexOf(q) });
+      }
     }
     let pres = null; // blocs à regarder depuis chaque morceau ; les rayons les voient comme un bord
     if (blocs.length && grille) {
       pres = Array.from({ length: n }, () => null);
       for (const b of blocs) {
         for (let k = -6 - Math.ceil(b.r / pas); k <= 6 + b.r / pas; k++) { const j = ouvert ? borne(b.i + k, 0, n - 1) : (b.i + k + n) % n; if (!(pres[j] ||= []).includes(b)) pres[j].push(b); }
-        const R = Math.ceil(b.r) + m, ca = Math.round(b.x - x0), cb = Math.round(b.z - z0);
-        for (let w = Math.max(0, cb - R); w <= Math.min(H - 1, cb + R); w++) for (let a = Math.max(0, ca - R); a <= Math.min(W - 1, ca + R); a++) { const v = Math.hypot(a + x0 - b.x, w + z0 - b.z) - b.r; if (v < grille[w * W + a]) grille[w * W + a] = v; }
+        const R = Math.ceil(b.r) + m, ca = Math.round(b.px - x0), cb = Math.round(b.pz - z0);
+        for (let w = Math.max(0, cb - R); w <= Math.min(H - 1, cb + R); w++) for (let a = Math.max(0, ca - R); a <= Math.min(W - 1, ca + R); a++) { const v = Math.hypot(a + x0 - b.px, w + z0 - b.pz) - b.r; if (v < grille[w * W + a]) grille[w * W + a] = v; }
+      }
+    }
+    let casesM = null; // les murs, par case de 8 m ; les rayons les voient comme un bord
+    if (murs.length && !o.trace) {
+      casesM = new Map();
+      for (const q of murs) {
+        const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, X = [Math.min(q.x, q.x2), Math.max(q.x, q.x2)], Z = [Math.min(q.z, q.z2), Math.max(q.z, q.z2)];
+        for (let a = Math.floor((X[0] - 5) / 8); a <= Math.floor((X[1] + 5) / 8); a++) for (let b = Math.floor((Z[0] - 5) / 8); b <= Math.floor((Z[1] + 5) / 8); b++) { const k = a * 4096 + b; if (casesM.has(k)) casesM.get(k).push(q); else casesM.set(k, [q]); }
+        for (let w = Math.max(0, Math.floor(Z[0] - z0 - m)); w <= Math.min(H - 1, Z[1] - z0 + m); w++) for (let a = Math.max(0, Math.floor(X[0] - x0 - m)); a <= Math.min(W - 1, X[1] - x0 + m); a++) { const u = a + x0 - q.x, v = w + z0 - q.z, t = borne((u * ex + v * ez) / l2, 0, 1), d = Math.hypot(u - ex * t, v - ez * t) - MUR.epais / 2; if (d < grille[w * W + a]) grille[w * W + a] = d; }
       }
     }
     // Étapes d'un checkpoint au suivant. entree : par où rejoindre l'étape en venant de l'herbe, là où herbe + route qui reste est le plus court (le checkpoint lui-même s'il est au sol, -1 si toute l'étape est en hauteur). coupe : ce chemin fait gagner du temps, même en roulant à 75 % dans l'herbe.
@@ -139,10 +164,11 @@
       return { de, vers, long, entree, avance, trajet, coupe: entree >= 0 && trajet / 0.75 < avance * pas };
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, demi, u, place, dev: un(dev, dev), sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, demi, u, place, dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
       tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(Math.tan(pente[i])) * pas) };
-    if (cases) { // les piliers à éviter dans l'herbe, par case de 8 m
-      p.poteaux = new Map(); for (const q of piliers(p, 0, n)) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
+    p.ch3 = !!(p.ch || annexes && annexes.some(q => q.ch));
+    if (cases && grille) { // les piliers à éviter dans l'herbe, par case de 8 m
+      p.poteaux = new Map(); for (const q of [p, ...(annexes || [])].flatMap(q => piliers(q, 0, q.n))) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
     }
     return p;
   }
@@ -170,12 +196,16 @@
     return d < PORTEE ? d : PORTEE;
   }
   const ecart = (p, i, x, z) => (z - p.z[i]) * p.dx[i] - (x - p.x[i]) * p.dz[i];
+  // Comme ecart(), mais le long de la route même quand c'est un mur.
+  const lateral = (p, i, x, y, z) => { const u = ecart(p, i, x, z); if (!p.ch || p.ch[i] === 1) return u; const c = p.ch[i], d = p.dev[i]; return (u * c - (y - p.h[i]) * d) / (c * c + d * d); };
+  // Le point de la route à e m à droite du milieu du morceau i : [x, y, z]
+  const lieu = (p, i, e) => { const c = p.ch ? p.ch[i] : 1; return [p.x[i] - p.dz[i] * e * c, p.h[i] - (p.dev ? e * p.dev[i] : 0), p.z[i] + p.dx[i] * e * c]; };
   const abscisse = (p, i, x, z) => i * p.pas + (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i];
 
   // Le milieu d'une voiture posée en (x, y, z) est-il entre les poteaux et sous le bandeau de l'arche du morceau c ? L'arche penche avec la route.
   function sousArche(p, c, x, y, z) {
-    const d = p.dev ? p.dev[c] : 0, k = Math.sqrt(1 + d * d), e = ecart(p, c, x, z), w = y - p.h[c], haut = (w + e * d) / k + CARROSSERIE / 2;
-    return Math.abs(e - w * d) / k <= p.demi[c] * k + PORTE.cote && haut >= 0 && haut <= PORTE.haut;
+    const d = p.dev ? p.dev[c] : 0, r = p.ch ? p.ch[c] : 1, k = Math.sqrt(r * r + d * d), e = ecart(p, c, x, z), w = y - p.h[c], haut = (w * r + e * d) / k + CARROSSERIE / 2;
+    return Math.abs(e * r - w * d) / k <= p.demi[c] * k + PORTE.cote && haut >= 0 && haut <= PORTE.haut;
   }
   // La route sous le point (x, z), en partant du morceau i. Entre deux morceaux, c'est exactement la surface dessinée par scene.js : ce qu'on voit est ce sur quoi on roule.
   // Remplit T : i (morceau), y (hauteur), gx et gz (pente), e (écart à droite), plein (faux au-dessus d'un trou ou après un bout), levre (juste après le bord d'un tremplin : à pleine vitesse, les roues avant y restent en ligne, sinon la voiture piquerait du nez à chaque saut).
@@ -196,12 +226,24 @@
     if (p.dev) { const va = p.dev[ta ? b : a], vb = p.dev[tb ? a : b]; d = va + (vb - va) * borne(t, 0, 1); pente -= e * (vb - va) / l; }
     T.y = y0 + dy * t - e * d; T.gx = X * pente + Z * d; T.gz = Z * pente - X * d; return T;
   }
+  // La même chose quand la route est un mur, où une hauteur ne suffit plus : remplit aussi M, la distance g du point (x, y, z) à la route, son dessus (nx, ny, nz), le point de la route le plus proche et le sens de la route.
+  const M = { g: 0, nx: 0, ny: 1, nz: 0, x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 1 };
+  const raide = (p, a, b) => p.ch !== null && (p.ch[a] < 1 || p.ch[b] < 1);
+  function mur(p, a, b, x, y, z, l0, l1) {
+    const l = l0 - l1 > 0.3 ? l0 - l1 : 0.3, t = l0 / l, f = borne(t, 0, 1), ka = p.ch[a], kb = p.ch[b], ax = -p.dz[a] * ka, az = p.dx[a] * ka, ay = -p.dev[a], ux = -p.dz[b] * kb - ax, uz = p.dx[b] * kb - az, uy = -p.dev[b] - ay;
+    const X = ax + ux * f, Y = ay + uy * f, Z = az + uz * f, vx = p.x[b] - p.x[a], vy = p.h[b] - p.h[a], vz = p.z[b] - p.z[a], cx = p.x[a] + vx * t, cy = p.h[a] + vy * t, cz = p.z[a] + vz * t, e = ((x - cx) * X + (y - cy) * Y + (z - cz) * Z) / (X * X + Y * Y + Z * Z);
+    let sx = vx + e * ux, sy = vy + e * uy, sz = vz + e * uz; const s = 1 / (Math.sqrt(sx * sx + sy * sy + sz * sz) || 1); sx *= s; sy *= s; sz *= s;
+    let nx = Y * sz - Z * sy, ny = Z * sx - X * sz, nz = X * sy - Y * sx; const n = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1); nx *= n; ny *= n; nz *= n;
+    M.x = cx + X * e; M.y = cy + Y * e; M.z = cz + Z * e; M.nx = nx; M.ny = ny; M.nz = nz; M.ax = sx; M.ay = sy; M.az = sz; M.g = (x - M.x) * nx + (y - M.y) * ny + (z - M.z) * nz;
+    T.i = t < 0.5 ? a : b; T.e = e; T.y = M.y; T.plein = !p.trou[a] && !p.trou[b] && t > -0.01 && t < 1.01; T.levre = false; return M;
+  }
   const hauteur = (p, i, x, z) => surface(p, i, x, z).y;
   // Piliers sous la route en hauteur, sauf là où ils tomberaient sur une autre portion : [x, z, hauteur du haut]
   function piliers(p, de, a) {
     const l = [];
     for (let i = de; i < a; i += 8) for (const s of [-1, 1]) {
-      const e = s * p.demi[i] * 0.72, x = p.x[i] - p.dz[i] * e, z = p.z[i] + p.dx[i] * e, y = p.h[i] - (p.dev ? e * p.dev[i] : 0) - 1.5; if (y - p.sol < 0.6 || p.trou[i]) continue;
+      const c = p.ch ? p.ch[i] : 1, mur = c < 0.7; if (mur && s * p.dev[i] < 0) continue; // sous une route en mur, une seule rangée, au bord du bas
+      const e = s * (mur ? p.demi[i] + BORDURE : p.demi[i] * 0.72), x = p.x[i] - p.dz[i] * e * c, z = p.z[i] + p.dx[i] * e * c, y = p.h[i] - (p.dev ? e * p.dev[i] : 0) - (mur ? 0.2 : 1.5); if (y - p.sol < 0.6 || p.trou[i]) continue;
       let libre = true; for (let j = 0; j < p.n && libre; j++) if (p.h[j] < p.h[i] - 3 && Math.hypot(p.x[j] - x, p.z[j] - z) < p.demi[j] + 3) libre = false;
       if (libre) l.push([x, z, y]);
     }
@@ -292,16 +334,22 @@
       const Z = this.zones = options.zones && options.zones.length ? options.zones : null; if (Z) this.parts = rangerZones(piste, Z);
       this.voitures = cerveaux.map((c, i) => {
         const e = options.course && cerveaux.length > 1 ? (i / (cerveaux.length - 1) - 0.5) * (piste.demi[D] * 2 - 4) : 0;
-        const x = piste.x[D] - piste.dz[D] * e, z = piste.z[D] + piste.dx[D] * e, a = Math.atan2(piste.dx[D], piste.dz[D]), y = piste.dev ? piste.h[D] - e * piste.dev[D] : piste.h[D];
-        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, versX: 0, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
+        const [x, y, z] = lieu(piste, D, e), a = Math.atan2(piste.dx[D], piste.dz[D]);
+        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
       });
       this.vivantes = this.voitures.length;
     }
+    deplier(v) { // sur un mur, une voiture voit la route comme si elle était dépliée à plat : sa place et son cap sur cette route à plat, ou null
+      const q = v.herbe ? v.annexe : this.piste, k = v.herbe ? v.iAnnexe : v.idx; if (!q || !q.ch || q.ch[k] === 1 || v.vol) return null;
+      const e = lateral(q, k, v.x, v.y, v.z), l = (v.x - q.x[k]) * q.dx[k] + (v.z - q.z[k]) * q.dz[k], R = this.repere(v), c = q.ch[k], d = q.dev[k], D = this.D ||= { x: 0, z: 0, a: 0 }; D.x = q.x[k] + q.dx[k] * l - q.dz[k] * e; D.z = q.z[k] + q.dz[k] * l + q.dx[k] * e;
+      D.a = Math.atan2(q.dx[k], q.dz[k]) - Math.atan2((R.fz * q.dx[k] - R.fx * q.dz[k]) * c - R.fy * d, (R.fx * q.dx[k] + R.fz * q.dz[k]) * Math.sqrt(c * c + d * d)); return D;
+    }
     regarder(v, sortie) {
-      const p = this.piste, an = v.cerveau.angles, n = an.length, e0 = bord(p, v.x, v.z), S = Math.sin(v.a), C = Math.cos(v.a);
+      const p = this.piste, an = v.cerveau.angles, n = an.length, D = p.ch3 ? this.deplier(v) : null, X = D ? D.x : v.x, Z = D ? D.z : v.z, a = D ? D.a : v.a;
+      const e0 = bord(p, X, Z), S = Math.sin(a), C = Math.cos(a);
       const d = an.dir || (an.dir = an.map(b => [Math.sin(b), Math.cos(b)])); // calculé une fois par jeu de rayons
-      for (let i = 0; i < n; i++) { const b = d[i]; sortie[i] = lancer(p, v.x, v.z, S * b[1] - C * b[0], C * b[1] + S * b[0], e0) / PORTEE; }
+      for (let i = 0; i < n; i++) { const b = d[i]; sortie[i] = lancer(p, X, Z, S * b[1] - C * b[0], C * b[1] + S * b[0], e0) / PORTEE; }
       sortie[n] = v.v / 60; sortie[n + 1] = v.volant; sortie[n + 2] = v.gaz;
       for (let i = 0; i < 4; i++) { const j = v.idx + Math.round(DEVANT[i] / p.pas); sortie[n + 3 + i] = p.courbe[p.ouvert && j >= p.n ? p.n - 1 : j % p.n] * 20; }
       sortie[n + 7] = sortie[n + 8] = 0;
@@ -316,7 +364,7 @@
       const { piste: p, auto: A, o } = this, decide = this.tic % 2 === 0, Z = this.parts;
       this.t += DT; this.tic++;
       for (const v of this.voitures) {
-        v.px = v.x; v.pz = v.z; v.pa = v.a; v.py = v.y; v.pnx = v.nx; v.pny = v.ny; v.pnz = v.nz;
+        v.px = v.x; v.pz = v.z; v.pa = v.a; v.py = v.y; v.pnx = v.nx; v.pny = v.ny; v.pnz = v.nz; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
         if (v.mort) continue;
         if (v.bloque > 0) { v.bloque -= DT; v.tTour += DT; continue; }
         if (v.humain) { v.vVolant = clavier ? clavier[0] : 0; v.vGaz = clavier ? clavier[1] : 0; }
@@ -325,7 +373,7 @@
           v.vVolant = s[0]; v.vGaz = s[1];
           if (o.piloter) {
             const n = v.cerveau.angles.length, d = { volant: s[0], gaz: s[1] };
-            const r = o.piloter({ rayons: Array.from(e.subarray(0, n), q => q * PORTEE), vitesse: v.v * 3.6, virages: Array.from(e.subarray(n + 3, n + 7), q => q / 20), ecart: ecart(p, v.idx, v.x, v.z), distance: v.dist }, d) || d;
+            const r = o.piloter({ rayons: Array.from(e.subarray(0, n), q => q * PORTEE), vitesse: v.v * 3.6, virages: Array.from(e.subarray(n + 3, n + 7), q => q / 20), ecart: lateral(p, v.idx, v.x, v.y, v.z), distance: v.dist }, d) || d;
             v.vVolant = +r.volant || 0; v.vGaz = +r.gaz || 0;
           }
         }
@@ -343,9 +391,9 @@
         let g = abscisse(p, mi, v.x, v.z) - avant;
         if (g > p.L / 2) g -= p.L; else if (g < -p.L / 2) g += p.L;
         if (!p.sauts) v.dist += g; v.tTour += DT; v.vMax = Math.max(v.vMax, v.v);
-        const cote = ecart(p, mi, v.x, v.z), e = Math.abs(cote), demi = p.demi[mi]; if (!v.vol) v.sommeEcart += (v.herbe ? Math.min(e, demi) : e) * DT;
+        const cote = lateral(p, mi, v.x, v.y, v.z), e = Math.abs(cote), demi = p.demi[mi]; if (!v.vol) v.sommeEcart += (v.herbe ? Math.min(e, demi) : e) * DT;
         let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi) || !!p.pres && this.heurter(v, mi);
-        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const q of p.turbos[mi]) { const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l) { v.turbo = TURBO.duree; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
+        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const q of p.turbos[mi]) { if (q.raide) { this.surPlaque(v, q, mi, cote); continue; } const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l) { v.turbo = TURBO.duree; v.versY = NaN; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
         const pres = Z && Z[mi]; if (pres && e <= demi && !v.vol && !v.herbe) for (const k of pres) { // chaque zone compte une fois par tour
           const q = this.zones[k], ex = v.x - q.x, ez = v.z - q.z; if (v.vues[k] === v.tours || ex * ex + ez * ez > q.r * q.r) continue;
           v.vues[k] = v.tours; v.ptsZones += q.p; if (q.p > 0) v.zPlus++; else v.zMoins++;
@@ -367,6 +415,12 @@
       }
       this.fini = this.t >= o.duree || !this.vivantes || (!!o.tours && this.voitures.every(v => v.arrivee || v.mort));
     }
+    surPlaque(v, q, i, e) { // un turbo sur un mur : tout se compte le long de la route
+      const p = this.piste, k = Math.sqrt(p.ch[q.i] ** 2 + p.dev[q.i] ** 2); let l = i - q.i; if (l > p.n / 2) l -= p.n; else if (l < -p.n / 2) l += p.n;
+      l = l * p.pas + abscisse(p, i, v.x, v.z) - i * p.pas; const w = (e - q.e) * k, C = Math.cos(q.a), N = Math.sin(q.a); if (Math.abs(l * C + w * N) > q.long || Math.abs(w * C - l * N) > q.l) return;
+      v.turbo = TURBO.duree; v.versX = v.versZ = 0; v.versY = NaN; if (!q.tourne) return;
+      const c = p.ch[q.i] / k, d = p.dev[q.i] / k; v.versX = p.dx[q.i] * C - p.dz[q.i] * c * N; v.versY = -d * N; v.versZ = p.dz[q.i] * C + p.dx[q.i] * c * N;
+    }
     // Le volant demande `tourne` rad/s, les pneus tiennent `gauche` et `droite` au plus. v.glisse : angle entre là où elle va et son nez ; v.charge : depuis combien de temps elle freine fort en tournant.
     tourner(v, tourne, gauche, droite, prise, route) {
       const max = GLISSE.angle * this.auto.derapage, tenu = borne(tourne, -gauche, droite), g = v.glisse;
@@ -385,11 +439,11 @@
       if (v.arrivee && (this.piste.ouvert || !this.o.course)) { v.bloque = Infinity; return; }
       if (!this.piste.ouvert) return; // départ et arrivée séparés : elle attend à l'arrivée d'une course, sinon elle repart aussitôt du départ
       const p = this.piste, i = p.depart;
-      Object.assign(v, { x: p.x[i], px: p.x[i], z: p.z[i], pz: p.z[i], y: p.h[i], py: p.h[i], vol: false, herbe: false, idx: i, v: 0, volant: 0, glisse: 0, turbo: 0, tTour: 0, dist: v.tours * p.L });
+      Object.assign(v, { x: p.x[i], px: p.x[i], z: p.z[i], pz: p.z[i], y: p.h[i], py: p.h[i], vol: false, herbe: false, annexe: null, idx: i, v: 0, volant: 0, glisse: 0, turbo: 0, tTour: 0, dist: v.tours * p.L });
       v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); this.asseoir(v);
     }
     heurter(v, i) { // un bloc de 2 m de haut : on peut sauter par-dessus
-      const p = this.piste, l = p.pres[i]; if (l) for (const b of l) if ((v.x - b.x) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 && (!p.sauts || v.y < b.y + 2 && v.y > b.y - 3)) return true;
+      const p = this.piste, l = p.pres[i]; if (l) for (const b of l) if (b.raide ? (v.x - b.x) ** 2 + (v.y - b.y) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 : (v.x - b.x) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 && (!p.sauts || v.y < b.y + 2 && v.y > b.y - 3)) return true;
       return false;
     }
     libre(i) { // premier morceau de route sans bloc en son milieu, à partir de i
@@ -417,43 +471,59 @@
       if (v.herbe) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
       else if (q <= s.long && e <= p.demi[v.idx] + 3) d = Math.min(s.long * p.pas, q * p.pas + abscisse(p, v.idx, v.x, v.z) - v.idx * p.pas);
       v.dist = Math.max(v.dist, v.tours * p.L + (s.de - p.depart) * p.pas + d);
-      const b = p.bornes; return v.herbe && s.entree < 0 || v.roues && v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.2 ||  v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
+      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 || v.roues && v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.2 ||  v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
     }
     /* Le moteur physique. La voiture est un solide posé sur 4 roues : (x, y, z) est le point du sol sous son milieu, n le haut de la caisse, u sa vitesse, w sa rotation, N la pente du sol sous ses roues.
        Au sol, la conduite (gaz, volant, dérapage) agit dans le plan de la route ; les ressorts, la gravité et les chocs font le reste. En l'air, elle ne fait que tomber et tourner. */
     // Repère de la caisse : f vers l'avant, r vers la droite. Vue du ciel, f suit exactement l'angle a.
     repere(v) {
+      if (this.piste.ch3) { // sur un mur, l'angle vu du ciel ne dit plus si le nez monte : le sens de la caisse (fx, fy, fz) est gardé en entier. fa : l'angle qui lui correspond
+        const R = this.R; if (v.a === v.fa) { const h = v.fx * v.nx + v.fy * v.ny + v.fz * v.nz, x = v.fx - h * v.nx, y = v.fy - h * v.ny, z = v.fz - h * v.nz, l = 1 / Math.sqrt(x * x + y * y + z * z || 1); R.s = Math.sin(v.a); R.c = Math.cos(v.a); R.fx = v.fx = x * l; R.fy = v.fy = y * l; R.fz = v.fz = z * l; R.rx = R.fy * v.nz - R.fz * v.ny; R.ry = R.fz * v.nx - R.fx * v.nz; R.rz = R.fx * v.ny - R.fy * v.nx; return R; }
+        this.repere2(v); v.fx = R.fx; v.fy = R.fy; v.fz = R.fz; v.fa = v.a; return R;
+      }
+      return this.repere2(v);
+    }
+    repere2(v) {
       const s = Math.sin(v.a), c = Math.cos(v.a), h = Math.abs(v.ny) + 1e-9, x = s * h, y = v.ny < 0 ? s * v.nx + c * v.nz : -s * v.nx - c * v.nz, z = c * h, l = 1 / Math.sqrt(x * x + y * y + z * z || 1), R = this.R;
       R.s = s; R.c = c; R.fx = x * l; R.fy = y * l; R.fz = z * l; R.rx = R.fy * v.nz - R.fz * v.ny; R.ry = R.fz * v.nx - R.fx * v.nz; R.rz = R.fx * v.ny - R.fy * v.nx; return R;
     }
-    tournerNez(v, R, x, z) { v.a += Math.atan2(x * R.c - z * R.s, x * R.s + z * R.c); } // sans saut de 360 degrés : l'affichage passe d'un angle à l'autre
+    tournerNez(v, R, x, z, y) { if (x * x + z * z > 1e-4) v.a += Math.atan2(x * R.c - z * R.s, x * R.s + z * R.c); v.fx = x; v.fy = y; v.fz = z; v.fa = v.a; } // sans saut de 360 degrés : l'affichage passe d'un angle à l'autre
     asseoir(v) { // posée au milieu de la route, à l'arrêt
-      const q = surface(this.piste, v.idx, v.x, v.z), l = 1 / Math.sqrt(1 + q.gx * q.gx + q.gz * q.gz);
+      const p = this.piste, i = v.idx; v.annexe = null; v.appui = 1; if (p.ch && p.ch[i] < 1) {
+        const a = i + 1 < p.n || !p.ouvert ? i : i - 1, b = (a + 1) % p.n, l = (x, z, k) => (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; mur(p, a, b, v.x, v.y, v.z, l(v.x, v.z, a), l(v.x, v.z, b)); Object.assign(v, { x: M.x, y: M.y, z: M.z, py: M.y, nx: M.nx, ny: M.ny, nz: M.nz, pnx: M.nx, pny: M.ny, pnz: M.nz, Nx: M.nx, Ny: M.ny, Nz: M.nz, fx: M.ax, fy: M.ay, fz: M.az, pfx: M.ax, pfy: M.ay, pfz: M.az, fa: v.a, wx: 0, wy: 0, wz: 0, mou: 0, roues: 4, vol: false, ux: M.ax * v.v, uy: M.ay * v.v, uz: M.az * v.v });
+        for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = M.nx; v.sol[k + 2] = M.ny; v.sol[k + 3] = M.nz; } return;
+      }
+      const q = surface(p, i, v.x, v.z), l = 1 / Math.sqrt(1 + q.gx * q.gx + q.gz * q.gz);
       v.y = v.py = q.y; v.nx = v.pnx = v.Nx = -q.gx * l; v.ny = v.pny = v.Ny = l; v.nz = v.pnz = v.Nz = -q.gz * l; v.ux = v.uy = v.uz = v.wx = v.wy = v.wz = v.mou = 0; v.roues = 4; v.vol = false;
       for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = v.nx; v.sol[k + 2] = l; v.sol[k + 3] = v.nz; }
-      const R = this.repere(v); v.ux = R.fx * v.v; v.uy = R.fy * v.v; v.uz = R.fz * v.v;
+      const R = this.repere(v); v.ux = R.fx * v.v; v.uy = R.fy * v.v; v.uz = R.fz * v.v; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
     }
     cap(v, R) { // direction suivie, dans le plan du sol : d ; ey : de combien sa droite monte
       const { Nx, Ny, Nz } = v, h = R.fx * Nx + R.fy * Ny + R.fz * Nz, x = R.fx - h * Nx, y = R.fy - h * Ny, z = R.fz - h * Nz, l = 1 / Math.sqrt(x * x + y * y + z * z || 1), fx = x * l, fy = y * l, fz = z * l, rx = fy * Nz - fz * Ny, ry = fz * Nx - fx * Nz, rz = fx * Ny - fy * Nx, c = v.glisse ? Math.cos(v.glisse) : 1, s = v.glisse ? Math.sin(v.glisse) : 0;
       R.dx = fx * c - rx * s; R.dy = fy * c - ry * s; R.dz = fz * c - rz * s; R.ey = ry * c + fy * s;
     }
     conduire(v) { // au moins une roue au sol : gaz, frein et volant dans le plan de la route
-      const { piste: p, auto: A } = this, i = v.idx, su = p.sols && !v.herbe ? SOLS[p.sols[i]] : null, k = su ? su.gaz : 1 - (1 - A.herbe) * v.mou, tient = v.roues > 1 ? 1 : 0.5; // l'herbe ralentit et glisse, selon le nombre de roues dedans. Sur deux roues, tout le poids est sur elles : elle tient autant
+      const { piste: p, auto: A } = this, i = v.idx, ici = v.herbe ? v.annexe : p, su = ici && ici.sols && !v.mou ? SOLS[ici.sols[v.herbe ? v.iAnnexe : i]] : null, k = su ? su.gaz : 1 - (1 - A.herbe) * v.mou, tient = v.roues > 1 ? 1 : 0.5; // l'herbe ralentit et glisse, selon le nombre de roues dedans. Sur deux roues, tout le poids est sur elles : elle tient autant
       let vM = A.vitesseMax * (su ? su.vitesse : k), pousse = v.gaz * (v.gaz > 0 ? A.acceleration : A.freinage) * k * tient, R = this.repere(v);
       const { Nx, Ny, Nz } = v;
       this.cap(v, R);
-      if (v.turbo > 0) { // versX, versZ : là où pointe un turbo tourné. Il freine ou accélère, et pousse la voiture sur le côté : elle dérape.
+      // Un mur : plus elle va vite, plus son poids la plaque contre la route au lieu de la tirer vers le bas. colle : 0 à 1
+      const vite = borne((v.v - COLLE[0]) / (COLLE[1] - COLLE[0]), 0, 1), colle = p.ch3 && Ny < 0.85 ? 0.9 * vite * Math.min(1, (0.85 - Ny) / 0.4) : 0, appui = Ny + (1 - Ny) * colle, bas = GRAVITE * (1 - colle); v.appui = appui + colle * Math.max(0, v.v - 40) / 25; // très vite, l'air l'y plaque encore plus
+      if (v.turbo > 0 && v.versY === v.versY) { // turbo tourné sur un mur
+        v.turbo -= DT; vM *= TURBO.vitesse; pousse += TURBO.pousse * (R.dx * v.versX + R.dy * v.versY + R.dz * v.versZ); const rx = R.dy * Nz - R.dz * Ny, ry = R.dz * Nx - R.dx * Nz, rz = R.dx * Ny - R.dy * Nx;
+        v.glisse -= borne(TURBO.pousse * tient * (v.versX * rx + v.versY * ry + v.versZ * rz) / Math.max(v.v, 6), -4, 4) * DT; this.cap(v, R);
+      } else if (v.turbo > 0) { // versX, versZ : là où pointe un turbo tourné. Il freine ou accélère, et pousse la voiture sur le côté : elle dérape.
         v.turbo -= DT; vM *= TURBO.vitesse; if (!v.versX && !v.versZ) pousse += TURBO.pousse; else {
           const l = Math.hypot(R.dx, R.dz) || 1; pousse += TURBO.pousse * (R.dx * v.versX + R.dz * v.versZ) / l;
           v.glisse += borne(TURBO.pousse * tient * (v.versX * R.dz - v.versZ * R.dx) / l / Math.max(v.v, 6), -4, 4) * DT; this.cap(v, R);
         }
       }
-      const v0 = v.v; pousse -= A.cotes * GRAVITE * R.dy;
+      const v0 = v.v; pousse -= A.cotes * bas * R.dy;
       v.v = borne(v.v + (pousse - TRAINEE * v.v * v.v) * DT, 0, Math.max(vM, v.v - (v.mou || su ? A.freinage * k : 6) * DT)); // au-dessus de sa vitesse maximale (turbo, boue), elle ralentit peu à peu
-      const tourne = v.v / EMPATTEMENT * Math.tan(v.volant * BRAQUAGE), prise = A.adherence * (su ? su.adherence : k) * tient, a0 = v.a, g0 = v.glisse, g = -GRAVITE * R.ey, droite = prise * Ny + g, gauche = prise * Ny - g; // dévers : la pente aide à tourner vers le bas et gêne vers le haut ; trop raide et trop lente, elle glisse
-      this.tourner(v, tourne, gauche / Math.max(v.v, gauche < 0 ? 8 : 1), droite / Math.max(v.v, droite < 0 ? 8 : 1), prise, !su && !v.herbe);
+      const tourne = v.v / EMPATTEMENT * Math.tan(v.volant * BRAQUAGE), prise = A.adherence * (su ? su.adherence : k) * tient, a0 = v.a, g0 = v.glisse, g = -bas * R.ey, droite = prise * appui + g, gauche = prise * appui - g; // dévers : la pente aide à tourner vers le bas et gêne vers le haut ; trop raide et trop lente, elle glisse
+      this.tourner(v, tourne, gauche / Math.max(v.v, gauche < 0 ? 8 : 1), droite / Math.max(v.v, droite < 0 ? 8 : 1), prise, !su && !(v.herbe && (v.mou || !v.annexe)));
       const d = v.a - a0, c = Math.cos(d), s = Math.sin(d); v.a = a0;
-      if (d) { this.tournerNez(v, R, R.fx * c - R.rx * s, R.fz * c - R.rz * s); this.repere(v); this.cap(v, R); }
+      if (d) { this.tournerNez(v, R, R.fx * c - R.rx * s, R.fz * c - R.rz * s, R.fy * c - R.ry * s); this.repere(v); this.cap(v, R); }
       // Vitesse : v.v dans le plan du sol, plus ce qui l'écarte du sol (bosse) ou l'y enfonce (creux)
       const h = p.sauts ? Math.max(v.ux * Nx + v.uy * Ny + v.uz * Nz, -1) : 0;
       v.ux = R.dx * v.v + Nx * h; v.uy = R.dy * v.v + Ny * h; v.uz = R.dz * v.v + Nz * h;
@@ -475,7 +545,7 @@
     vers(i, x, y, z, a, b, c) { const L = this.L; return (x + b * L[i + 2] - c * L[i + 1]) * L[i + 3] + (y + c * L[i] - a * L[i + 2]) * L[i + 4] + (z + a * L[i + 1] - b * L[i]) * L[i + 5]; }
     pivoter(v, R, a, b, c) { // tourne autour du centre de gravité ; R est refait
       const x = v.nx + b * v.nz - c * v.ny, y = v.ny + c * v.nx - a * v.nz, z = v.nz + a * v.ny - b * v.nx, l = 1 / Math.sqrt(x * x + y * y + z * z), fx = R.fx + b * R.fz - c * R.fy, fz = R.fz + a * R.fy - b * R.fx, h = CAISSE.centre;
-      v.x += (v.nx - x * l) * h; v.y += (v.ny - y * l) * h; v.z += (v.nz - z * l) * h; v.nx = x * l; v.ny = y * l; v.nz = z * l; this.tournerNez(v, R, fx, fz); this.repere(v);
+      v.x += (v.nx - x * l) * h; v.y += (v.ny - y * l) * h; v.z += (v.nz - z * l) * h; v.nx = x * l; v.ny = y * l; v.nz = z * l; this.tournerNez(v, R, fx, fz, R.fy + c * R.fx - a * R.fz); this.repere(v);
     }
     bouger(v) {
       const p = this.piste, S = v.sol, C = CAISSE, enVol = v.vol, px = v.x, py = v.y, pz = v.z, R = this.repere(v);
@@ -485,11 +555,11 @@
       } else {
         this.leviers(R, v);
         for (let k = 0; k < 4; k++) if (S[k * 4] < C.course) { const f = C.raideur * (C.course - S[k * 4]) - C.frein * this.vers(k * 10, v.ux, v.uy, v.uz, v.wx, v.wy, v.wz); if (f > 0) this.pousser(v, k * 10, f * DT); }
-        const g = GRAVITE * v.Ny * DT; v.ux -= g * v.Nx; v.uy -= g * v.Ny; v.uz -= g * v.Nz; // le reste du poids est déjà compté dans la conduite
+        const g = GRAVITE * v.appui * DT; v.ux -= g * v.Nx; v.uy -= g * v.Ny; v.uz -= g * v.Nz; // le reste du poids est déjà compté dans la conduite
       }
       const w = Math.sqrt(v.wx * v.wx + v.wy * v.wy + v.wz * v.wz); if (w > 8) { v.wx *= 8 / w; v.wy *= 8 / w; v.wz *= 8 / w; }
       v.x += v.ux * DT; v.y += v.uy * DT; v.z += v.uz * DT; if (w > 1e-4) this.pivoter(v, R, v.wx * DT, v.wy * DT, v.wz * DT);
-      this.sonder(v, R, px, py, pz);
+      if (p.ch3 || p.annexes) this.sonderTout(v, R, px, py, pz); else this.sonder(v, R, px, py, pz);
       if (!p.sauts) { // sans les sauts, elle colle à la route
         const g = (S[0] + S[4] + S[8] + S[12]) / 4; v.x -= g * v.Nx; v.y -= g * v.Ny; v.z -= g * v.Nz; for (let k = 0; k < 16; k += 4) S[k] -= g;
       }
@@ -507,13 +577,14 @@
         for (let k = 0; k < 4; k++) S[k * 4] += this.vers(k * 10, tx, ty, tz, a, b, c);
         v.x += tx; v.y += ty; v.z += tz; this.pivoter(v, R, a, b, c);
       }
-      if (p.sauts) this.cogner(v, R, px, py, pz);
+      if (p.sauts) { this.cogner(v, R, px, py, pz, p); if (p.annexes) for (const q of p.annexes) this.cogner(v, R, px, py, pz, q); }
+      if (p.casesM) this.cognerMurs(v, R, px, pz);
       v.vol = !v.roues || v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.6; // couchée sur le côté, ses pneus ne tiennent plus rien
       if (v.vol) { if (!enVol) v.tVol = this.t; v.v = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz); }
       else if (enVol) { // elle retombe : seule la vitesse le long du sol reste, et un choc violent en fait perdre
         const h = v.ux * v.Nx + v.uy * v.Ny + v.uz * v.Nz, x = v.ux - h * v.Nx, y = v.uy - h * v.Ny, z = v.uz - h * v.Nz, g = Math.atan2(x, z) - v.a, max = GLISSE.angle * this.auto.derapage;
         v.v = Math.sqrt(x * x + y * y + z * z) * (1 - borne((choc - 6) * 0.012, 0, 0.5)); v.plusLongVol = Math.max(v.plusLongVol, this.t - v.tVol);
-        if (v.v > 1) { const d = Math.atan2(Math.sin(g), Math.cos(g)); v.glisse = borne(d, -max, max); v.a += d - v.glisse; }
+        if (v.v > 1 && (!p.ch3 || v.Ny > 0.5)) { const d = Math.atan2(Math.sin(g), Math.cos(g)); v.glisse = borne(d, -max, max); v.a += d - v.glisse; }
       }
     }
     porte(v, x, y, z, px, py, pz) { // T : la route sous la roue (x, y, z). La voiture, ou cette roue, était-elle au-dessus ?
@@ -548,11 +619,45 @@
       const c = 1 / Math.sqrt(X * X + Y * Y + Z * Z); v.Nx = X * c; v.Ny = Y * c; v.Nz = Z * c; v.mou = herbe / nb;
       if (route < 0) v.herbe = true; else { v.herbe = false; surface(p, route, v.x, v.z); const m = T.i; if (p.sauts) { this.rejoindre(v, m); v.idx = m; } }
     }
+    // Comme sonder(), quand il y a des murs où rouler ou des routes à part : pour chaque roue, la surface la plus proche parmi celles dont elle vient par le dessus.
+    sonderTout(v, R, px, py, pz) {
+      const p = this.piste, S = v.sol, cle = Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8), l = p.cases && p.cases.get(cle), dx = v.x - px, dy = v.y - py, dz = v.z - pz; let nb = 0, X = 0, Y = 0, Z = 0, herbe = 0, route = -1, annexe = null, iAnnexe = 0;
+      let x = 0, y = 0, z = 0, g = 0, nx = 0, ny = 1, nz = 0, m = -1, sur = null; // la roue, puis la meilleure surface trouvée
+      const voir = (q, a, b, l0, l1) => {
+        if (raide(q, a, b)) {
+          mur(q, a, b, x, y, z, l0, l1); if (M.g >= g || p.sauts && (!T.plein || Math.abs(T.e) > q.demi[T.i] + BORDURE || M.nx * v.nx + M.ny * v.ny + M.nz * v.nz < 0.3)) return;
+          if (p.sauts && M.g - dx * M.nx - dy * M.ny - dz * M.nz < -MARCHE && (px - M.x) * M.nx + (py - M.y) * M.ny + (pz - M.z) * M.nz < -MARCHE) return; // elle vient de derrière
+          g = M.g; nx = M.nx; ny = M.ny; nz = M.nz;
+        } else {
+          carreau(q, a, b, x, z, l0, l1); if (p.sauts && (!(T.plein || T.levre && !v.vol && v.v > 15) || Math.abs(T.e) > q.demi[T.i] + BORDURE)) return;
+          const c = 1 / Math.sqrt(1 + T.gx * T.gx + T.gz * T.gz), d = (y - T.y) * c; if (d >= g || p.sauts && !this.porte(v, x, y, z, px, py, pz)) return; g = d; nx = -T.gx * c; ny = c; nz = -T.gz * c;
+        }
+        m = T.i; sur = q;
+      };
+      const chercher = (q, l) => { for (const a of l) { const b = a + 1 === q.n ? 0 : a + 1; if (!b && q.ouvert) continue; const l0 = (x - q.x[a]) * q.dx[a] + (z - q.z[a]) * q.dz[a], l1 = (x - q.x[b]) * q.dx[b] + (z - q.z[b]) * q.dz[b]; if (l0 >= 0 && l0 <= 4 && l1 <= 0 && l1 >= -4) voir(q, a, b, l0, l1); } };
+      for (let k = 0; k < 4; k++) {
+        x = v.x + R.rx * ROUES[k][0] + R.fx * ROUES[k][1]; y = v.y + R.ry * ROUES[k][0] + R.fy * ROUES[k][1]; z = v.z + R.rz * ROUES[k][0] + R.fz * ROUES[k][1]; g = Infinity; nx = nz = 0; ny = 1; m = -1; sur = null;
+        if (!v.herbe || !p.sauts) { // près du morceau où elle est déjà
+          const n = p.n, suite = p.ouvert ? n - 2 : n - 1; let a = Math.min(v.idx, suite), b = 0, l0 = 0, l1 = 0;
+          for (let k = 0, sens = 0; k < 8; k++) { b = a + 1 === n ? 0 : a + 1; l0 = (x - p.x[a]) * p.dx[a] + (z - p.z[a]) * p.dz[a]; l1 = (x - p.x[b]) * p.dx[b] + (z - p.z[b]) * p.dz[b]; if (l0 < 0 && sens <= 0 && (a || !p.ouvert)) { sens = -1; a = a ? a - 1 : n - 1; } else if (l1 > 0 && l0 >= 0 && sens >= 0 && (a < suite || !p.ouvert)) { sens = 1; a = b; } else break; }
+          voir(p, a, b, l0, l1);
+        }
+        if (m < 0 && l) chercher(p, l);
+        if (p.annexes) for (const q of p.annexes) { const l = q.cases.get(cle); if (l) chercher(q, l); }
+        if (p.sauts && y - p.sol < g) { g = y - p.sol; nx = nz = 0; ny = 1; m = -1; sur = null; }
+        S[k * 4] = g; S[k * 4 + 1] = nx; S[k * 4 + 2] = ny; S[k * 4 + 3] = nz;
+        if (g < CAISSE.course || !p.sauts) { nb++; X += nx; Y += ny; Z += nz; if (!sur) herbe++; else if (sur !== p) { annexe = sur; iAnnexe = m; } else if (route < 0 || k > 1) route = m; }
+      }
+      v.roues = nb; if (!nb) return;
+      const c = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); v.Nx = X * c; v.Ny = Y * c; v.Nz = Z * c; v.mou = herbe / nb; v.annexe = annexe; v.iAnnexe = iAnnexe;
+      if (route < 0 && p.sauts) v.herbe = true; else if (route >= 0) { v.herbe = false; if (p.sauts) { this.rejoindre(v, route); v.idx = route; } }
+    }
     // Les côtés d'une route trop haute, son dessous et les piliers arrêtent la voiture.
-    cogner(v, R, px, py, pz) {
-      const p = this.piste, c = Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8), l = p.cases.get(c), P = p.poteaux.get(c), C = CAISSE;
+    cogner(v, R, px, py, pz, p) {
+      const c = Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8), l = p.cases.get(c), P = p.poteaux && p.poteaux.get(c), C = CAISSE;
+      if (p.ch && l) this.cognerRaide(v, R, px, py, pz, p, l);
       if (l) for (const k of l) {
-        if (v.y >= p.haut[k] - MARCHE) continue; const e = ecart(p, k, v.x, v.z), long = (v.x - p.x[k]) * p.dx[k] + (v.z - p.z[k]) * p.dz[k]; const D = p.demi[k] + BORDURE, n = p.n, q = p.trou[k] ? 0 : p.trou[(k + 1) % n] ? 1 : p.trou[(k + n - 1) % n] ? -1 : 0;
+        if (v.y >= p.haut[k] - MARCHE || p.ch && p.ch[k] < 1) continue; const e = ecart(p, k, v.x, v.z), long = (v.x - p.x[k]) * p.dx[k] + (v.z - p.z[k]) * p.dz[k]; const D = p.demi[k] + BORDURE, n = p.n, q = p.trou[k] ? 0 : p.trou[(k + 1) % n] ? 1 : p.trou[(k + n - 1) % n] ? -1 : 0;
         if (q && Math.abs(e) < D) { // le bout de la route, avant ou après un saut
           const fond = Math.abs(R.fx * p.dx[k] + R.fz * p.dz[k]) * C.nez + Math.abs(R.rx * p.dx[k] + R.rz * p.dz[k]) * C.flanc - long * q; if (fond > 0 && fond < 4 && v.y < p.h[k] - (p.dev ? e * p.dev[k] : 0) - MARCHE && v.y + CARROSSERIE > p.h[k] - (p.dev ? e * p.dev[k] : 0) - DALLE) { this.buter(v, p.dx[k] * q, p.dz[k] * q, Math.min(0.3, fond)); break; }
         }
@@ -567,7 +672,7 @@
       if (l) for (let bout = -1; bout < 2; bout += 2) { // sous une route qui redescend, le nez ou l'arrière touche en premier
         const u = bout * C.nez, x = v.x + R.fx * u, y = v.y + R.fy * u, z = v.z + R.fz * u;
         for (const k of l) {
-          if (y >= p.haut[k] - MARCHE) continue; const long = (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; if (Math.abs(long) > p.pas * 0.75 || Math.abs(ecart(p, k, x, z)) > p.demi[k] + BORDURE) continue;
+          if (y >= p.haut[k] - MARCHE || p.ch && p.ch[k] < 1) continue; const long = (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; if (Math.abs(long) > p.pas * 0.75 || Math.abs(ecart(p, k, x, z)) > p.demi[k] + BORDURE) continue;
           surface(p, k, x, z); const bas = T.y - DALLE - 0.8, g = Math.sqrt(T.gx * T.gx + T.gz * T.gz); if (!T.plein || y >= T.y - MARCHE || y <= bas || g < 0.02 || py + MARCHE >= T.y + T.gx * (px - x) + T.gz * (pz - z)) continue;
           this.buter(v, T.gx / g, T.gz / g, Math.min(0.3, (y - bas) / g)); break;
         }
@@ -575,6 +680,29 @@
       if (P) for (const q of P) {
         if (v.y > q[2]) continue; const x = v.x - q[0], z = v.z - q[1], a = x * R.fx + z * R.fz, b = x * R.rx + z * R.rz, u = a - borne(a, -C.nez, C.nez), w = b - borne(b, -C.flanc, C.flanc), d = Math.hypot(u, w); if (d >= 0.7) continue;
         const X = d ? (u * R.fx + w * R.rx) / d : x, Z = d ? (u * R.fz + w * R.rz) / d : z, m = Math.hypot(X, Z) || 1; this.buter(v, X / m, Z / m, 0.7 - d);
+      }
+    }
+    // Une route en mur vue de côté : devant, si la voiture n'est pas déjà posée dessus, et derrière.
+    cognerRaide(v, R, px, py, pz, p, l) {
+      const C = CAISSE; for (const a of l) {
+        const b = a + 1 === p.n ? 0 : a + 1; if (!b && p.ouvert || !raide(p, a, b)) continue; const l0 = (v.x - p.x[a]) * p.dx[a] + (v.z - p.z[a]) * p.dz[a], l1 = (v.x - p.x[b]) * p.dx[b] + (v.z - p.z[b]) * p.dz[b]; if (l0 < 0 || l1 > 0) continue;
+        mur(p, a, b, v.x, v.y + CARROSSERIE / 2, v.z, l0, l1); if (!T.plein || Math.abs(T.e) > p.demi[T.i] + BORDURE) continue; const h = Math.hypot(M.nx, M.nz); if (h < 0.2) continue;
+        const dessus = (px - M.x) * M.nx + (py + CARROSSERIE / 2 - M.y) * M.ny + (pz - M.z) * M.nz > -DALLE / 2, long = Math.abs(R.fx * M.nx + R.fz * M.nz) * C.nez + Math.abs(R.rx * M.nx + R.rz * M.nz) * C.flanc + Math.abs(M.ny) * CARROSSERIE / 2; if (dessus && M.nx * v.nx + M.ny * v.ny + M.nz * v.nz >= 0.3) continue;
+        const fond = dessus ? long - M.g : long + DALLE + M.g; if (fond <= 0 || fond > 4) continue; const s = dessus ? 1 / h : -1 / h; this.buter(v, M.nx * s, M.nz * s, Math.min(0.6, fond)); return;
+      }
+    }
+    // Les murs posés : la caisse est vue comme trois disques, et repoussée du côté d'où elle vient.
+    cognerMurs(v, R, px, pz) {
+      const l = this.piste.casesM.get(Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8)); if (!l) return; const r = CAISSE.flanc + MUR.epais / 2;
+      for (const q of l) {
+        const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, L = Math.sqrt(l2), avant = Math.sign((px - q.x) * ez - (pz - q.z) * ex) || 1; let fond = 0, nx = 0, nz = 0;
+        for (let u = -1.7; u < 2; u += 1.7) {
+          const x = v.x + R.fx * u - q.x, z = v.z + R.fz * u - q.z, t = (x * ex + z * ez) / l2, f = borne(t, 0, 1), y = q.y + (q.y2 - q.y) * f; if (v.y + R.fy * u > y + q.haut || v.y + CARROSSERIE < y) continue;
+          const c = (x * ez - z * ex) / L, X = x - ex * f, Z = z - ez * f, d = Math.hypot(X, Z); let k = 0, a = 0, b = 0;
+          if (t >= 0 && t <= 1) { k = r - c * avant; if (k > r + 2.5) continue; a = ez / L * avant; b = -ex / L * avant; } else if (d) { k = r - d; a = X / d; b = Z / d; }
+          if (k > fond) { fond = k; nx = a; nz = b; }
+        }
+        if (fond > 0) this.buter(v, nx, nz, fond);
       }
     }
     // Contre un mur, (nx, nz) vers l'extérieur : ce qui allait dedans est perdu, le reste glisse le long, et le nez se tourne vers la sortie.
@@ -627,6 +755,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { PORTE, ROUES, CAISSE, BORDURE, piliers, surface, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
+  G.Sim = { PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
