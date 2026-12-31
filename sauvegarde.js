@@ -4,7 +4,7 @@
 (function (G) {
   const FORMAT = 'ia-circuit', VERSION = 1;
   const objet = o => !!o && typeof o === 'object' && !Array.isArray(o);
-  const pointsOk = p => Array.isArray(p) && p.length >= 4 && p.length <= 60 && p.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite));
+  const pointsOk = p => Array.isArray(p) && p.length >= 4 && p.length <= 300 && p.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite));
   const memeForme = (a, b) => typeof a === typeof b && Array.isArray(a) === Array.isArray(b) && b !== null;
   const nouvelId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 

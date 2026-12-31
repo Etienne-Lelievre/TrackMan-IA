@@ -110,47 +110,53 @@
       this.p = p; const G = this.groupePiste;
       G.traverse(o => { if (o.geometry) o.geometry.dispose(); for (const m of [].concat(o.material || [])) { if (m.map) m.map.dispose(); m.dispose(); } });
       G.clear();
-      const n = p.n, demi = p.largeur / 2, bordure = demi + 1.6, sol = this.ySol = Math.min(...p.h) - 0.15;
-      const pos = [], col = [], val = (q, i) => typeof q === 'function' ? q(i) : q;
-      const pt = (i, e, y) => [p.x[i] - p.dz[i] * e, p.h[i] + y, p.z[i] + p.dx[i] * e];
+      const n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = this.ySol = p.sol;
+      const pos = [], col = [], lisses = [], val = (q, i) => typeof q === 'function' ? q(i) : q; // lisses : [place, normale] des bandes à plat
+      const normale = i => { const t = Math.tan(p.pente[i]), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
+      const pt = (i, e, y) => [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i), p.z[i] + p.dx[i] * e];
       // Une bande le long de la piste, entre deux écarts (e, hauteur), fixes ou fonctions de i. couleur(i) nulle : morceau sauté.
       const bande = (e1, y1, e2, y2, couleur) => {
-        for (let i = 0; i < n; i++) {
+        for (let i = 0; i < (p.ouvert ? n - 1 : n); i++) {
           const c = p.trou[i] || p.trou[(i + 1) % n] ? null : couleur(i); if (!c) continue;
-          if (typeof e1 === 'number' && e1 > e2) [e1, y1, e2, y2] = [e2, y2, e1, y1]; // face vers le haut, sinon les ombres se trompent de côté
+          if (val(e1, i) > val(e2, i)) [e1, y1, e2, y2] = [e2, y2, e1, y1]; // face vers le haut, sinon les ombres se trompent de côté
           const s = (i + 1) % n, a = pt(i, val(e1, i), y1), b = pt(i, val(e2, i), y2), d = pt(s, val(e1, s), y1), f = pt(s, val(e2, s), y2);
+          if (val(e1, i) !== val(e2, i)) { const N = normale(i), M = normale(s); lisses.push([pos.length, [...N, ...N, ...M, ...N, ...M, ...M]]); }
           pos.push(...a, ...b, ...d, ...b, ...f, ...d); for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
         }
       };
       const gris = coul('#5a5d62'), gomme = coul('#484b50'), beton = coul('#c2c5c3'), flanc = coul('#7b858b'), blanc = coul('#ffffff'), rouge = coul('#d42a22');
       const lisse = Float64Array.from(p.courbe, (_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += p.courbe[(i + k + n) % n]; return s / 13; });
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
-      const ligne = i => S.borne(lisse[i] * p.largeur * 26, -demi * 0.6, demi * 0.6); // trace de gomme, vers l'intérieur des virages
-      const jaune = coul('#f5bb12'), tremplin = i => { for (let k = 1; k <= 7; k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return gris; };
-      bande(-demi, 0, demi, 0, tremplin); bande(i => ligne(i) - 1.5, 0.012, i => ligne(i) + 1.5, 0.012, () => gomme);
+      const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
+      const jaune = coul('#f5bb12'), terrains = [null, null, coul('#9c6a3c'), coul('#c4e9f7'), coul('#4a3a26')], tremplin = i => { for (let k = 1; k <= 7; k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
+      bande(moins(D), 0, D, 0, tremplin); bande(i => ligne(i) - 1.5, 0.012, i => ligne(i) + 1.5, 0.012, i => p.sols && p.sols[i] ? null : gomme);
+      const orange = coul('#ff7a00'), or = coul('#ffe14a'); // turbos : des bandes en travers de la plaque
+      if (p.turbos) for (let t = 0; t < Math.max(...p.turbos.map(q => q ? q.length : 0)); t++) { const q = i => p.turbos[i] && p.turbos[i][t], v = (i, c) => { const o = q(i) || q((i + n - 1) % n); return o ? S.borne(o[0] + c * o[1], -D(i), D(i)) : 0; }; bande(i => v(i, -1), 0.04, i => v(i, 1), 0.04, i => q(i) ? (i & 1 ? orange : or) : null); }
       for (const s of [-1, 1]) {
-        bande(s * (demi - 0.4), 0.025, s * (demi - 0.1), 0.025, () => blanc);
-        bande(s * (demi - 0.05), 0.05, s * (demi + 1.2), 0.07, vibreur);
-        bande(s * demi, -0.02, s * bordure, -0.02, () => beton);
-        bande(s * bordure, -0.02, s * bordure, -1.6, () => flanc);
+        const b = d => i => s * (D(i) + d);
+        bande(b(-0.4), 0.025, b(-0.1), 0.025, () => blanc);
+        bande(b(-0.05), 0.05, b(1.2), 0.07, vibreur);
+        bande(b(0), -0.02, b(1.6), -0.02, () => beton);
+        bande(b(1.6), -0.02, b(1.6), -1.6, () => flanc);
       }
-      bande(-bordure, -1.6, bordure, -1.6, i => p.h[i] - 1.6 > sol ? flanc : null);
+      bande(moins(B), -1.6, B, -1.6, i => p.h[i] - 1.6 > sol ? flanc : null);
       for (let k = 1; k <= 12; k++) { // cases de départ
-        const i = (n * 4 - k * 4) % n, e = k & 1 ? -demi * 0.45 : demi * 0.45, c = (u, w) => { const q = pt(i, e + u, 0.03); return [q[0] + p.dx[i] * w, q[1], q[2] + p.dz[i] * w]; };
+        const i = p.ouvert ? p.depart - k * 4 : (n * 4 - k * 4) % n; if (i < 0) break; const e = D(i) * (k & 1 ? -0.45 : 0.45), c = (u, w) => { const q = pt(i, e + u, 0.03); return [q[0] + p.dx[i] * w, q[1], q[2] + p.dz[i] * w]; };
         for (const [u1, w1, u2, w2] of [[-1.4, 0, 1.4, 0.25], [-1.4, -1.6, -1.2, 0], [1.2, -1.6, 1.4, 0]]) { pos.push(...c(u1, w1), ...c(u2, w1), ...c(u1, w2), ...c(u2, w1), ...c(u2, w2), ...c(u1, w2)); for (let j = 0; j < 6; j++) col.push(1, 1, 1); }
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); for (const [k, n] of lisses) g.attributes.normal.array.set(n, k);
       const route = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35 }), 'route', 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);')); route.receiveShadow = route.castShadow = true; G.add(route);
       // Piliers sous la route en hauteur, sauf là où ils tomberaient sur une autre portion
       const pil = [];
       for (let i = 0; i < n; i += 8) for (const s of [-1, 1]) {
-        const [x, , z] = pt(i, s * demi * 0.72, 0), H = p.h[i] - 1.5 - sol; if (H < 0.6 || p.trou[i]) continue;
-        let libre = true; for (let j = 0; j < n && libre; j++) if (p.h[j] < p.h[i] - 3 && Math.hypot(p.x[j] - x, p.z[j] - z) < demi + 3) libre = false;
+        const [x, y, z] = pt(i, s * D(i) * 0.72, 0), H = y - 1.5 - sol; if (H < 0.6 || p.trou[i]) continue;
+        let libre = true; for (let j = 0; j < n && libre; j++) if (p.h[j] < p.h[i] - 3 && Math.hypot(p.x[j] - x, p.z[j] - z) < D(j) + 3) libre = false;
         if (libre) pil.push([x, sol + H / 2, z, 0, 1, H, 1]);
       }
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil);
-      this.arche(0, 'ARRIVÉE', '#d42a22'); for (const k of [1, 2]) this.arche(p.controles[k], 'CHECKPOINT ' + k, '#1769c2');
+      if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1)); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02)); }
+      if (p.ouvert) this.arche(p.depart, 'DÉPART', '#0f7a35', false); this.arche(p.arrivee, 'ARRIVÉE', '#d42a22', true); p.controles.slice(1).forEach((i, k) => this.arche(i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
       const b = p.bornes; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]); this.stade(b);
       this.vue.pret = false;
     }
@@ -242,11 +248,11 @@
     // Zones de points, posées à plat sur la route : vertes si elles récompensent, rouges si elles punissent.
     zones(liste) {
       if (this.mZones) { this.s.remove(this.mZones); this.mZones.geometry.dispose(); this.mZones.material.dispose(); this.mZones = null; }
-      const p = this.p, pos = [], col = [], demi = p.largeur / 2, vert = coul('#17c553'), rouge = coul('#f0301a');
+      const p = this.p, pos = [], col = [], vert = coul('#17c553'), rouge = coul('#f0301a');
       const pres = (x, z, de, a) => { let m = de, d = Infinity; for (let i = de; i <= a; i++) { const j = (i + p.n * 9) % p.n, c = (p.x[j] - x) ** 2 + (p.z[j] - z) ** 2; if (c < d) { d = c; m = j; } } return m; };
       liste.forEach((q, k) => {
-        const m = pres(q.x, q.z, 0, p.n - 1), f = Math.ceil(q.r / p.pas) + 3; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
-        const pt = (x, z) => { const i = pres(x, z, m - f, m + f), e = S.borne(S.ecart(p, i, x, z), -demi, demi), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]; return [p.x[i] + p.dx[i] * l - p.dz[i] * e, p.h[i] + l * Math.tan(p.pente[i]) + 0.05 + k % 40 * 0.0005, p.z[i] + p.dz[i] * l + p.dx[i] * e]; };
+        const m = pres(q.x, q.z, 0, p.n - 1), f = Math.ceil(q.r / p.pas) + 3, demi = p.demi[m]; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
+        const pt = (x, z) => { const i = pres(x, z, m - f, m + f), e = S.borne(S.ecart(p, i, x, z), -demi, demi), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]; return [p.x[i] + p.dx[i] * l - p.dz[i] * e, p.h[i] + l * Math.tan(p.pente[i]) - (p.dev ? e * p.dev[i] : 0) + 0.05 + k % 40 * 0.0005, p.z[i] + p.dz[i] * l + p.dx[i] * e]; };
         const o = pt(q.x, q.z), t = Array.from({ length: 21 }, (_, j) => pt(q.x + Math.cos(j * Math.PI / 10) * q.r, q.z + Math.sin(j * Math.PI / 10) * q.r)), c = q.p > 0 ? vert : rouge;
         for (let j = 0; j < 20; j++) { pos.push(...o, ...t[j + 1], ...t[j]); for (let u = 0; u < 3; u++) col.push(c.r, c.g, c.b); }
       });
@@ -254,17 +260,17 @@
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       this.mZones = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); this.s.add(this.mZones);
     }
-    arche(i, mot, fond) {
+    arche(i, mot, fond, damier) { // damier : la ligne d'arrivée
       const p = this.p, t = document.createElement('canvas'); t.width = 1024; t.height = 128; const c = t.getContext('2d');
-      c.fillStyle = fond; c.fillRect(0, 0, 1024, 128); if (!i) for (const x of [0, 800]) for (let a = 0; a < 7; a++) for (let b = 0; b < 4; b++) { c.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; c.fillRect(x + a * 32, b * 32, 32, 32); }
+      c.fillStyle = fond; c.fillRect(0, 0, 1024, 128); if (damier) for (const x of [0, 800]) for (let a = 0; a < 7; a++) for (let b = 0; b < 4; b++) { c.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; c.fillRect(x + a * 32, b * 32, 32, 32); }
       c.fillStyle = '#fff'; c.font = '700 86px "Saira Semi Condensed", "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(mot, 512, 68);
       const tex = image(t);
-      const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: i ? fond : '#10222e' }), L = p.largeur + 2.4;
+      const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: damier ? '#10222e' : fond }), l = p.demi[i] * 2, L = l + 2.4;
       for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 8.4, 1.2), mat); m.position.set(s * (L / 2), 4.2, 0); m.castShadow = true; g.add(m); }
       const face = new THREE.MeshBasicMaterial({ map: tex }), ban = new THREE.Mesh(new THREE.BoxGeometry(L + 0.8, 2.2, 1.2), [mat, mat, mat, mat, face, face]); ban.position.y = 7.4; ban.castShadow = true; g.add(ban);
-      if (!i) { const d = document.createElement('canvas'); d.width = 256; d.height = 32; const k = d.getContext('2d'); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { k.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; k.fillRect(a * 16, b * 16, 16, 16); }
-        const dm = new THREE.Mesh(new THREE.PlaneGeometry(p.largeur, p.largeur / 8), new THREE.MeshLambertMaterial({ map: image(d) })); dm.rotation.x = -Math.PI / 2; dm.position.y = 0.06; dm.receiveShadow = true; g.add(dm); }
-      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); this.groupePiste.add(g);
+      if (damier) { const d = document.createElement('canvas'); d.width = 256; d.height = 32; const k = d.getContext('2d'); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { k.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; k.fillRect(a * 16, b * 16, 16, 16); }
+        const dm = new THREE.Mesh(new THREE.PlaneGeometry(l, l / 8), new THREE.MeshLambertMaterial({ map: image(d) })); dm.rotation.x = -Math.PI / 2; dm.position.y = 0.06; dm.receiveShadow = true; g.add(dm); }
+      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = Math.atan(p.dev[i]); this.groupePiste.add(g);
     }
 
     /* ---------- Voitures ---------- */
@@ -282,7 +288,7 @@
     // Position affichée d'une voiture ; une voiture sortie part en tête-à-queue et, si la route est haute, tombe sur l'herbe.
     place(v, f, monde, sortie) {
       const p = this.p, i = v.idx; let x = v.px + (v.x - v.px) * f, z = v.pz + (v.z - v.pz) * f, tour = 0;
-      let y = p.h[i] + ((x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]) * Math.tan(p.pente[i]);
+      let y = p.h[i] + ((x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]) * Math.tan(p.pente[i]); if (p.dev) y -= S.ecart(p, i, x, z) * p.dev[i];
       if (p.sauts) { y = v.py + (v.y - v.py) * f; if (v.mort) y = Math.max(this.ySol, v.y - 12 * (monde.t - v.mort) ** 2); }
       if (v.mort && v.sorti) {
         const t = monde.t - v.mort, k = 1 - Math.exp(-t * 1.8), l = v.v / 1.8 * k, u = 3 * 1.8 / Math.max(v.v, 0.1); // quitte la bordure après 3 m environ
@@ -293,11 +299,12 @@
     }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière
     voitures(monde, ordre, f, couleur) {
+      if (this.fleche) this.fleche.visible = false;
       const P = {}, n = Math.min(MAX, ordre.length); let k = 0;
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P);
-        const a = v.pa + (v.a - v.pa) * f + P.tour;
-        this.e.set(this.p.sauts && (v.vol || v.mort) ? (v.mort ? 0 : -0.7 * Math.atan2(v.vy, Math.max(v.v, 8))) : v.herbe ? 0 : -this.p.pente[v.idx] * Math.cos(P.tour), a, v.mort ? 0 : v.volant * Math.min(v.v, 40) * 0.0022);
+        const p = this.p, i = v.idx, a = v.pa + (v.a - v.pa) * f + P.tour, enlair = p.sauts && (v.vol || v.mort), b = p.dev && !enlair && !v.herbe ? Math.atan(p.dev[i]) : 0, t = b ? a - Math.atan2(p.dx[i], p.dz[i]) : 0; // b : dévers, t : angle de la voiture par rapport à la route
+        this.e.set(enlair ? (v.mort ? 0 : -0.7 * Math.atan2(v.vy, Math.max(v.v, 8))) : v.herbe ? 0 : -p.pente[i] * Math.cos(P.tour) - b * Math.sin(t), a, (v.mort ? 0 : v.volant * Math.min(v.v, 40) * 0.0022) + b * Math.cos(t));
         this.m.compose(this.v.set(P.x, P.y + 0.03 + (n - r) * 0.00015, P.z), this.q.setFromEuler(this.e), this.un);
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
         if (this.peinture) this.peinture.setColorAt(k, couleur(v, r));
@@ -305,12 +312,18 @@
       }
       for (const g of [this.peinture, this.sombre]) if (g) { g.count = k; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true; }
     }
+    // Pendant l'édition : pas de voitures, et une flèche au-dessus de ce qui est choisi (ou rien)
+    edition(q) {
+      for (const g of [this.peinture, this.sombre]) if (g) g.count = 0; this.lignes.visible = this.chocs.visible = false;
+      if (!this.fleche) { const g = new THREE.ConeGeometry(2.4, 6, 4); g.rotateX(Math.PI); this.fleche = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#ffc81e', toneMapped: false })); this.s.add(this.fleche); }
+      this.fleche.visible = !!q; if (q) this.fleche.position.set(q.x, q.y + 12, q.z);
+    }
     rayons(v, f, monde, visible) {
       this.lignes.visible = this.chocs.visible = visible; if (!visible) return;
       const P = this.place(v, f, monde, {}), a = v.pa + (v.a - v.pa) * f, L = this.lignes.geometry.attributes.position, C = this.chocs.geometry.attributes.position, an = v.cerveau.angles;
       an.forEach((b, i) => {
         const d = Sim.rayon(this.p, P.x, P.z, a - b), x = P.x + Math.sin(a - b) * d, z = P.z + Math.cos(a - b) * d;
-        let y = P.y + 0.6 + Math.tan(this.p.pente[v.idx]) * d * Math.cos(b); // suit la pente locale
+        let y = P.y + 0.6 + Math.tan(this.p.pente[v.idx]) * d * Math.cos(b) - (this.p.dev ? this.p.dev[v.idx] * d * Math.sin(b) : 0); // suit la pente et le dévers
         L.setXYZ(i * 2, P.x, P.y + 0.6, P.z); L.setXYZ(i * 2 + 1, x, y, z); C.setXYZ(i, x, y, z);
       });
       this.lignes.geometry.setDrawRange(0, an.length * 2); this.chocs.geometry.setDrawRange(0, an.length); L.needsUpdate = C.needsUpdate = true;
@@ -323,7 +336,7 @@
       V.cible.lerp(this.v.set(cible.x, cible.y, cible.z), k);
       let d = cap - V.cap; d = Math.atan2(Math.sin(d), Math.cos(d)); V.cap += d * (V.pret ? 1 - Math.exp(-dt * (mode === 'tete' ? 3 : 0.7)) : 1);
       V.pret = true;
-      const a = (fixe ? 0 : V.cap + Math.PI) + V.lacet, base = mode === 'stade' ? this.demiStade / 24 : fixe ? this.etendue * (1.16 / Math.min(1.25, this.cam.aspect)) / 24 : 1, D = V.dist * base;
+      const a = (fixe ? 0 : V.cap + Math.PI) + V.lacet, base = mode === 'stade' ? this.demiStade / 24 : fixe ? this.etendue * (1.16 / Math.min(1.25, this.cam.aspect)) / 24 : mode === 'point' ? 4 : 1, D = V.dist * base;
       this.cam.position.set(V.cible.x + Math.sin(a) * Math.cos(V.tangage) * D, V.cible.y + 1.5 + Math.sin(V.tangage) * D, V.cible.z + Math.cos(a) * Math.cos(V.tangage) * D);
       this.cam.position.y = Math.max(this.cam.position.y, this.ySol + 1.5); // jamais sous l'herbe
       this.ciel.position.copy(this.cam.position);
