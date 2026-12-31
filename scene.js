@@ -420,7 +420,12 @@
       this.cam.lookAt(V.cible.x, V.cible.y + 1.5, V.cible.z);
       this.ombre(V.cible, Math.min(fixe ? this.etendue * 0.6 : Math.max(60, D * 1.6), 320));
     }
-    // Caméra de l'éditeur : tourne autour du point { x, y, z } du terrain
+    // La vue du moment, au format de libre() : la visite commence là où on regardait
+    pose() {
+      const c = this.cam, d = c.getWorldDirection(new V3()), dist = this.poste.g.visible ? 15 : c.position.distanceTo(this.vue.cible), o = c.position;
+      return { x: o.x + d.x * dist, y: o.y + d.y * dist, z: o.z + d.z * dist, lacet: Math.atan2(-d.x, -d.z), tangage: S.borne(Math.asin(-d.y), 0.08, 1.5), dist };
+    }
+    // Caméra de l'éditeur et de la visite libre : tourne autour du point { x, y, z } du terrain
     libre(C) {
       this.optique(50, 1, false);
       const k = Math.cos(C.tangage) * C.dist, c = this.v.set(C.x, C.y, C.z); this.cam.position.set(C.x + Math.sin(C.lacet) * k, Math.max(this.ySol + 3, C.y + Math.sin(C.tangage) * C.dist), C.z + Math.cos(C.lacet) * k);
