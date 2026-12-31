@@ -77,6 +77,30 @@ for (const [k, min] of Object.entries({ cercle: 60, ovale: 60, carre: 60, rectan
   for (let i = 0; i < T.n; i++) for (let j = i + 20; j < T.n; j++) if (Math.hypot(T.x[i] - T.x[j], T.z[i] - T.z[j]) < 3) { ponts++; assert(Math.abs(T.h[i] - T.h[j]) > 5, k + ' : croisement au même niveau'); } assert(ponts > 0, k + ' : pas de pont');
 }
 
+// Morceaux détachés : une pièce ne se lie que si on l'approche, d'un bout ou du milieu d'une route
+{ const o = { largeur: 14, doux: true }, A = { points: debut, c0: 0, c1: 0 }, pa = plat(debut, { doux: true }), virer = P => D.virage(P, { angle: 90, rayon: 50 }), pose = (f, x, z, tour, libres = [], C = A, p = pa) => { const F = D.bloc(f, x, z, tour), v = D.viser(F, C, p, libres, x, z); return { F, v, r: v && v.bout && D.lier(C, libres, F, v, o) }; };
+  assert.strictEqual(pose(virer, 200, 90, 0).v, null, 'loin : détachée'); let { v, r } = pose(virer, -20, 122, 0); assert.deepStrictEqual(v, { bout: [-1, 1], inv: false });
+  assert.deepStrictEqual(r.points.slice(0, 4).map(q => q.slice(0, 2)), debut.map(q => q.slice(0, 2)), 'le circuit ne bouge pas'); f = r.points[r.points.length - 1]; pres(f[0], -50, 0.3, 'x'); pres(f[1], 140, 0.3, 'z'); assert(!r.ferme && r.de === 3 && r.a === r.points.length - 1);
+  r = pose(P => D.ligne(P, { longueur: 80, montee: 10 }), 0, -45, 0).r; assert(r.devant > 0 && r.points[r.points.length - 1][1] === 90 && r.points[0][2] === 0, 'devant le départ'); pres(r.points[0][1], -80, 0.3, 'devant');
+  ({ v, r } = pose(virer, 25, 118, -90)); assert(v.inv, 'à l\'envers'); f = r.points[r.points.length - 1]; pres(Math.abs(f[0]), 50, 0.4, 'pièce retournée');
+  const trou = pose(P => D.relief(P, D.PROFILS.tremplin({ hauteur: 5, trou: 40 })), 0, 135, 180); assert(!trou.v || !trou.v.inv, 'un saut ne se retourne pas');
+  const L1 = D.bloc(P => D.ligne(P, { longueur: 80 }), 0, 220, 0), entre = pose(P => D.ligne(P, { longueur: 80 }), 0, 131, 0, [L1]); assert.strictEqual(entre.r.libres.length, 0, 'le morceau suivant se lie aussi'); pres(entre.r.points[entre.r.points.length - 1][1], 260, 0.3, 'bout');
+  const deux = pose(virer, 0, 262, 0, [L1], null, pa); assert(deux.v.bout[0] === 0 && deux.r.points[0][1] === L1.points[0][1], 'deux morceaux ensemble');
+  const boucle = D.virage(D.ligne(D.virage(debut, { angle: 180, rayon: 50 }), { longueur: 90 }), { angle: 90, rayon: 50 }), t = D.lier({ points: boucle, c0: 0, c1: -1.5 * Math.PI }, [], D.bloc(virer), { bout: [-1, 1], inv: false }, o); assert(t.ferme, 'la boucle se ferme'); assert.strictEqual(rouler(S.creerPiste(t.points, 14, false, { doux: true, elements: [] }), { gaz: v => v.v < 14 ? 1 : 0, duree: 90 }).v.tours, 1, 'boucle fermée roulable');
+  assert(D.viser(D.bloc(virer, pg.x[100] + 10, pg.z[100], 0), null, pg, [], pg.x[100] + 10, pg.z[100]).pres, 'contre une boucle');
+  const bas = D.bloc(P => D.ligne(P, { longueur: 80, montee: -20 })); assert.strictEqual(bas.points[0][2], 20, 'une descente part d\'en haut'); assert.strictEqual(bas.points[bas.points.length - 1][2], 0);
+  assert.strictEqual(D.lireLibres([bas, null, { points: [[0, 0]] }, { points: [[0, 'a'], [1, 1]], c0: 0, c1: 0 }]).length, 1); const pl = D.pisteLibre(bas, 14, 5); pres(pl.h[pl.depart], 25, 0.5, 'posée sur le sol'); }
+
+// Pièces composées et nouveaux reliefs : des routes sans virage trop serré, qu'une voiture peut faire
+for (const [k, o] of Object.entries({ vrille: { angle: 40, longueur: 160 }, escargot: { rayon: 75, tours: 1.75, montee: 16 }, serpentin: { nombre: 4, longueur: 40, rayon: 20 }, resserre: { rayon: 25 }, decale: { angle: 35, rayon: 45 }, escalier: { nombre: 3, montee: 4 }, retrecie: { longueur: 60, largeur: 7 }, sautVirage: { trou: 30, hauteur: 5, angle: 45, rayon: 60 } })) for (const s of [1, -1]) {
+  const saut = k === 'sautVirage', p = plat(D.ligne(D.composees[k](D.ligne(debut, { longueur: 100 }), o, s), { longueur: 60 }), { doux: true }, saut); assert(!p.tropSerre, k + ' trop serré');
+  assert([9, 14, 20, 24, 28, 32].some(x => rouler(p, { gaz: v => v.v < x ? 1 : -0.2, duree: 200 }).v.tours === 1), k + ' roulable');
+}
+for (const [k, o] of Object.entries({ sauts: { hauteur: 4, trou: 30, nombre: 3 }, perche: { hauteur: 7, trou: 35, longueur: 40 }, falaise: { hauteur: 14, trou: 60 }, pont: { hauteur: 8, longueur: 60 }, montagnes: { hauteur: 14 } })) {
+  const p = plat(D.ligne(D.relief(D.ligne(debut, { longueur: 150 }), D.PROFILS[k](o)), { longueur: 80 }), { doux: true }, true); assert(D.sauts(p).every(s => s.vitesse < 216), k + ' : saut possible');
+  assert([15, 25, 30, 35, 40, 45, 50, 58].some(x => rouler(p, { gaz: v => v.v < x ? 1 : -0.2, duree: 120 }).v.tours === 1), k + ' roulable');
+}
+
 // Trait à main levée, relecture
 const rond = Array.from({ length: 200 }, (_, j) => [Math.sin(j / 200 * 6.283) * 80, Math.cos(j / 200 * 6.283) * 80]); let t = D.tracer(rond); assert(!t.ouvert && !S.creerPiste(t.points, 14).tropSerre); t = D.tracer(rond.slice(0, 100)); assert(t.ouvert); assert.throws(() => D.tracer(rond.slice(0, 5)), /court/);
 assert.strictEqual(D.lirePoints([[0, 0], [1, 1], [2, 2]]), null); assert.strictEqual(D.lirePoints(debut.map(q => [...q, 9]))[0][3], 0); assert.deepStrictEqual(D.lireElements([{ t: 'x', u: 1 }, { t: 'toString', u: 1 }, { t: 'bloc', u: 1, l: 99 }, null]), [{ t: 'bloc', u: 1, e: 0, l: 12 }]); assert.strictEqual(D.lireElements(undefined), null);
