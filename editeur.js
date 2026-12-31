@@ -426,7 +426,7 @@
   }
   /* Départ et arrivée sur deux routes pas reliées. c : le circuit, la route du départ en premier (Ed.rentrer), l'arrivée sur une de c.libres.
      Rend la course entière, à donner à creerPiste : { points, elements, liens, libres (les routes qui restent à part), pris (celles de c.libres qui en font partie), tournes (celles prises à l'envers) }, ou null si les deux lignes ne sont pas sur deux routes.
-     Entre les deux, la course passe par les routes qui portent un checkpoint, la plus proche d'abord. Rien n'est modifié dans c. */
+     Entre les deux, la course passe par les routes qui portent un checkpoint, la plus proche d'abord. Sans checkpoint, aucun n'est ajouté : les voitures peuvent filer droit vers l'arrivée. Rien n'est modifié dans c. */
   function enchainer(c) {
     const a = (t, F) => objets(F).find(q => q.t === t); if (!c.pose || c.vide || !a('depart', c) || a('arrivee', c)) return null; const der = c.libres.find(F => a('arrivee', F)); if (!der) return null;
     const piste = (P, ouvert) => S.creerPiste(P, c.largeur, true, { ouvert, doux: true, bords: true, elements: [], trace: true }), tournes = [];
@@ -446,11 +446,10 @@
       L.push(R);
     }
     function loinDe(F) { const e = bout(R); return Math.min(...(F.boucle ? F.points : [tete(F), bout(F)]).map(q => ecartXZ(q, e))); }
-    const liens = [], n0 = L[0].points.length; let points = [], elements = []; L.forEach((R, k) => {
+    const liens = []; let points = [], elements = []; L.forEach((R, k) => {
       const P = R.points.map(q => q.slice()); if (k < L.length - 1) { const z = P[P.length - 1]; while (z.length < 4) z.push(0); z[3] = 1; }
       elements.push(...decaler(R.elements, points.length)); points.push(...P); if (k < L.length - 1) liens.push(points.length - 1);
     });
-    if (!elements.some(q => q.t === 'cp')) elements.push({ t: 'cp', u: n0 - 1.25, e: 0, l: 0 }); // sans aucun checkpoint, un seul au bout de la première route : il faut la faire avant de passer à la suivante. Un de plus au début de la suivante a été essayé : les IA apprennent moins bien
     return { points, elements, liens, libres: c.libres.filter(F => !pris.includes(F)), pris, tournes, ouvert: true, pose: true, doux: true, bords: true, sauts: true };
   }
   // p : la piste de la course entière. Une phrase pour chaque route qu'on ne peut atteindre ni par l'herbe, ni par un saut.
