@@ -15,4 +15,10 @@ for (const sauts of [false, true]) {
   assert.strictEqual(un.b.temps, un.v.arrivee); assert(vite.v.arrivee < un.v.arrivee && vite.b.distance + vite.b.avance > un.b.distance + un.b.avance, 'plus tôt arrivée, plus de points');
 }
 const p = S.creerPiste(rond, 14); assert.strictEqual(S.dureeAuto(p), S.dureeAuto(p, 1)); assert(S.dureeAuto(p, 10) > S.dureeAuto(p, 1));
+
+// Le tour record se rejoue à l'identique, et une voiture qui ne passe plus sous un checkpoint ne le finit pas : le site s'en sert pour vérifier le record au démarrage.
+{ const c = S.cerveauNeuf(7, 8), piloter = cote => v => ({ volant: S.borne((cote - v.ecart) * 0.05 + v.virages[0] * 3, -1, 1), gaz: v.vitesse < 50 ? 1 : 0 }), q = S.creerPiste(rond, 14, true), o = { duree: 90, piloter: piloter(0) };
+  const m = new S.Monde(q, S.AUTO, [c], o), v = m.voitures[0]; while (!m.fini) m.pas(); assert(v.numeroMeilleur, 'elle fait un tour');
+  assert.strictEqual(S.rejouer(q, S.AUTO, c, v.numeroMeilleur, o), v.meilleurTour); assert.strictEqual(S.rejouer(q, S.AUTO, c, 2, { ...o, tours: 1 }), 0);
+  assert.strictEqual(S.rejouer(q, S.AUTO, c, 1, { ...o, piloter: () => ({ volant: 0, gaz: 1 }) }), 0, 'tout droit, elle ne finit pas'); }
 console.log('OK');
