@@ -328,10 +328,10 @@
     return parts;
   }
 
-  // options : { duree, tours, course, repeche, piloter, zones }. tours, hors course : la voiture s'arrête une fois ses tours finis
+  // options : { duree, tours, course, repeche, piloter, zones }. tours, hors course : la voiture s'arrête une fois ses tours finis. Départ et arrivée séparés : toujours un seul passage, l'arrivée est la fin
   class Monde {
     constructor(piste, auto, cerveaux, options = {}) {
-      Object.assign(this, { piste, auto, o: options, t: 0, tic: 0, fini: false });
+      Object.assign(this, { piste, auto, o: piste.ouvert ? { ...options, tours: 1 } : options, t: 0, tic: 0, fini: false });
       this.entree = new Float64Array(64); this.R = { s: 0, c: 1, fx: 0, fy: 0, fz: 1, rx: -1, ry: 0, rz: 0, dx: 0, dy: 0, dz: 1, ey: 0 }; this.L = new Float64Array(40); const D = piste.depart;
       const Z = this.zones = options.zones && options.zones.length ? options.zones : null; if (Z) this.parts = rangerZones(piste, Z);
       this.voitures = cerveaux.map((c, i) => {
@@ -438,11 +438,7 @@
       v.tours++; const tour = v.tTour - apres;
       v.dernierTour = tour; v.tTour = apres; if (!v.meilleurTour || tour < v.meilleurTour) { v.meilleurTour = tour; v.numeroMeilleur = v.tours; }
       if (this.o.tours && v.tours >= this.o.tours && !v.arrivee) v.arrivee = this.t - apres;
-      if (v.arrivee && (this.piste.ouvert || !this.o.course)) { v.bloque = Infinity; return; }
-      if (!this.piste.ouvert) return; // départ et arrivée séparés : elle attend à l'arrivée d'une course, sinon elle repart aussitôt du départ
-      const p = this.piste, i = p.depart;
-      Object.assign(v, { x: p.x[i], px: p.x[i], z: p.z[i], pz: p.z[i], y: p.h[i], py: p.h[i], vol: false, herbe: false, annexe: null, idx: i, v: 0, volant: 0, glisse: 0, turbo: 0, tTour: 0, dist: v.tours * p.L });
-      v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); this.asseoir(v);
+      if (v.arrivee && (this.piste.ouvert || !this.o.course)) { v.bloque = Infinity; }
     }
     heurter(v, i) { // un bloc de 2 m de haut : on peut sauter par-dessus
       const p = this.piste, l = p.pres[i]; if (l) for (const b of l) if (b.raide ? (v.x - b.x) ** 2 + (v.y - b.y) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 : (v.x - b.x) ** 2 + (v.z - b.z) ** 2 < (b.r + 0.9) ** 2 && (!p.sauts || v.y < b.y + 2 && v.y > b.y - 3)) return true;
