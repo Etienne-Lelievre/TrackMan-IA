@@ -41,7 +41,7 @@
       <button id="bFini">Quitter</button><button id="bNeuf">Nouveau</button><button id="bCircuits">Circuits</button>
       <form id="fCircuit"><input id="nomCircuit" aria-label="Nom du circuit" placeholder="Nom du circuit" maxlength="40"><button>Enregistrer</button></form>
       <button id="bAnnuler">Annuler</button><button id="bRefaire">Rétablir</button><button id="bOptions">Options</button><button id="bAide" aria-label="Aide">?</button>
-      <button id="bConduire" class="fort">Conduire</button><button id="bTester" class="fort">Lancer les IA</button>
+      <button id="bPoser" class="fort" hidden>Poser le départ</button><button id="bConduire" class="fort">Conduire</button><button id="bTester" class="fort">Lancer les IA</button>
     </div>
     <div id="cartes">
       <ul id="alerte" role="status" hidden></ul>
@@ -64,7 +64,7 @@
       </div>
       <div id="aide" class="carte" hidden>
         <h3>Construire un circuit</h3>
-        <ol><li><b>Pose des pièces.</b> Attrape une image en bas et glisse-la dans l'herbe : elle y reste, détachée. Approche-la d'une route pour qu'elle s'y lie, ou coupe l'aimant pour la laisser à part.</li><li><b>Va plus vite.</b> Clique le + au bout de la route : ensuite, chaque pièce cliquée s'ajoute à la suite.</li><li><b>Retouche.</b> Clique un endroit de la route. Glisse-le pour le déplacer, la flèche bleue pour monter, un rond vert pour incliner.</li><li><b>Saute.</b> Les deux ronds blancs et violets sont les bords d'un saut : glisse, tourne ou monte chacun comme tu veux.</li><li><b>Essaie.</b> Conduis toi-même, ou lance les IA.</li></ol>
+        <ol><li><b>Pose des pièces.</b> Attrape une image en bas et glisse-la dans l'herbe : elle y reste, détachée. Approche-la d'une route pour qu'elle s'y lie, ou coupe l'aimant pour la laisser à part.</li><li><b>Va plus vite.</b> Clique le + au bout de la route : ensuite, chaque pièce cliquée s'ajoute à la suite.</li><li><b>Retouche.</b> Clique un endroit de la route. Glisse-le pour le déplacer, la flèche bleue pour monter, un rond vert pour incliner.</li><li><b>Saute.</b> Les deux ronds blancs et violets sont les bords d'un saut : glisse, tourne ou monte chacun comme tu veux.</li><li><b>Termine.</b> Quand la route te plaît, pose le départ puis l'arrivée dessus : le circuit est prêt. Sur une boucle, le départ suffit.</li><li><b>Essaie.</b> Conduis toi-même, ou lance les IA.</li></ol>
         <p class="note">Glisser l'herbe déplace la vue, le clic droit la tourne, la molette zoome. Suppr enlève, Ctrl+Z annule, Échap lâche l'outil. Pendant que tu glisses une pièce, la molette ou R la fait tourner. R tourne aussi un turbo, un réacteur, un mur ou le bord d'un saut choisi.</p>
         <button id="bCompris" class="fort">Compris</button>
       </div>
