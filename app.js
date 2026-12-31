@@ -44,7 +44,7 @@ ${CORPS}}
 
 /* ---------- État ---------- */
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
-  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false, toursIA: 0, touches: false, touchesToi: true, libres: [] }; // touches, touchesToi : les IA, la personne, conduisent aux touches (tout ou rien) ou au volant (progressif). toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
+  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false, toursIA: 0, touches: false, touchesToi: true }; // touches, touchesToi : les IA, la personne, conduisent aux touches (tout ou rien) ou au volant (progressif). toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
 const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
 const lireTours = n => S.borne(Math.round(+n) || 0, 0, 10); E.toursIA = lireTours(E.toursIA);
@@ -556,7 +556,7 @@ function taillerForme(k) { const d = PIECES[k]; if (d && d.forme && d.grand !== 
 const valeurs = Object.fromEntries(Object.entries(PIECES).map(([k, p]) => [k, Object.fromEntries(Object.entries(p.r).map(([c, r]) => [c, r[1]]))]));
 // Les morceaux détachés d'un circuit enregistré : { points, c0, c1, nom, o }, o étant les réglages de la pièce.
 const lireLibres = l => Ed.lireLibres(l).map(F => { const d = Object.hasOwn(PIECES, F.nom) && PIECES[F.nom], o = {}; if (!d || d.sol !== undefined) return { ...F, nom: 'assemblage', o }; for (const [c, r] of Object.entries(d.r)) o[c] = Number.isFinite(F.o[c]) ? S.borne(F.o[c], r[2], r[3]) : r[1]; return { ...F, o }; });
-E.libres = lireLibres(E.libres);
+DEFAUT.libres = []; E.libres = lireLibres(E.libres);
 const source = (nom, o) => PIECES[nom].f ? P => PIECES[nom].f(P, o) : P => Ed.relief(P, Ed.PROFILS[PIECES[nom].profil || nom](o)); // la pièce, au bout d'une route
 const commeBloc = (p = piste) => E.ouvert ? { points: E.points, c0: Math.atan2(p.dx[p.depart], p.dz[p.depart]), c1: Ed.capFinal(E.points) } : null;
 const trouer = r => { if (E.points.some(q => q[3] === 1)) E.sauts ||= true; return r; };
@@ -699,8 +699,8 @@ function conseil() {
 /* Les morceaux détachés : dessinés dans la vue, sans que les voitures y roulent */
 let pistesLibres = [], libresDe = null, libresSol = 0;
 function voirLibres(p = piste) {
-  const l = E.libres, sol = p.sol + 0.15; if (l === libresDe && Math.abs(sol - libresSol) < 0.01) return; if (!l.length && !pistesLibres.length) { libresDe = l; return; }
-  libresDe = l; libresSol = sol; pistesLibres = l.map(F => Ed.pisteLibre(F, E.largeur, sol)); scene.libres(pistesLibres);
+  const l = E.libres, sol = Math.min(...p.points.map(q => q[2] || 0)); if (l === libresDe && Math.abs(sol - libresSol) < 0.01) return; if (!l.length && !pistesLibres.length) { libresDe = l; return; }
+  libresDe = l; libresSol = sol; pistesLibres = l.map(F => Ed.pisteLibre(F, E.largeur, sol, p.sol)); scene.libres(pistesLibres);
 }
 function choisirLibre(n) { // redevient la dernière pièce posée : on peut la régler, la glisser ou l'enlever
   const F = E.libres[n], Q = F.points, m = j => { const v = Q.map(q => q[j]); return (Math.min(...v) + Math.max(...v)) / 2; }; E.libres = E.libres.filter((_, i) => i !== n); const avant = photo(); E.libres = [...E.libres, F];
