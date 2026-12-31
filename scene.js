@@ -218,25 +218,13 @@
       const route = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35 }), 'route', BITUME)); route.receiveShadow = route.castShadow = true; G.add(route);
       if (tp.length) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3)); g.setAttribute('lieu', new THREE.Float32BufferAttribute(tl, 2)); g.setAttribute('demi', new THREE.Float32BufferAttribute(td, 2));
-        const m = new THREE.Mesh(g, this.matTurbo); m.receiveShadow = true; G.add(m); this.rampes(p, i0, i1, pt, G);
+        const m = new THREE.Mesh(g, this.matTurbo); m.receiveShadow = true; G.add(m);
       }
       const pil = S.piliers(p, i0, Math.min(n, i1 + 1)).map(([x, z, y]) => [x, (sol + y) / 2, z, 0, 1, y - sol, 1]);
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil, null, G);
       if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
       if (!nu) { if (p.ouvert) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
-    // Le long de chaque turbo, deux petites bordures rouges et blanches posées sur la route, qui suivent sa pente.
-    rampes(p, i0, i1, pt, G) {
-      const pos = [], nor = [], col = [], rouge = coul('#d42a22'), blanc = coul('#ffffff'), sur = (x, z, q) => { // le point de la route sous (x, z), ou null
-        for (let k = -20; k <= 20; k++) { const i = p.ouvert ? q.i + k : (q.i + k + p.n) % p.n, s = p.ouvert ? i + 1 : (i + 1) % p.n; if (i < i0 || i >= i1 || s >= p.n || p.trou[i] || p.trou[s]) continue; const u = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], v = (x - p.x[s]) * p.dx[s] + (z - p.z[s]) * p.dz[s]; if (u < 0 || v > 0 || u - v > 8) continue; const e = S.ecart(p, i, x, z); return Math.abs(e) < p.demi[i] ? pt(i, e, 0)[1] + (pt(s, e, 0)[1] - pt(i, e, 0)[1]) * u / (u - v || 1) : null; } return null; };
-      for (const q of p.plaques) for (const c of [-1, 1]) for (let k = 0; k < 6; k++) {
-        const B = [0, 1].map(t => { const l = q.long * ((k + t) / 3 - 1), w = [-1, 1].map(b => { const e = c * (q.l + 0.1) + b * 0.24, x = q.x + q.dx * l - q.dz * e, z = q.z + q.dz * l + q.dx * e; return [x, sur(x, z, q), z]; }); return w; });
-        if (B.flat().some(v => v[1] === null)) continue; const [[a, b], [d, f]] = B, h = k & 1 ? blanc : rouge, haut = v => [v[0], v[1] + 0.1, v[2]], face = (a, b, c, d) => { const u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; pos.push(...a, ...b, ...c, ...b, ...d, ...c); for (let k = 0; k < 6; k++) { const s = n[1] < 0 ? -l : l; nor.push(n[0] / s, n[1] / s, n[2] / s); col.push(h.r, h.g, h.b); } };
-        face(haut(a), haut(b), haut(d), haut(f)); face(a, haut(a), d, haut(d)); face(b, haut(b), f, haut(f)); face(a, haut(a), b, haut(b)); face(d, haut(d), f, haut(f));
-      }
-      if (!pos.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); const m = new THREE.Mesh(g, this.matRampe); m.castShadow = m.receiveShadow = true; G.add(m);
-    }
-    get matRampe() { return this._rampe ||= new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35 }); }
     get matTurbo() { // de la peinture sur la route, même matière et même grain qu'elle : fond orange, cadre et flèches blancs
       if (this._turbo) return this._turbo; const m = grain(new THREE.MeshStandardMaterial({ color: '#f25500', side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 'turbo', `
         vec2 a=abs(vLieu),b=a-vDemi+.5;float r=length(max(b,0.))+min(max(b.x,b.y),0.)-.5,f=min(.3,.6*(fwidth(vLieu.x)+fwidth(vLieu.y)));if(r>0.)discard;
