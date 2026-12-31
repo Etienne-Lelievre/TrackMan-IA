@@ -300,8 +300,8 @@
       const cadre = new THREE.MeshLambertMaterial({ color: '#222b31' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, fog: false, toneMapped: false });
       for (const [x, z, a] of [[cx, cz - B - 36, 0], [cx, cz + B + 36, Math.PI], [cx - A - 36, cz, Math.PI / 2], [cx + A + 36, cz, -Math.PI / 2]]) { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(92, 40, 3), cadre), d = new THREE.Mesh(new THREE.PlaneGeometry(89, 38), dalle); d.position.z = 1.6; g.add(f, d); g.position.set(x, y0 + 59, z); g.rotation.y = a; G.add(g); }
       this.tableau(...(this.lignesEcran || ['IA CIRCUIT', '']));
-      // Dehors : de l'herbe jusqu'à l'horizon, rien d'autre
-      const pre = new THREE.Mesh(new THREE.CircleGeometry(4500, 64), grain(new THREE.MeshLambertMaterial({ color: '#7d9455' }), 'pre', 'diffuseColor.rgb*=.62+.42*bruit(q*.006)+.3*bruit(q*.03)+.14*bruit(q*.2);diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.35,1.12,.7),smoothstep(.5,.8,bruit(q*.004+9.)));'));
+      // Dehors : de l'herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
+      const pre = new THREE.Mesh(new THREE.CircleGeometry(4500, 64), grain(new THREE.MeshLambertMaterial({ color: '#7d9455', polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', 'diffuseColor.rgb*=.62+.42*bruit(q*.006)+.3*bruit(q*.03)+.14*bruit(q*.2);diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.35,1.12,.7),smoothstep(.5,.8,bruit(q*.004+9.)));'));
       pre.rotation.x = -Math.PI / 2; pre.position.set(cx, y0 - 0.6, cz); G.add(pre);
     }
     tableau(haut, bas) {
