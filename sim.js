@@ -14,7 +14,7 @@
   // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut décoller, quitter la route et retomber plus loin, comme dans Trackmania. 
   // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite), largeur (0 : celle du circuit)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
-  // o.doux : voir plus bas.
+  // o.doux : voir plus bas. o.trace : seulement la forme de la route, sans la grille des rayons (bien plus rapide, pour l'éditeur) : aucune voiture ne peut y rouler.
   // o.elements : [{ t: 'cp' | 'turbo' | 'bloc', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m) }]. Absent : deux checkpoints aux tiers.
   function creerPiste(points, largeur, sauts = false, o = {}) {
     const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
@@ -68,8 +68,8 @@
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < n; i++) { x0 = Math.min(x0, x[i]); x1 = Math.max(x1, x[i]); z0 = Math.min(z0, z[i]); z1 = Math.max(z1, z[i]); }
     x0 = Math.floor(x0) - m - 1; z0 = Math.floor(z0) - m - 1;
-    const W = Math.ceil(x1) + m + 2 - x0, H = Math.ceil(z1) + m + 2 - z0, grille = new Float32Array(W * H).fill(-3);
-    for (let i = 0; i < (ouvert ? n - 1 : n); i++) {
+    const W = Math.ceil(x1) + m + 2 - x0, H = Math.ceil(z1) + m + 2 - z0, grille = o.trace ? null : new Float32Array(W * H).fill(-3);
+    if (grille) for (let i = 0; i < (ouvert ? n - 1 : n); i++) {
       const s = (i + 1) % n, ex = x[s] - x[i], ez = z[s] - z[i], l2 = ex * ex + ez * ez || 1;
       const ca = Math.round(x[i] - x0), cb = Math.round(z[i] - z0);
       for (let b = cb - m; b <= cb + m; b++) for (let a = ca - m; a <= ca + m; a++) {
@@ -80,7 +80,7 @@
       }
     }
     let cases = null; // pour retrouver la route sous une voiture en vol : morceaux de piste par case de 8 m
-    if (sauts) {
+    if (sauts && grille) {
       cases = new Map();
       for (let i = 0; i < n; i++) if (!trou[i]) for (let a = Math.floor((x[i] - demi[i] - 7) / 8); a <= Math.floor((x[i] + demi[i] + 7) / 8); a++) for (let b = Math.floor((z[i] - demi[i] - 7) / 8); b <= Math.floor((z[i] + demi[i] + 7) / 8); b++) { const k = a * 4096 + b; if (cases.has(k)) cases.get(k).push(i); else cases.set(k, [i]); }
     }
@@ -93,7 +93,7 @@
       if (q.t === 'bloc') blocs.push({ i, x: x[i] - dz[i] * e, z: z[i] + dx[i] * e, y: h[i] - e * dev[i], r: q.l / 2 });
     }
     let pres = null; // blocs à regarder depuis chaque morceau ; les rayons les voient comme un bord
-    if (blocs.length) {
+    if (blocs.length && grille) {
       pres = Array.from({ length: n }, () => null);
       for (const b of blocs) {
         for (let k = -6 - Math.ceil(b.r / pas); k <= 6 + b.r / pas; k++) { const j = ouvert ? borne(b.i + k, 0, n - 1) : (b.i + k + n) % n; if (!(pres[j] ||= []).includes(b)) pres[j].push(b); }

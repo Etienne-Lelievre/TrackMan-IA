@@ -163,16 +163,22 @@
     }
 
     /* ---------- Piste ---------- */
-    vider(G) { G.traverse(o => { if (o.geometry) o.geometry.dispose(); for (const m of [].concat(o.material || [])) { if (m.map) m.map.dispose(); m.dispose(); } }); G.clear(); }
+    // Les matières ne sont pas libérées exprès : three.js jetterait leur programme et le recompilerait à chaque retouche du circuit.
+    vider(G) { G.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) if (m.map) m.map.dispose(); }); G.clear(); }
     piste(p, edite) { // edite : pendant l'édition, le stade ne bouge pas tant que le circuit y tient
-      this.p = p; const G = this.groupePiste; this.vider(G);
-      const n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = this.ySol = p.sol;
+      this.p = p; this.ySol = p.sol; this.vider(this.groupePiste); this.route(p, this.groupePiste);
+      const b = p.bornes, sol = p.sol; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]);
+      const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
+      this.vue.pret = false;
+    }
+    route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
+      const i0 = nu ? p.depart : 0, i1 = nu ? p.arrivee : p.ouvert ? p.n - 1 : p.n, n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = p.sol;
       const pos = [], col = [], lisses = [], val = (q, i) => typeof q === 'function' ? q(i) : q; // lisses : [place, normale] des bandes à plat
       const normale = i => { const t = Math.tan(p.pente[i]), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
       const pt = (i, e, y) => [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i), p.z[i] + p.dx[i] * e];
       // Une bande le long de la piste, entre deux écarts (e, hauteur), fixes ou fonctions de i. couleur(i) nulle : morceau sauté.
       const bande = (e1, y1, e2, y2, couleur) => {
-        for (let i = 0; i < (p.ouvert ? n - 1 : n); i++) {
+        for (let i = i0; i < i1; i++) {
           const c = p.trou[i] || p.trou[(i + 1) % n] ? null : couleur(i); if (!c) continue;
           if (val(e1, i) > val(e2, i)) [e1, y1, e2, y2] = [e2, y2, e1, y1]; // face vers le haut, sinon les ombres se trompent de côté
           const s = (i + 1) % n, a = pt(i, val(e1, i), y1), b = pt(i, val(e2, i), y2), d = pt(s, val(e1, s), y1), f = pt(s, val(e2, s), y2);
@@ -196,7 +202,7 @@
         bande(b(1.6), -0.02, b(1.6), -1.6, () => flanc);
       }
       bande(moins(B), -1.6, B, -1.6, i => p.h[i] - 1.6 > sol ? flanc : null);
-      for (let k = 1; k <= 12; k++) { // cases de départ
+      for (let k = 1; k <= 12 && !nu; k++) { // cases de départ
         const i = p.ouvert ? p.depart - k * 4 : (n * 4 - k * 4) % n; if (i < 0) break; const e = D(i) * (k & 1 ? -0.45 : 0.45), c = (u, w) => { const q = pt(i, e + u, 0.03); return [q[0] + p.dx[i] * w, q[1], q[2] + p.dz[i] * w]; };
         for (const [u1, w1, u2, w2] of [[-1.4, 0, 1.4, 0.25], [-1.4, -1.6, -1.2, 0], [1.2, -1.6, 1.4, 0]]) { pos.push(...c(u1, w1), ...c(u2, w1), ...c(u1, w2), ...c(u2, w1), ...c(u2, w2), ...c(u1, w2)); for (let j = 0; j < 6; j++) col.push(1, 1, 1); }
       }
@@ -205,17 +211,14 @@
       const route = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35 }), 'route', 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);')); route.receiveShadow = route.castShadow = true; G.add(route);
       // Piliers sous la route en hauteur, sauf là où ils tomberaient sur une autre portion
       const pil = [];
-      for (let i = 0; i < n; i += 8) for (const s of [-1, 1]) {
+      for (let i = i0; i < Math.min(n, i1 + 1); i += 8) for (const s of [-1, 1]) {
         const [x, y, z] = pt(i, s * D(i) * 0.72, 0), H = y - 1.5 - sol; if (H < 0.6 || p.trou[i]) continue;
         let libre = true; for (let j = 0; j < n && libre; j++) if (p.h[j] < p.h[i] - 3 && Math.hypot(p.x[j] - x, p.z[j] - z) < D(j) + 3) libre = false;
         if (libre) pil.push([x, sol + H / 2, z, 0, 1, H, 1]);
       }
-      this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil);
-      if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1)); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02)); }
-      if (p.ouvert) this.arche(p.depart, 'DÉPART', '#0f7a35', false); this.arche(p.arrivee, 'ARRIVÉE', '#d42a22', true); p.controles.slice(1).forEach((i, k) => this.arche(i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
-      const b = p.bornes; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]);
-      const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
-      this.vue.pret = false;
+      this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil, null, G);
+      if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
+      if (!nu) { if (p.ouvert) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
     rangerStade(force) { if (!force && !this.stadeVieux) return; this.stadeVieux = false; this.vider(this.groupeStade); this.bStade = { b: this.p.bornes, y: this.ySol }; this.groupeStade.position.y = 0; const b = this.p.bornes; this.centre.set((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.stade(b); }
     // Beaucoup de copies d'une même forme. liste : [x, y, z, angle, sx, sy, sz, couleur]
@@ -318,8 +321,8 @@
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       this.mZones = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); this.s.add(this.mZones);
     }
-    arche(i, mot, fond, damier) { // damier : la ligne d'arrivée
-      const p = this.p, t = document.createElement('canvas'); t.width = 1024; t.height = 128; const c = t.getContext('2d');
+    arche(p, G, i, mot, fond, damier) { // damier : la ligne d'arrivée
+      const t = document.createElement('canvas'); t.width = 1024; t.height = 128; const c = t.getContext('2d');
       c.fillStyle = fond; c.fillRect(0, 0, 1024, 128); if (damier) for (const x of [0, 800]) for (let a = 0; a < 7; a++) for (let b = 0; b < 4; b++) { c.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; c.fillRect(x + a * 32, b * 32, 32, 32); }
       c.fillStyle = '#fff'; c.font = '700 86px "Saira Semi Condensed", "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(mot, 512, 68);
       const tex = image(t);
@@ -328,7 +331,7 @@
       const face = new THREE.MeshBasicMaterial({ map: tex }), ban = new THREE.Mesh(new THREE.BoxGeometry(L + 0.8, 2.2, 1.2), [mat, mat, mat, mat, face, face]); ban.position.y = 7.4; ban.castShadow = true; g.add(ban);
       if (damier) { const d = document.createElement('canvas'); d.width = 256; d.height = 32; const k = d.getContext('2d'); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { k.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; k.fillRect(a * 16, b * 16, 16, 16); }
         const dm = new THREE.Mesh(new THREE.PlaneGeometry(l, l / 8), new THREE.MeshLambertMaterial({ map: image(d) })); dm.rotation.x = -Math.PI / 2; dm.position.y = 0.06; dm.receiveShadow = true; g.add(dm); }
-      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = Math.atan(p.dev[i]); this.groupePiste.add(g);
+      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = Math.atan(p.dev[i]); G.add(g);
     }
 
     /* ---------- Voitures ---------- */
@@ -428,6 +431,22 @@
     }
     taille(l, h) { this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); this.r.setSize(l, h, false); this.cam.aspect = l / h; this.cam.updateProjectionMatrix(); }
     dessiner() { this.r.render(this.s, this.cam); }
+    /* ---------- Maquettes de l'éditeur : une pièce seule, photographiée pour sa tuile ---------- */
+    maquette(p, nu, fleche) {
+      const G = new THREE.Group(); G.userData.sol = p.sol; this.route(p, G, nu); if (!fleche) return G;
+      const i = p.arrivee, m = new THREE.Mesh(new THREE.ConeGeometry(7, 13, 4), new THREE.MeshBasicMaterial({ color: '#ffb400', toneMapped: false })); m.geometry.rotateY(Math.PI / 4); m.geometry.scale(1, 1, 0.3); m.geometry.rotateX(Math.PI / 2);
+      m.position.set(p.x[i] + p.dx[i] * 7, p.h[i] + 1.5, p.z[i] + p.dz[i] * 7); m.rotation.y = Math.atan2(p.dx[i], p.dz[i]); G.add(m); return G;
+    }
+    // Dessine la maquette G dans une petite toile 2D, en passant par un coin de la vue : à appeler juste avant dessiner(), qui le recouvre.
+    photographier(G, toile, lacet, tangage) {
+      if (!this.vitrine) { const s = this.vitrine = new THREE.Scene(), so = new THREE.DirectionalLight('#ffe3b8', 1.85), pre = new THREE.Mesh(new THREE.CircleGeometry(3000, 40), new THREE.MeshBasicMaterial({ color: '#7fb052', toneMapped: false })); so.position.copy(SOLEIL); pre.rotation.x = -Math.PI / 2; this.preV = pre; s.background = coul('#bfe0f2'); s.environment = this.s.environment; s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.95), so, pre); this.camV = new THREE.PerspectiveCamera(30, 1, 1, 6000); }
+      const l = toile.width, h = toile.height, r = this.r, d = r.domElement, e = r.getPixelRatio(), c = this.camV; if (l > d.width || h > d.height) return false;
+      const F = new V3(Math.sin(lacet) * Math.cos(tangage), -Math.sin(tangage), Math.cos(lacet) * Math.cos(tangage)), R = new V3(-Math.cos(lacet), 0, Math.sin(lacet)), U = new V3().crossVectors(R, F); // devant, droite et haut de l'appareil photo
+      if (!G.userData.cadre) { const b = new THREE.Box3().setFromObject(G), m = b.getCenter(new V3()), T = Math.tan(Math.PI / 12), v = new V3(); let D = 0; for (let k = 0; k < 8; k++) { v.set(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : Math.max(0, b.min.y), k & 4 ? b.max.z : b.min.z).sub(m); D = Math.max(D, Math.abs(v.dot(R)) / (T * l / h) - v.dot(F), Math.abs(v.dot(U)) / T - v.dot(F)); } G.userData.cadre = { m, D: D * 1.03 }; }
+      const { m, D } = G.userData.cadre; c.aspect = l / h; c.updateProjectionMatrix(); c.position.copy(m).addScaledVector(F, -D); c.lookAt(m); this.preV.position.y = G.userData.sol - 0.1; this.vitrine.add(G);
+      r.setViewport(0, 0, l / e, h / e); r.setScissor(0, 0, l / e, h / e); r.setScissorTest(true); r.render(this.vitrine, c); toile.getContext('2d').drawImage(d, 0, d.height - h, l, h, 0, 0, l, h);
+      r.setScissorTest(false); r.setViewport(0, 0, d.width / e, d.height / e); this.vitrine.remove(G); return true;
+    }
     ecran(x, y, z, l, h) { const v = this.v.set(x, y, z).project(this.cam); return v.z > 1 ? null : [(v.x + 1) / 2 * l, (1 - v.y) / 2 * h]; }
   }
 
