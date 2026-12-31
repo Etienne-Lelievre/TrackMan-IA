@@ -23,6 +23,10 @@
     return mat;
   }
 
+  // Couleurs de ce qu'on pose sur la route. PLAQUES : dans l'ordre des motifs de matTurbo. Bandeau bleu : un obstacle fixe ; jaune : il bouge ou renvoie la voiture.
+  const PLAQUES = { turbo: '#f25500', super: '#c4101e', reacteur: '#0b7f93', moteur: '#2b343c', freins: '#a8326b', volant: '#5d3a9b', regule: '#1d5fb8', ralenti: '#8a6410', reinit: '#1f7d3c' }, GENRES = Object.keys(PLAQUES), JAUNE = '#f0ae10', BETON = '#c2c5c3', BLEU = '#1769c2';
+  const SOLS = [null, null, '#9c6a3c', '#c4e9f7', '#4a3a26', '#4f8a3a', '#d8bd85', '#eef3f6', '#2f86b5', '#b98a54'];
+
   /* ---------- Outils de géométrie ---------- */
   function fusion(liste) { // liste de géométries -> une seule, positions et normales seulement
     const g = liste.map(q => q.index ? q.toNonIndexed() : q), nb = g.reduce((s, q) => s + q.attributes.position.count, 0);
@@ -187,12 +191,12 @@
       const lisse = Float64Array.from(p.courbe, (_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += p.courbe[(i + k + n) % n]; return s / 13; });
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
       const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
-      const jaune = coul('#f5bb12'), terrains = [null, null, coul('#9c6a3c'), coul('#c4e9f7'), coul('#4a3a26')], tremplin = i => { for (let k = 1; k <= 7 && !(nu && i + k >= i1); k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
+      const jaune = coul('#f5bb12'), terrains = SOLS.map(c => c && coul(c)), tremplin = i => { for (let k = 1; k <= 7 && !(nu && i + k >= i1); k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
       // Le dessus de la route est une seule surface, celle sur laquelle roulent les voitures (voir surface dans sim.js). Chaque tronçon est découpé dans sa largeur, là où la couleur change et au moins tous les 2 m :
       // rien n'est posé par-dessus, donc rien ne scintille ni ne dépasse, même en plein dévers. couches : [bord gauche, bord droit, couleur], la dernière gagne ; un bord est fixe ou fonction de i.
       const V = (q, i) => typeof q === 'function' ? q(i) : q;
       // Turbos : les mêmes facettes que la route, repeintes par matTurbo là où la plaque les couvre. lieu : position dans la plaque, en mètres.
-      const tp = [], tn = [], tl = [], td = [], plaque = (q, a, b, d, f, N) => { const v = [a, b, d, b, f, d], w = v.map(c => { const x = c[0] - q.x, z = c[2] - q.z; if (q.raide) { const i = q.i, k = Math.hypot(p.ch[i], dev(i)), C = Math.cos(q.a), N = Math.sin(q.a), u = x * p.dx[i] + z * p.dz[i], t = ((z * p.dx[i] - x * p.dz[i]) * p.ch[i] - (c[1] - S.lieu(p, i, q.e)[1]) * dev(i)) / k; return [t * C - u * N, u * C + t * N]; } return [z * q.dx - x * q.dz, x * q.dx + z * q.dz]; }); if (w.every(c => c[0] > q.l) || w.every(c => c[0] < -q.l) || w.every(c => c[1] > q.long) || w.every(c => c[1] < -q.long)) return; for (let k = 0; k < 6; k++) { tp.push(...v[k]); tl.push(...w[k]); tn.push(...N[[0, 1, 2, 1, 3, 2][k]]); td.push(q.l, q.long); } };
+      const tp = [], tn = [], tl = [], td = [], tc = [], tg = [], plaque = (q, a, b, d, f, N) => { const v = [a, b, d, b, f, d], w = v.map(c => { const x = c[0] - q.x, z = c[2] - q.z; if (q.raide) { const i = q.i, k = Math.hypot(p.ch[i], dev(i)), C = Math.cos(q.a), N = Math.sin(q.a), u = x * p.dx[i] + z * p.dz[i], t = ((z * p.dx[i] - x * p.dz[i]) * p.ch[i] - (c[1] - S.lieu(p, i, q.e)[1]) * dev(i)) / k; return [t * C - u * N, u * C + t * N]; } return [z * q.dx - x * q.dz, x * q.dx + z * q.dz]; }); if (w.every(c => c[0] > q.l) || w.every(c => c[0] < -q.l) || w.every(c => c[1] > q.long) || w.every(c => c[1] < -q.long)) return; for (let k = 0; k < 6; k++) { tp.push(...v[k]); tl.push(...w[k]); tn.push(...N[[0, 1, 2, 1, 3, 2][k]]); td.push(q.l, q.long); tc.push(...fonds[q.t]); tg.push(GENRES.indexOf(q.t)); } }, fonds = Object.fromEntries(GENRES.map(k => [k, coul(PLAQUES[k]).toArray()]));
       for (let i = i0; i < i1; i++) {
         const s = (i + 1) % n; if (p.trou[i] || p.trou[s]) continue;
         const couches = [[moins(B), B, beton], [moins(D), D, tremplin(i)]], vib = vibreur(i);
@@ -213,7 +217,7 @@
         for (const [j, autre, c] of [[i, (i + n - 1) % n, -1], [s, (s + 1) % n, 1]]) if (p.trou[autre]) { const N = [p.dx[j] * c, 0, p.dz[j] * c]; facette(pt(j, -B(j), 0), pt(j, -B(j), -1.6), pt(j, B(j), 0), pt(j, B(j), -1.6), flanc, [N, N, N, N]); } // le bout, au bord d'un saut
       }
       // Les murs posés : du béton, avec un bandeau bleu en haut. Même maillage et même matière que la route.
-      const bleu = coul('#1769c2'), cotes = p.murs.map(q => { const x = q.x2 - q.x, z = q.z2 - q.z, l = Math.hypot(x, z) || 1; return [-z / l, x / l]; }), coin = (a, b) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+      const bleu = coul(BLEU), cotes = p.murs.map(q => { const x = q.x2 - q.x, z = q.z2 - q.z, l = Math.hypot(x, z) || 1; return [-z / l, x / l]; }), coin = (a, b) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
       p.murs.forEach((q, k) => {
         const N = cotes[k], suit = (a, b) => a && b && a.x2 === b.x && a.z2 === b.z, A = suit(p.murs[k - 1], q) ? coin(cotes[k - 1], N) : N, B = suit(q, p.murs[k + 1]) ? coin(N, cotes[k + 1]) : N, e = S.MUR.epais / 2, P = (b, c, y) => { const M = b ? B : A; return [(b ? q.x2 : q.x) + M[0] * e * c, (b ? q.y2 : q.y) + y, (b ? q.z2 : q.z) + M[1] * e * c]; }, H = q.haut, h = H - Math.min(0.5, H * 0.3);
         for (const c of [-1, 1]) { const n0 = [A[0] * c, 0, A[1] * c], n1 = [B[0] * c, 0, B[1] * c]; for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(0, c, u), P(0, c, v), P(1, c, u), P(1, c, v), q, [n0, n0, n1, n1]); }
@@ -228,22 +232,48 @@
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
       const route = new THREE.Mesh(g, grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35 }), 'route', BITUME)); route.receiveShadow = route.castShadow = true; G.add(route);
       if (tp.length) {
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3)); g.setAttribute('lieu', new THREE.Float32BufferAttribute(tl, 2)); g.setAttribute('demi', new THREE.Float32BufferAttribute(td, 2));
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(tn, 3)); g.setAttribute('lieu', new THREE.Float32BufferAttribute(tl, 2)); g.setAttribute('demi', new THREE.Float32BufferAttribute(td, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3)); g.setAttribute('genre', new THREE.Float32BufferAttribute(tg, 1));
         const m = new THREE.Mesh(g, this.matTurbo); m.receiveShadow = true; G.add(m);
       }
       const pil = S.piliers(p, i0, Math.min(n, i1 + 1)).map(([x, z, y]) => [x, (sol + y) / 2, z, 0, 1, y - sol, 1]);
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil, null, G);
       const droits = p.blocs.filter(b => !b.raide); for (const b of p.blocs) if (b.raide) for (const [y, h, k, c] of [[1, 2, 1, '#d42a22'], [1.1, 0.6, 1.02, '#ffffff']]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(b.r * k, b.r * k, h, 20), new THREE.MeshLambertMaterial({ color: c })), N = new V3(...normale(b.i, 0)); m.position.set(b.x, b.y, b.z).addScaledVector(N, y); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), N); m.castShadow = true; G.add(m); }
       if (droits.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => droits.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
+      const ronds = t => p.ronds.filter(q => q.t === t), tubes = (l, geo, c, f) => { if (l.length) this.semer(geo, c, l.map(q => { const [y, h, r] = f(q); return [q.x, q.y + y, q.z, 0, r, h, r]; }), null, G); }, tube = () => new THREE.CylinderGeometry(1, 1, 1, 20), bande = q => Math.min(0.6, q.haut * 0.3);
+      const poteaux = ronds('poteau'), bumpers = ronds('bumper'), quilles = ronds('quilles'), moyeux = ronds('tourniquet');
+      tubes(poteaux, tube(), BETON, q => [(q.haut - bande(q) - 0.4) / 2, q.haut - bande(q) + 0.4, q.r]); tubes(poteaux, tube(), BLEU, q => [q.haut - bande(q) / 2, bande(q), q.r]);
+      tubes(bumpers, new THREE.CylinderGeometry(0.86, 1, 1, 24), JAUNE, q => [0.4, 1.6, q.r]); tubes(bumpers, tube(), '#ffffff', q => [0.62, 0.4, q.r]);
+      tubes(quilles, new THREE.CylinderGeometry(0.35, 1, 1, 16), '#f25500', q => [q.haut / 2 - 0.1, q.haut + 0.2, q.r]); tubes(quilles, new THREE.CylinderGeometry(0.62, 0.8, 1, 16), '#ffffff', q => [q.haut * 0.5, q.haut * 0.2, q.r * 1.02]);
+      tubes(moyeux, tube(), BETON, q => [0.55, 1.9, q.r]);
+      G.userData.mobiles = (p.mobiles || []).map(q => { // la longueur le long de z
+        const g = new THREE.Group(), bloc = (c, y, h, e) => { const m = new THREE.Mesh(new THREE.BoxGeometry(e, h, q.l), new THREE.MeshLambertMaterial({ color: c })); m.position.y = y; m.castShadow = m.receiveShadow = true; g.add(m); };
+        if (q.tour) { bloc(JAUNE, 0.65, 0.6, S.MUR.epais); bloc('#ffffff', 0.65, 0.2, S.MUR.epais * 1.04); } else { const b = Math.min(0.5, q.haut * 0.3); bloc(BETON, (q.haut - b - 0.3) / 2, q.haut - b + 0.3, S.MUR.epais); bloc(JAUNE, q.haut - b / 2, b, S.MUR.epais * 1.02); }
+        G.add(g); return { q: { ...q }, g };
+      });
+      this.bouger(0, G);
       if (!nu) { if (p.ouvert) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
-    get matTurbo() { // de la peinture sur la route, même matière et même grain qu'elle : fond orange, cadre et flèches blancs
-      if (this._turbo) return this._turbo; const m = grain(new THREE.MeshStandardMaterial({ color: '#f25500', side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 'turbo', `
+    bouger(t, G = this.groupePiste) { // les obstacles mobiles, à l'instant t de la course
+      for (const { q, g } of G.userData.mobiles || []) { S.placerMobile(q, t); g.position.set((q.x + q.x2) / 2, (q.y + q.y2) / 2, (q.z + q.z2) / 2); g.lookAt(q.x2, q.y2, q.z2); }
+    }
+    get matTurbo() { // les plaques : de la peinture sur la route, même matière et même grain qu'elle. Fond de couleur, cadre blanc, et des flèches ou un symbole selon vGenre
+      if (this._turbo) return this._turbo; const m = grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.82, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 'turbo', `
         vec2 a=abs(vLieu),b=a-vDemi+.5;float r=length(max(b,0.))+min(max(b.x,b.y),0.)-.5,f=min(.3,.6*(fwidth(vLieu.x)+fwidth(vLieu.y)));if(r>0.)discard;
-        float t=abs(fract((vLieu.y+a.x*min(1.,2.6/vDemi.x)+.55)/2.5)-.5)*2.5,x=vDemi.x-a.x;
-        float blanc=max((1.-smoothstep(.42-f,.42+f,t))*smoothstep(.75-f,.75+f,x)*smoothstep(.75-f,.75+f,vDemi.y-a.y),smoothstep(-.22-f,-.22+f,r));
+        float cadre=smoothstep(-.22-f,-.22+f,r),x=vDemi.x-a.x,g=vGenre+.5,motif;
+        if(g<2.){float P=g<1.?2.5:1.6,t=abs(fract((vLieu.y+a.x*min(1.,2.6/vDemi.x)+.55)/P)-.5)*P,e=g<1.?.42:.3;motif=(1.-smoothstep(e-f,e+f,t))*smoothstep(.75-f,.75+f,x)*smoothstep(.75-f,.75+f,vDemi.y-a.y);}
+        else{ // un symbole tous les 6 m de large
+          float n=max(1.,floor(vDemi.x/3.)),w=2.*vDemi.x/n,T=min(min(w*.5,vDemi.y)*.6,2.2);vec2 e=vec2(mod(vLieu.x+vDemi.x,w)-w*.5,vLieu.y)/T,m=abs(e);float an=abs(length(e)-.78)-.13,d;
+          if(g<3.){float u=e.y+m.x*.9;d=max(min(abs(u-.75)-.17,min(abs(u-.2)-.17,abs(u+.35)-.17)),m.x-.8);} // réacteur : trois chevrons serrés
+          else if(g<4.)d=min(max(an,e.y>0.?.3-m.x:-1.),max(m.x-.13,abs(e.y-.55)-.45)); // moteur coupé : le bouton d'arrêt
+          else if(g<5.)d=min(an,max(min(abs(e.x-e.y),abs(e.x+e.y))*.707-.12,length(e)-.75)); // plus de freins : une croix
+          else if(g<6.)d=min(an,max(min(m.y-.12,max(m.x-.12,e.y)),length(e)-.75)); // plus de direction : un volant
+          else if(g<7.)d=max(abs(m.y-.36)-.16,m.x-.85); // vitesse bloquée : égal
+          else if(g<8.)d=max(abs(m.x-.36)-.16,m.y-.85); // ralenti : pause
+          else d=min(max(an,min(e.x,e.y)),max(abs(e.x-.78)+e.y*.8-.4,-e.y)); // remise à zéro : une flèche qui tourne
+          float k=f/T;motif=1.-smoothstep(-k,k,d);}
+        float blanc=max(motif,cadre);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.),blanc);` + BITUME), avec = m.onBeforeCompile;
-      m.onBeforeCompile = s => { avec(s); s.vertexShader = 'attribute vec2 lieu,demi;varying vec2 vLieu,vDemi;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLieu=lieu;vDemi=demi;'); s.fragmentShader = 'varying vec2 vLieu,vDemi;\n' + s.fragmentShader; };
+      m.onBeforeCompile = s => { avec(s); s.vertexShader = 'attribute vec2 lieu,demi;attribute float genre;varying vec2 vLieu,vDemi;varying float vGenre;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLieu=lieu;vDemi=demi;vGenre=genre;'); s.fragmentShader = 'varying vec2 vLieu,vDemi;varying float vGenre;\n' + s.fragmentShader; };
       return this._turbo = m;
     }
     rangerStade(force) { if (!force && !this.stadeVieux) return; this.stadeVieux = false; this.vider(this.groupeStade); this.bStade = { b: this.bornes(this.p), y: this.ySol }; this.groupeStade.position.y = 0; const b = this.bornes(this.p); this.centre.set((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.stade(b); }
@@ -391,6 +421,7 @@
     }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
     voitures(monde, ordre, f, couleur, bord) {
+      this.bouger(Math.max(0, monde.t - (1 - f) * S.DT));
       const P = {}, O = bord && this.place(bord, f, monde, {}), oa = bord && bord.pa + (bord.a - bord.pa) * f, n = Math.min(MAX, ordre.length); let k = 0;
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P);
@@ -521,5 +552,5 @@
     tous.forEach(g => { g.translate(-c.x, -b.min.y, -c.z); g.scale(k, k, k); });
     r.triangles = tous.reduce((s, g) => s + g.attributes.position.count / 3, 0); return r;
   }
-  window.Vue3D = { Scene3D, MODELES, lireGLB, ajuster };
+  window.Vue3D = { PLAQUES, SOLS, JAUNE, BLEU, Scene3D, MODELES, lireGLB, ajuster };
 })();
