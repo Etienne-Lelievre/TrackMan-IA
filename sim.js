@@ -6,6 +6,7 @@
   const DT = 0.02, PORTEE = 100, DEVANT = [15, 35, 60, 90];
   const GRAVITE = 20, EMPATTEMENT = 2.8, BRAQUAGE = 0.45, TRAINEE = 0.003, MARCHE = 1.7; // MARCHE : la route est une dalle de 1,6 m, une voiture dans l'herbe monte dessus tant que la dalle touche le sol
   const borne = (x, a, b) => x < a ? a : x > b ? b : x;
+  const touche = x => x > 1 / 3 ? 1 : x < -1 / 3 ? -1 : 0; // conduite aux touches : à fond d'un côté, à fond de l'autre, ou relâché
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
   const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 }];
   const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
@@ -264,6 +265,7 @@
             v.vVolant = +r.volant || 0; v.vGaz = +r.gaz || 0;
           }
         }
+        if (v.cerveau.touches) { v.vVolant = touche(v.vVolant); v.vGaz = touche(v.vGaz); }
         // Conduite
         const dv = borne(borne(v.vVolant, -1, 1) - v.volant, -A.volant * DT, A.volant * DT); v.volant += dv; v.coups += dv < 0 ? -dv : dv;
         v.gaz = borne(v.vGaz, -1, 1);

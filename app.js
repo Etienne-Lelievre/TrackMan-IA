@@ -44,26 +44,28 @@ ${CORPS}}
 
 /* ---------- État ---------- */
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
-  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false, toursIA: 0 }; // toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
+  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false, toursIA: 0, touches: false, touchesToi: true }; // touches, touchesToi : les IA, la personne, conduisent aux touches (tout ou rien) ou au volant (progressif). toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
 const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
 const lireTours = n => S.borne(Math.round(+n) || 0, 0, 10); E.toursIA = lireTours(E.toursIA);
 const lireZones = z => (Array.isArray(z) ? z : []).filter(q => q && [q.x, q.z, q.r, q.p].every(Number.isFinite) && q.p).slice(0, 400).map(q => ({ x: q.x, z: q.z, r: S.borne(q.r, 1, 12), p: q.p })); E.zones = lireZones(E.zones);
 E.points = Ed.lirePoints(E.points) || copie(DEFAUT.points); E.elements = Ed.lireElements(E.elements);
 const batir = () => S.creerPiste(E.points, E.largeur, E.sauts, E); // la piste du circuit en cours
-const emballer = c => ({ rayons: c.rayons, t: c.t, w: Array.from(c.w, x => +x.toPrecision(9)) }); // 9 chiffres : poids identiques une fois relus, donc mêmes tours
+const emballer = c => ({ rayons: c.rayons, t: c.t, w: Array.from(c.w, x => +x.toPrecision(9)), ...(c.touches && { touches: true }) }); // 9 chiffres : poids identiques une fois relus, donc mêmes tours
 function deballer(c) { // une IA relue doit avoir la bonne forme, sinon null
   try {
     const t = c.t.map(Number), w = Float32Array.from(c.w), r = +c.rayons;
     let n = 0; for (let i = 1; i < t.length; i++) n += (t[i - 1] + 1) * t[i];
-    return r >= 1 && r <= 15 && (t[0] === r + 7 || t[0] === r + 9) && t[t.length - 1] === 2 && Math.max(...t) <= 40 && w.length === n && w.every(Number.isFinite) ? { rayons: r, angles: S.anglesVue(r), t, w } : null;
+    return r >= 1 && r <= 15 && (t[0] === r + 7 || t[0] === r + 9) && t[t.length - 1] === 2 && Math.max(...t) <= 40 && w.length === n && w.every(Number.isFinite) ? { rayons: r, angles: S.anglesVue(r), t, w, touches: !!c.touches } : null;
   } catch { return null; }
 }
 let piste = batir(), pop, monde, entrainement, mode = 'entrainement', partants = [];
 let fonctions = { recompense: S.recompense, piloter: null };
-const neufs = n => Array.from({ length: n }, () => S.cerveauNeuf(E.rayons, E.neurones, Math.random, !!E.sauts));
+const commander = c => ({ ...c, touches: E.touches }); // chaque IA garde ses commandes : gardée ou rejouée, elle conduit comme elle a appris
+const neufs = n => Array.from({ length: n }, () => commander(S.cerveauNeuf(E.rayons, E.neurones, Math.random, !!E.sauts)));
+const toi = () => ({ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7), touches: E.touchesToi } });
 {
-  const lus = (E.cerveaux || []).map(deballer).filter(Boolean).map(c => E.sauts ? S.ouvrirHerbe(c) : c); delete E.cerveaux;
+  const lus = (E.cerveaux || []).map(deballer).filter(Boolean).map(c => commander(E.sauts ? S.ouvrirHerbe(c) : c)); delete E.cerveaux;
   pop = lus.length ? S.evoluer(lus, E.pop, E.mutation) : neufs(E.pop);
   E.photos = E.photos.filter(p => deballer(p.c));
 }
@@ -227,7 +229,13 @@ function refaireNuancier() { const c = E.couleurs.map(x => new THREE.Color(x)); 
 const teinte = (v, r) => v.teinte || (v.mort ? cMort : nuancier[Math.round((1 - Math.min(1, r / Math.max(1, monde.vivantes - 1))) * 63)]);
 function annoncer(t, d = 2.6) { $('annonce').replaceChildren(...(t ? [el('b', { textContent: t })] : [])); tAnnonce = t ? performance.now() + d * 1000 : 0; }
 function pause(p) { enPause = p; $('bPause').textContent = p ? 'Lecture' : 'Pause'; $('bPause').setAttribute('aria-pressed', p); }
-const clavier = () => [(touches.has('d') ? 1 : 0) - (touches.has('g') ? 1 : 0), (touches.has('h') ? 1 : 0) - (touches.has('b') ? 1 : 0)];
+let braque = 0; // volant tourné peu à peu par les flèches
+function clavier() { // [volant, gaz] de la personne, à chaque pas de la simulation
+  if (!suivie || !suivie.humain) return null;
+  const m = [...navigator.getGamepads?.() || []].find(q => q && q.axes.length), axe = m && Math.abs(m.axes[0]) > 0.08 ? m.axes[0] : 0, pedales = m && m.mapping === 'standard' ? m.buttons[7].value - m.buttons[6].value : 0;
+  const cote = (touches.has('d') ? 1 : 0) - (touches.has('g') ? 1 : 0), r = (cote ? 2.5 : 4) * S.DT; braque = E.touchesToi ? cote : braque + S.borne(cote - braque, -r, r);
+  return [axe || braque, pedales || (touches.has('h') ? 1 : 0) - (touches.has('b') ? 1 : 0)];
+}
 
 function avancer(dt) {
   if (enPause) return;
@@ -271,7 +279,7 @@ function trame(t) {
   if (suivie.mort) cible = { x: suivie.x, y: piste.sauts ? Math.max(piste.sol, suivie.y) : piste.h[suivie.idx], z: suivie.z };
   if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.sauts ? m.y : piste.h[m.idx], z: m.z }; cap = m.herbe ? m.a : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
   scene.voitures(monde, ordre, f, teinte, aBord() ? suivie : null); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
-  if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); dessin += (performance.now() - t0 - dessin) * 0.1;
+  if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); montrerTouches(); dessin += (performance.now() - t0 - dessin) * 0.1;
 }
 function etiqueter(f) {
   if (mode === 'entrainement' || mode === 'record') return;
@@ -302,6 +310,21 @@ function dessinerMini() {
   x.lineJoin = 'round'; tracer(x, piste, X, Z); x.strokeStyle = '#10222e'; x.lineWidth = 8; x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = 4.5; x.stroke();
   for (let r = ordre.length - 1; r >= 0; r--) { const v = ordre[r]; if (v.mort && v.sorti && monde.t - v.mort > 2) continue; x.fillStyle = '#' + teinte(v, r).clone().convertLinearToSRGB().getHexString(); x.beginPath(); x.arc(X(v.x), Z(v.z), v === suivie ? 5 : 3, 0, 7); x.fill(); if (v === suivie) { x.strokeStyle = '#10222e'; x.lineWidth = 1.5; x.stroke(); } }
 }
+// Les commandes, comme dans Trackmania : gauche, droite, accélérer, freiner. Au volant, chaque touche se remplit selon la force.
+const commandes = v => v.mort ? [0, 0] : [v.cerveau.touches ? v.vVolant : v.volant, v.gaz];
+function dessinerTouches(x, cx, cy, h, [volant, gaz], vide) { // h : hauteur du dessin, 1,5 fois plus large
+  const m = h * 0.18, j = h * 0.02, b = h / 2, l = h * 0.75 - m - j, bloc = (X, Y, L, H, c) => { x.fillStyle = c; x.fillRect(X, Y, L, H); };
+  for (const s of [-1, 1]) {
+    const f = S.borne(volant * s, 0, 1), a = cx + s * (m + j), tri = (k, c) => { x.fillStyle = c; x.beginPath(); x.moveTo(a, cy - b); x.lineTo(a + s * l * k, cy - b * (1 - k)); x.lineTo(a + s * l * k, cy + b * (1 - k)); x.lineTo(a, cy + b); x.fill(); };
+    tri(1, vide); if (f) tri(f, '#ffa62b');
+    const g = S.borne(-gaz * s, 0, 1), H = b - j / 2; bloc(cx - m, s < 0 ? cy - b : cy + j / 2, m * 2, H, vide); if (g) bloc(cx - m, s < 0 ? cy - j / 2 - H * g : cy + j / 2, m * 2, H * g, s < 0 ? '#00e000' : '#f0321c');
+  }
+}
+let vuTouches = '';
+function montrerTouches() {
+  const q = commandes(suivie), c = $('touches'), cle = q.map(n => n.toFixed(2)) + '/' + c.clientWidth; if (cle === vuTouches) return; vuTouches = cle;
+  const [x, l, h] = toile2d(c); dessinerTouches(x, l / 2, h / 2, h, q, '#e4e4e4e0');
+}
 const POLICE = '14px Saira, "Segoe UI", sans-serif';
 function dessinerCerveau() {
   const [x, l, h] = toile2d($('cerveau')), v = suivie; x.font = POLICE; x.fillStyle = '#4b616e'; x.textBaseline = 'alphabetic';
@@ -321,6 +344,7 @@ function dessinerCerveau() {
   x.fillStyle = '#10222e'; x.fillRect(cx - 4, cy - 7, 8, 14); x.fillText(nb(v.v * 3.6) + ' km/h', cx, cy + 32);
   // Ce qu'elle fait : volant et pédales
   const vx = l * 0.92, r = Math.min(22, l * 0.065), vy = P[3][0][1], gy = P[3][1][1];
+  if (c.touches) { dessinerTouches(x, vx, (vy + gy) / 2, r * 1.9, commandes(v), '#d3e0e7'); x.fillStyle = '#10222e'; x.fillText('Touches', vx, (vy + gy) / 2 + r + 19); x.textAlign = 'left'; return; }
   x.save(); x.translate(vx, vy); x.rotate(v.volant * 1.6); x.lineWidth = 4; x.strokeStyle = '#10222e'; x.beginPath(); x.arc(0, 0, r, 0, 7); x.moveTo(-r, 0); x.lineTo(r, 0); x.moveTo(0, 0); x.lineTo(0, r); x.stroke(); x.restore(); x.fillText('Volant', vx, vy + r + 19);
   x.fillStyle = '#e6eef2'; x.fillRect(vx - r, gy - 8, r * 2, 16); x.fillStyle = v.gaz > 0 ? '#1769c2' : '#d93a17'; x.fillRect(vx, gy - 8, v.gaz * r, 16); x.fillStyle = '#10222e'; x.fillRect(vx - 1, gy - 10, 2, 20); x.fillText(v.gaz >= 0 ? 'Gaz' : 'Frein', vx, gy + 27); x.textAlign = 'left';
 }
@@ -742,7 +766,7 @@ $('vDessus').onclick = () => { Cb.tangage = Cb.tangage > 1.3 ? 0.95 : 1.55; if (
 $('vProfil').onclick = () => { const o = $('profil').hidden; $('profil').hidden = !o; $('vProfil').setAttribute('aria-pressed', o); };
 $('bFini').onclick = $('bTester').onclick = () => onglet('progres');
 let depuisEditeur = false;
-$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course', E.toursIA || E.tours); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
+$('bConduire').onclick = () => { courir([toi()], 'course', E.toursIA || E.tours); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
 function montrerEdition() {
   const e = enEdition(); document.body.classList.toggle('en-atelier', e); $('atelier').hidden = !e; plan.hidden = !(e || peint); plan.style.cursor = ''; brouillon = null; geste = trait = fantome = survole = null;
   if (e) { choisirOutil(null); derniere = null; dessinerChoix(); accorder(); alerter(piste); $('options').hidden = true; $('aide').hidden = !!lireLocal('ia-aide', 0); } else { if ($('dCircuits').open) $('dCircuits').close(); scene.rangerStade(); } tailler();
@@ -822,6 +846,8 @@ function reglagesIA() {
     reglage('Mutations', Math.round(E.mutation * 100), 2, 120, 1, v => nb(v) + ' %', v => { E.mutation = v / 100; }, sauver));
   $('rCerveau').replaceChildren(reglage('Rayons pour voir la route', E.rayons, 3, 13, 2, v => nb(v), v => { E.rayons = v; }, zero), reglage('Neurones par couche', E.neurones, 2, 20, 1, v => nb(v), v => { E.neurones = v; }, zero));
 }
+for (const [cle, nom, fin] of [['touches', 'Les IA', () => { pop = pop.map(commander); changerMonde(E.touches ? 'Les IA passent aux touches' : 'Les IA passent au volant'); }], ['touchesToi', 'Toi', sauver]])
+  $('rCommandes').append(el('fieldset', { className: 'outils' }, el('legend', { textContent: nom }), ...[[false, 'Volant'], [true, 'Touches']].map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: cle, id: cle + (v ? '-t' : '-v'), checked: E[cle] === v, onchange: () => { E[cle] = v; fin(); } }), t))));
 $('couleurs').append(...['Dernière', 'Milieu', 'Première'].map((n, i) => el('label', {}, n, el('input', { type: 'color', id: 'coul' + i, value: E.couleurs[i], oninput: e => { E.couleurs[i] = e.target.value; refaireNuancier(); sauver(); } }))));
 
 /* ---------- Modèles de voitures ---------- */
@@ -889,11 +915,11 @@ $('bScript0').onclick = () => { $('script').value = SCRIPT; ecrireLocal('ia-brou
 const coches = new Set(['toi', 'actuelle']);
 function dessinerPartants() {
   const l = (cle, nom, id) => el('div', {}, el('label', {}, el('input', { type: 'checkbox', id: 'p-' + cle, checked: coches.has(cle), onchange: e => { e.target.checked ? coches.add(cle) : coches.delete(cle); } }), nom), ...(id ? [el('button', { className: 'oter', textContent: 'Supprimer', onclick: () => { coches.delete(cle); oter('ias', id); } })] : []));
-  $('partants').replaceChildren(l('toi', 'Toi, au clavier'), l('actuelle', "La meilleure IA de l'entraînement"), ...garde.listes.ias.map(o => l(o.id, String(o.nom), o.id)));
+  $('partants').replaceChildren(l('toi', 'Toi'), l('actuelle', "La meilleure IA de l'entraînement"), ...garde.listes.ias.map(o => l(o.id, String(o.nom), o.id)));
 }
 $('rCourse').append(reglage('Nombre de tours', E.tours, 1, 10, 1, v => nb(v), v => { E.tours = v; }, sauver));
 $('bCourse').onclick = () => {
-  const l = []; if (coches.has('toi')) l.push({ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } });
+  const l = []; if (coches.has('toi')) l.push(toi());
   if (coches.has('actuelle')) l.push({ nom: 'Entraînement, gén. ' + Math.max(1, E.gen - 1), cerveau: pop[0] });
   for (const o of garde.listes.ias) if (coches.has(o.id)) { const c = deballer(o.c); if (c) l.push({ nom: String(o.nom), cerveau: c }); }
   if (!l.length) return annoncer('Coche au moins un pilote'); courir(l.slice(0, 30), 'course'); $('vue').querySelector('#toile').focus?.(); document.activeElement.blur();
@@ -901,7 +927,7 @@ $('bCourse').onclick = () => {
 $('bRetour').onclick = () => { const e = depuisEditeur; retour(); onglet(e ? 'circuit' : 'progres'); };
 $('bRevoir').onclick = revoirProgres;
 $('bRecord').onclick = () => { choisirVitesse(1); voirRecord(); };
-$('bGarder').onclick = () => { if (E.gen < 2) return annoncer('Attends la fin de la première génération'); const nom = `${E.nom}, gén. ${E.gen - 1}`; garder('ias', { nom, c: emballer(pop[0]) }); coches.add(garde.listes.ias[garde.listes.ias.length - 1].id); dessinerPartants(); annoncer('IA gardée, elle t\'attend dans Courses'); };
+$('bGarder').onclick = () => { if (E.gen < 2) return annoncer('Attends la fin de la première génération'); const nom = `${E.nom}, gén. ${E.gen - 1}${E.touches ? ', touches' : ''}`; garder('ias', { nom, c: emballer(pop[0]) }); coches.add(garde.listes.ias[garde.listes.ias.length - 1].id); dessinerPartants(); annoncer('IA gardée, elle t\'attend dans Courses'); };
 let tZero = 0;
 $('bZero').onclick = e => { if (tZero) { clearTimeout(tZero); tZero = 0; e.target.textContent = 'Repartir de zéro'; zero(); } else { e.target.textContent = 'Tout effacer ? Reclique'; tZero = setTimeout(() => { tZero = 0; e.target.textContent = 'Repartir de zéro'; }, 3000); } };
 
@@ -911,7 +937,7 @@ document.querySelector('nav').append(...ONGLETS.map(([k, t]) => { const b = el('
 function onglet(k) { // null : quitte seulement le plan
   if (k === null) { k = ouvert === 'circuit' ? 'progres' : ouvert; peint = false; } if (k !== 'points') peint = false; const avant = ouvert; ouvert = k;
   for (const [q] of ONGLETS) { $('o-' + q).hidden = q !== k; $('t-' + q).setAttribute('aria-selected', q === k); }
-  const edite = k === 'circuit' || peint; if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('chiffres').hidden = $('barre').hidden = edite; montrerEdition();
+  const edite = k === 'circuit' || peint; if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('touches').hidden = $('chiffres').hidden = $('barre').hidden = edite; montrerEdition();
   if (edite) { cadrer(); Object.assign(C, Cb); } else if (avant === 'circuit') scene.vue.pret = false; if (k === 'progres') dessinerCourbe(); if (k === 'points') { compterZones(); dessinerDetail(); }
 }
 const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max']];
