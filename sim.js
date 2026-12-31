@@ -219,7 +219,7 @@
     return parts;
   }
 
-  // options : { duree, tours, course, repeche, piloter, zones }
+  // options : { duree, tours, course, repeche, piloter, zones }. tours, hors course : la voiture s'arrête une fois ses tours finis
   class Monde {
     constructor(piste, auto, cerveaux, options = {}) {
       Object.assign(this, { piste, auto, o: options, t: 0, tic: 0, fini: false });
@@ -315,8 +315,8 @@
       v.tours++; const tour = v.tTour - apres;
       v.dernierTour = tour; v.tTour = apres; if (!v.meilleurTour || tour < v.meilleurTour) { v.meilleurTour = tour; v.numeroMeilleur = v.tours; }
       if (this.o.tours && v.tours >= this.o.tours && !v.arrivee) v.arrivee = this.t - apres;
+      if (v.arrivee && (this.piste.ouvert || !this.o.course)) { v.bloque = Infinity; return; }
       if (!this.piste.ouvert) return; // départ et arrivée séparés : elle attend à l'arrivée d'une course, sinon elle repart aussitôt du départ
-      if (v.arrivee) { v.bloque = Infinity; return; }
       const p = this.piste, i = p.depart;
       Object.assign(v, { x: p.x[i], px: p.x[i], z: p.z[i], pz: p.z[i], y: p.h[i], py: p.h[i], vy: 0, vol: false, herbe: false, idx: i, v: 0, volant: 0, turbo: 0, tTour: 0, dist: v.tours * p.L });
       v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]);
@@ -380,16 +380,17 @@
     }
     eliminer(v, sorti) { v.mort = this.t; v.sorti = sorti; this.vivantes--; }
     bilan(v) { // ce que reçoit la fonction recompense
-      const t = v.mort || this.t;
+      const t = v.mort || v.arrivee || this.t;
       return { distance: v.dist, tours: v.tours, temps: t, vitesseMoyenne: v.dist / t * 3.6, vitesseMax: v.vMax * 3.6, meilleurTour: v.meilleurTour, sorti: v.sorti, arrete: !!v.mort && !v.sorti, ecartMoyen: v.sommeEcart / t, longueur: this.piste.L,
         pointsZones: v.ptsZones, zonesVertes: v.zPlus, zonesRouges: v.zMoins, coupsDeVolant: v.coups / 2,
-        plusLongVol: v.plusLongVol, raccourcis: v.raccourcis, metresCoupes: v.coupe };
+        plusLongVol: v.plusLongVol, raccourcis: v.raccourcis, metresCoupes: v.coupe,
+        avance: v.arrivee ? v.dist * (this.o.duree / v.arrivee - 1) : 0 }; // mètres qu'elle aurait encore faits à la même allure : sans eux, toutes les arrivées se vaudraient
     }
     classement() {
       return this.voitures.slice().sort((a, b) => (a.arrivee || 1e9) - (b.arrivee || 1e9) || b.dist - a.dist);
     }
   }
-  const dureeAuto = p => Math.max(borne(Math.round(p.L / 13), 25, 100), Math.round(p.L / 25));
+  const dureeAuto = (p, tours = 1) => Math.max(borne(Math.round(p.L / 13), 25, 100), Math.round(p.L * tours / 25));
   const recompense = v => v.points; // total des réglages de l'onglet Récompenses
 
   // Les circuits fournis : [x, z, hauteur]
