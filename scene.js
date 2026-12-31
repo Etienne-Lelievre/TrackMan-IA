@@ -200,8 +200,8 @@
         const b = d => i => s * (D(i) + d);
         bande(b(-0.4), 0.025, b(-0.1), 0.025, () => blanc);
         bande(b(-0.05), 0.05, b(1.2), 0.07, vibreur);
-        bande(b(0), -0.02, b(1.6), -0.02, () => beton);
-        bande(b(1.6), -0.02, b(1.6), -1.6, () => flanc);
+        bande(b(0), 0, b(1.6), 0, () => beton);
+        bande(b(1.6), 0, b(1.6), -1.6, () => flanc);
       }
       bande(moins(B), -1.6, B, -1.6, i => p.h[i] - 1.6 > sol ? flanc : null);
       for (let k = 1; k <= 12 && !nu; k++) { // cases de départ
@@ -242,9 +242,9 @@
       const N = tour.length, arc = [0]; for (let i = 0; i < N; i++) { const q = tour[(i + 1) % N]; arc.push(arc[i] + Math.hypot(q[0] - tour[i][0], q[1] - tour[i][1])); }
       const T = arc[N];
       const disque = (d, y, mat) => { const s = new THREE.Shape(tour.map(p => new THREE.Vector2(p[0] + p[2] * d, -(p[1] + p[3] * d)))), m = new THREE.Mesh(new THREE.ShapeGeometry(s), mat); m.rotation.x = -Math.PI / 2; m.position.y = y0 + y; m.receiveShadow = true; G.add(m); };
-      // Pelouse : damier de tonte de 16 m, brins de près, et l'ombre que le toit jette sur le terrain
+      // Pelouse, au même niveau que la route la plus basse : le décalage de profondeur (polygonOffset) laisse la route gagner sans la surélever. Damier de tonte de 16 m, brins de près, et l'ombre que le toit jette sur le terrain
       const o = 82 / SOLEIL.y;
-      disque(0.5, 0, grain(new THREE.MeshLambertMaterial({ color: '#5f8f3c' }), 'pelouse', `
+      disque(0.5, 0, grain(new THREE.MeshLambertMaterial({ color: '#5f8f3c', polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }), 'pelouse', `
         vec2 c=q/16.;vec2 w=fwidth(c)+.02;vec2 t=smoothstep(vec2(0.),w,abs(fract(c)-.5)*2.)*.0+step(.5,fract(c*.5));float damier=abs(t.x-t.y);
         diffuseColor.rgb*=mix(.84,1.08,damier)*(.8+.28*bruit(q*.021)+.16*bruit(q*.11)+pres*.5*(bruit(q*vec2(5.,2.2))*.6+bruit(q*13.)*.4-.5));
         diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.22,1.06,.72),smoothstep(.45,.9,bruit(q*.013+4.))*.5);
@@ -356,7 +356,7 @@
       if (p.sauts) { y = v.py + (v.y - v.py) * f; if (v.mort) y = Math.max(this.ySol, v.y - 12 * (monde.t - v.mort) ** 2); }
       if (v.mort && v.sorti) {
         const t = monde.t - v.mort, k = 1 - Math.exp(-t * 1.8), l = v.v / 1.8 * k, u = 3 * 1.8 / Math.max(v.v, 0.1); // quitte la bordure après 3 m environ
-        x = v.x + Math.sin(v.a) * l; z = v.z + Math.cos(v.a) * l; tour = k * v.v * 0.05 * (v.id % 2 ? 1 : -1) * (0.4 + v.id % 7 / 6);
+        x = v.x + Math.sin(v.a + v.glisse) * l; z = v.z + Math.cos(v.a + v.glisse) * l; tour = k * v.v * 0.05 * (v.id % 2 ? 1 : -1) * (0.4 + v.id % 7 / 6);
         if (u < 1 && !p.sauts) y = Math.max(this.ySol, y - 12 * Math.max(0, t + Math.log(1 - u) / 1.8) ** 2);
       }
       sortie.x = x; sortie.y = y; sortie.z = z; sortie.tour = tour; return sortie;
@@ -441,11 +441,11 @@
     }
     // Dessine la maquette G dans une petite toile 2D, en passant par un coin de la vue : à appeler juste avant dessiner(), qui le recouvre.
     photographier(G, toile, lacet, tangage) {
-      if (!this.vitrine) { const s = this.vitrine = new THREE.Scene(), so = new THREE.DirectionalLight('#ffe3b8', 1.85), pre = new THREE.Mesh(new THREE.CircleGeometry(3000, 40), new THREE.MeshBasicMaterial({ color: '#7fb052', toneMapped: false })); so.position.copy(SOLEIL); pre.rotation.x = -Math.PI / 2; this.preV = pre; s.background = coul('#bfe0f2'); s.environment = this.s.environment; s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.95), so, pre); this.camV = new THREE.PerspectiveCamera(30, 1, 1, 6000); }
+      if (!this.vitrine) { const s = this.vitrine = new THREE.Scene(), so = new THREE.DirectionalLight('#ffe3b8', 1.85), pre = new THREE.Mesh(new THREE.CircleGeometry(3000, 40), new THREE.MeshBasicMaterial({ color: '#7fb052', toneMapped: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })); so.position.copy(SOLEIL); pre.rotation.x = -Math.PI / 2; this.preV = pre; s.background = coul('#bfe0f2'); s.environment = this.s.environment; s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.95), so, pre); this.camV = new THREE.PerspectiveCamera(30, 1, 1, 6000); }
       const l = toile.width, h = toile.height, r = this.r, d = r.domElement, e = r.getPixelRatio(), c = this.camV; if (l > d.width || h > d.height) return false;
       const F = new V3(Math.sin(lacet) * Math.cos(tangage), -Math.sin(tangage), Math.cos(lacet) * Math.cos(tangage)), R = new V3(-Math.cos(lacet), 0, Math.sin(lacet)), U = new V3().crossVectors(R, F); // devant, droite et haut de l'appareil photo
       if (!G.userData.cadre) { const b = new THREE.Box3().setFromObject(G), m = b.getCenter(new V3()), T = Math.tan(Math.PI / 12), v = new V3(); let D = 0; for (let k = 0; k < 8; k++) { v.set(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : Math.max(0, b.min.y), k & 4 ? b.max.z : b.min.z).sub(m); D = Math.max(D, Math.abs(v.dot(R)) / (T * l / h) - v.dot(F), Math.abs(v.dot(U)) / T - v.dot(F)); } G.userData.cadre = { m, D: D * 1.03 }; }
-      const { m, D } = G.userData.cadre; c.aspect = l / h; c.updateProjectionMatrix(); c.position.copy(m).addScaledVector(F, -D); c.lookAt(m); this.preV.position.y = G.userData.sol - 0.1; this.vitrine.add(G);
+      const { m, D } = G.userData.cadre; c.aspect = l / h; c.updateProjectionMatrix(); c.position.copy(m).addScaledVector(F, -D); c.lookAt(m); this.preV.position.y = G.userData.sol; this.vitrine.add(G);
       r.setViewport(0, 0, l / e, h / e); r.setScissor(0, 0, l / e, h / e); r.setScissorTest(true); r.render(this.vitrine, c); toile.getContext('2d').drawImage(d, 0, d.height - h, l, h, 0, 0, l, h);
       r.setScissorTest(false); r.setViewport(0, 0, d.width / e, d.height / e); this.vitrine.remove(G); return true;
     }

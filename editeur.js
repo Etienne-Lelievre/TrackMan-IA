@@ -212,9 +212,9 @@
     return { ...R, libres: reste, devant, ferme, de, a: Math.min(R.points.length - 1, de + a0 - (cote ? cible.points.length - 1 : 0)) };
   }
   // La piste d'un morceau, pour le dessiner : un bout de route droite invisible de chaque côté donne la bonne direction à ses extrémités.
-  function pisteLibre(F, largeur, sol = 0) {
+  function pisteLibre(F, largeur, sol = 0, herbe = sol) { // sol : la hauteur ajoutée au morceau ; herbe : jusqu'où descendent ses piliers
     const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0], P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)].map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; });
-    const p = S.creerPiste(P, largeur, true, { ouvert: true, doux: true, elements: [], trace: true }); p.depart = p.place(1); p.arrivee = p.place(P.length - 2); p.sol = sol - 0.15; return p;
+    const p = S.creerPiste(P, largeur, true, { ouvert: true, doux: true, elements: [], trace: true }); p.depart = p.place(1); p.arrivee = p.place(P.length - 2); p.sol = herbe; return p;
   }
   function lireLibres(l) { // relecture : ce qui est illisible est laissé de côté
     return (Array.isArray(l) ? l : []).slice(0, 60).map(F => { if (!F || !Array.isArray(F.points) || F.points.length < 2 || F.points.length > MAX_POINTS || ![F.c0, F.c1].every(Number.isFinite) || !F.points.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
