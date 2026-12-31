@@ -48,7 +48,7 @@ const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].lar
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
 const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
 const lireTours = n => S.borne(Math.round(+n) || 0, 0, 10); E.toursIA = lireTours(E.toursIA);
-const lireZones = z => (Array.isArray(z) ? z : []).filter(q => q && [q.x, q.z, q.r, q.p].every(Number.isFinite) && q.p).slice(0, 400).map(q => ({ x: q.x, z: q.z, r: S.borne(q.r, 1, 12), p: q.p })); E.zones = lireZones(E.zones);
+const lireZones = z => (Array.isArray(z) ? z : []).filter(q => q && [q.x, q.z, q.r, q.p].every(Number.isFinite) && q.p).slice(0, 400).map(q => ({ x: q.x, z: q.z, ...(Number.isFinite(q.y) && { y: q.y }), r: S.borne(q.r, 1, 12), p: q.p })); E.zones = lireZones(E.zones);
 E.points = Ed.lirePoints(E.points) || copie(DEFAUT.points); E.elements = Ed.lireElements(E.elements); // E.libres, les morceaux de route détachés, est relu plus bas, avec la liste des pièces
 const batir = () => S.creerPiste(E.points, E.largeur, E.sauts, E); // la piste du circuit en cours
 const emballer = c => ({ rayons: c.rayons, t: c.t, w: Array.from(c.w, x => +x.toPrecision(9)), ...(c.touches && { touches: true }) }); // 9 chiffres : poids identiques une fois relus, donc mêmes tours
@@ -424,11 +424,14 @@ const elementsVus = (p = piste) => E.elements || p.controles.slice(1).map(i => (
 /* Caméra et passage entre l'écran et le terrain */
 const versPx = (x, z, y = piste.sol) => scene.ecran(x, y, z, plan.clientWidth, plan.clientHeight) || [-999, -999];
 function versM(a, b, y = piste.sol) { const r = scene.visee(a, b, plan.clientWidth, plan.clientHeight), t = (y - r.origin.y) / Math.min(-0.02, r.direction.y); return [borneP(r.origin.x + r.direction.x * t), borneP(r.origin.z + r.direction.z * t)]; }
-function toucher(a, b, p = piste) { // le morceau de route sous la souris, le plus proche de l'œil
+function toucher(a, b, p = piste, de) { // le morceau de route sous la souris, le plus proche de l'œil ; de : le précédent du trait de pinceau, qui reste sur sa route même en croisant un pont
   const { origin: o, direction: d } = scene.visee(a, b, plan.clientWidth, plan.clientHeight); let m = null; if (d.y > -0.01) return null;
   for (let i = 0; i < p.n; i++) {
+    if (peint && p.trou[i]) continue; // rien à peindre au-dessus du vide
     let e = 0, t = 0, x = 0, z = 0; for (let k = 0; k < (p.dev && p.dev[i] ? 4 : 1); k++) { t = (p.h[i] - e * (p.dev ? p.dev[i] : 0) - o.y) / d.y; x = o.x + d.x * t; z = o.z + d.z * t; e = S.ecart(p, i, x, z); }
-    if (t > 0 && Math.abs(e) <= p.demi[i] + 1.5 && Math.abs((x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]) <= p.pas * 0.8 && (!m || t < m.t)) m = { i, e, t, x, z };
+    if (!(t > 0 && Math.abs(e) <= p.demi[i] + 1.5 && Math.abs((x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]) <= p.pas * 0.8)) continue;
+    let f = t; if (de) { const k = Math.abs(i - de.i); f = (p.ouvert ? k : Math.min(k, p.n - k)) * p.pas; if (f > 20 + 2 * Math.hypot(x - de.x, z - de.z)) continue; } // f : le chemin par la route, trop long si c'est une autre route
+    if (!m || f < m.f) m = { i, e, f, x, z };
   } return m;
 }
 function cadrer() {
@@ -452,8 +455,7 @@ function dessinerPlan() {
   const [x] = toile2d(plan), p = courante(); x.lineJoin = 'round'; x.font = '600 ' + POLICE; x.textAlign = 'center'; x.textBaseline = 'middle';
   const mot = (t, u, v, c = '#10222e') => { x.lineWidth = 5; x.strokeStyle = '#fff'; x.fillStyle = c; x.strokeText(t, u, v); x.fillText(t, u, v); }, rond = (u, v, r, c, bord = '#10222e', l = 2) => { x.beginPath(); x.arc(u, v, r, 0, 7); x.fillStyle = c; x.fill(); x.lineWidth = l; x.strokeStyle = bord; x.stroke(); };
   if (peint) {
-    for (const q of E.zones) { const i = Ed.proche(p, q.x, q.z), h = p.h[i]; x.beginPath(); for (let k = 0; k < 14; k++) x.lineTo(...versPx(q.x + Math.cos(k * 0.4488) * q.r, q.z + Math.sin(k * 0.4488) * q.r, h)); x.closePath(); x.globalAlpha = 0.55; x.fillStyle = q.p > 0 ? '#17c553' : '#f0301a'; x.fill(); x.globalAlpha = 1; }
-    if (survole) { const h = p.h[survole.i]; x.beginPath(); for (let k = 0; k < 20; k++) x.lineTo(...versPx(survole.x + Math.cos(k * 0.31416) * pinceau.r, survole.z + Math.sin(k * 0.31416) * pinceau.r, h)); x.closePath(); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); } return;
+    if (survole) { const h = p.h[survole.i] - (p.dev ? survole.e * p.dev[survole.i] : 0); x.beginPath(); for (let k = 0; k < 20; k++) x.lineTo(...versPx(survole.x + Math.cos(k * 0.31416) * pinceau.r, survole.z + Math.sin(k * 0.31416) * pinceau.r, h)); x.closePath(); x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke(); } return;
   }
   if (p.tropSerre) for (let i = 0; i < p.n - 1; i++) if (Math.abs(p.courbe[i]) * p.demi[i] > 0.95) bandeau(x, p, i, i + 1, '#f0301acc');
   if (fantome) bandeau(x, fantome.p, fantome.i0, fantome.i1, '#ffc81ecc');
@@ -732,7 +734,7 @@ function pointNeuf(i) { E.elements = elementsVus(); const r = Ed.couper(piste, E
 plan.onpointerdown = e => {
   plan.setPointerCapture(e.pointerId); plan.focus({ preventScroll: true }); const [a, b] = souris(e), glisser = () => { const [x, z] = versM(a, b, C.y); return { type: 'plan', a, b, x, z, a0: a, b0: b }; }, t = toucher(a, b), avant = photo(); survole = t; fantome = null;
   if (e.button) { geste = e.button === 2 ? { type: 'tourne', a, b } : glisser(); return; }
-  if (peint) { if (t) { annuleZ.push(JSON.stringify(E.zones)); if (annuleZ.length > 60) annuleZ.shift(); geste = { type: 'zone', x: t.x, z: t.z }; peindre(t.x, t.z); } else geste = glisser(); return; }
+  if (peint) { if (t) { annuleZ.push(JSON.stringify(E.zones)); if (annuleZ.length > 60) annuleZ.shift(); geste = { type: 'zone', x: t.x, z: t.z, y: piste.h[t.i], sur: t }; peindre(t.x, t.z, geste.y); scene.zones(E.zones, true); } else geste = glisser(); return; }
   if (outil === 'dessin') { trait = [versM(a, b)]; geste = { type: 'trait' }; return; }
   if (outil && !outil.t) { if (!t) geste = glisser(); else geste = { type: 'sol', i: t.i }; return; }
   const h = poignees.find(h => Math.hypot(h.u - a, h.v - b) < 18);
@@ -746,11 +748,11 @@ plan.onpointerdown = e => {
   geste = { ...glisser(), vide: true };
 };
 plan.onpointermove = e => {
-  const [a, b] = souris(e), g = geste; survole = outil || peint || (g && g.type === 'sol') ? toucher(a, b) || (g && g.type === 'sol' ? survole : null) : null;
+  const [a, b] = souris(e), g = geste; survole = outil || peint || (g && g.type === 'sol') ? toucher(a, b, piste, g && g.sur) || (g && g.type === 'sol' ? survole : null) : null;
   if (!g) { if (!outil && !peint) plan.style.cursor = poignees.some(h => Math.hypot(h.u - a, h.v - b) < 18) ? 'ns-resize' : elementSous(a, b) >= 0 || toucher(a, b) || pistesLibres.some(p => toucher(a, b, p)) ? 'pointer' : 'grab'; return; }
   if (g.type === 'zone') { // un trait : une zone tous les deux rayons
     if (!survole) return; const { x, z } = survole, l = Math.hypot(x - g.x, z - g.z), pas = pinceau.outil === 'gomme' ? 1 : pinceau.r * 2, n = Math.floor(l / pas), ux = (x - g.x) / (l || 1), uz = (z - g.z) / (l || 1);
-    for (let k = 0; k < n; k++) { g.x += ux * pas; g.z += uz * pas; if (Ed.surRoute(piste, g.x, g.z)) peindre(g.x, g.z); } return;
+    const uy = (piste.h[survole.i] - g.y) / (l || 1); g.sur = survole; for (let k = 0; k < n; k++) { g.x += ux * pas; g.z += uz * pas; g.y += uy * pas; peindre(g.x, g.z, g.y); } if (n) scene.zones(E.zones, true); return;
   }
   if (g.type === 'plan') { g.a = a; g.b = b; if (Math.hypot(a - g.a0, b - g.b0) > 4) g.vide = false; return; }
   if (g.type === 'tourne') { Cb.lacet -= (a - g.a) * 0.006; Cb.tangage = S.borne(Cb.tangage + (b - g.b) * 0.005, 0.25, 1.55); g.a = a; g.b = b; return; }
@@ -863,9 +865,11 @@ $('fCircuit').onsubmit = e => {
 
 /* ---------- Récompenses et punitions ---------- */
 const annuleZ = [], pinceau = { outil: 'plus', r: 2.5, plus: 30, moins: 100 }; let peint = false;
-function peindre(x, z) {
-  if (pinceau.outil === 'gomme') E.zones = E.zones.filter(q => Math.hypot(q.x - x, q.z - z) > pinceau.r + q.r * 0.5);
-  else if (E.zones.length < 400) E.zones = [...E.zones, { x: +x.toFixed(1), z: +z.toFixed(1), r: pinceau.r, p: pinceau.outil === 'plus' ? pinceau.plus : -pinceau.moins }];
+function peindre(x, z, y) { // y : hauteur de la route visée, pour ne toucher que cet étage
+  const p = piste, i = S.morceau(p, { x, z, y, r: 1.5 }); if (p.trou[i] || Math.hypot(p.x[i] - x, p.z[i] - z) > p.demi[i] + 1.5) return;
+  const loin = q => { const k = Math.abs(S.morceau(p, q) - i); return (p.ouvert ? k : Math.min(k, p.n - k)) * p.pas > 20 + 2 * (pinceau.r + q.r); }; // sur une autre route
+  if (pinceau.outil === 'gomme') E.zones = E.zones.filter(q => Math.hypot(q.x - x, q.z - z) > pinceau.r + q.r * 0.5 || loin(q));
+  else if (E.zones.length < 400) E.zones = [...E.zones, { x: +x.toFixed(1), z: +z.toFixed(1), y: +p.h[i].toFixed(1), r: pinceau.r, p: pinceau.outil === 'plus' ? pinceau.plus : -pinceau.moins }];
   compterZones();
 }
 function compterZones() {
@@ -873,7 +877,7 @@ function compterZones() {
   $('infoZones').textContent = !E.zones.length ? 'Aucune zone sur ce circuit.' : `${nb(v.length)} zone${v.length > 1 ? 's' : ''} verte${v.length > 1 ? 's' : ''} (${nb(s)} points par tour), ${nb(r)} rouge${r > 1 ? 's' : ''}.` + (E.zones.length >= 400 ? ' Maximum atteint.' : '');
   $('bZAnnuler').disabled = !annuleZ.length; $('bZVider').disabled = !E.zones.length;
 }
-function appliquerZones() { compterZones(); scene.zones(E.zones); if (E.journal[0]?.[1] !== 'Zones de points modifiées') noter('Zones de points modifiées'); lancerGen(); sauver(); }
+function appliquerZones() { compterZones(); scene.zones(E.zones, peint); if (E.journal[0]?.[1] !== 'Zones de points modifiées') noter('Zones de points modifiées'); lancerGen(); sauver(); }
 function dessinerPinceau() {
   const o = pinceau.outil; $('rPinceau').replaceChildren(reglage('Largeur du pinceau', pinceau.r * 2, 2, 16, 1, v => nb(v) + ' m', v => { pinceau.r = v / 2; }),
     ...(o === 'gomme' ? [] : [reglage('Points par zone', pinceau[o], 5, 500, 5, v => (o === 'plus' ? '+' : '-') + nb(v), v => { pinceau[o] = v; })]));
@@ -1006,7 +1010,7 @@ document.querySelector('nav').append(...ONGLETS.map(([k, t]) => { const b = el('
 function onglet(k) { // null : quitte seulement le plan
   if (k === null) { k = ouvert === 'circuit' ? 'progres' : ouvert; peint = false; } if (k !== 'points') peint = false; const avant = ouvert; ouvert = k;
   for (const [q] of ONGLETS) { $('o-' + q).hidden = q !== k; $('t-' + q).setAttribute('aria-selected', q === k); }
-  const edite = k === 'circuit' || peint; if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('touches').hidden = $('chiffres').hidden = $('barre').hidden = edite; montrerEdition();
+  const edite = k === 'circuit' || peint; scene.zones(E.zones, peint); if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('touches').hidden = $('chiffres').hidden = $('barre').hidden = edite; montrerEdition();
   if (edite) { cadrer(); Object.assign(C, Cb); } else if (avant === 'circuit') scene.vue.pret = false; if (k === 'progres') dessinerCourbe(); if (k === 'points') { compterZones(); dessinerDetail(); }
 }
 const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max']];

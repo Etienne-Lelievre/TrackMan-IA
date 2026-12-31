@@ -309,19 +309,19 @@
       x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = '700 150px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.fillText(haut, 512, bas ? 160 : 232, 980); x.fillStyle = '#ffc81e'; x.font = '700 110px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.fillText(bas, 512, 315, 980); this.tEcran.needsUpdate = true;
     }
     // Zones de points, posées à plat sur la route : vertes si elles récompensent, rouges si elles punissent.
-    zones(liste) {
+    zones(liste, vif) { // vif : pendant qu'on peint, bien visibles
       if (this.mZones) { this.s.remove(this.mZones); this.mZones.geometry.dispose(); this.mZones.material.dispose(); this.mZones = null; }
       const p = this.p, pos = [], col = [], vert = coul('#17c553'), rouge = coul('#f0301a');
       const pres = (x, z, de, a) => { let m = de, d = Infinity; for (let i = de; i <= a; i++) { const j = (i + p.n * 9) % p.n, c = (p.x[j] - x) ** 2 + (p.z[j] - z) ** 2; if (c < d) { d = c; m = j; } } return m; };
       liste.forEach((q, k) => {
-        const m = pres(q.x, q.z, 0, p.n - 1), f = Math.ceil(q.r / p.pas) + 3, demi = p.demi[m]; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
+        const m = S.morceau(p, q), f = Math.ceil(q.r / p.pas) + 3, demi = p.demi[m]; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
         const pt = (x, z) => { const i = pres(x, z, m - f, m + f), e = S.borne(S.ecart(p, i, x, z), -demi, demi), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i]; return [p.x[i] + p.dx[i] * l - p.dz[i] * e, p.h[i] + l * Math.tan(p.pente[i]) - (p.dev ? e * p.dev[i] : 0) + 0.05 + k % 40 * 0.0005, p.z[i] + p.dz[i] * l + p.dx[i] * e]; };
         const o = pt(q.x, q.z), t = Array.from({ length: 21 }, (_, j) => pt(q.x + Math.cos(j * Math.PI / 10) * q.r, q.z + Math.sin(j * Math.PI / 10) * q.r)), c = q.p > 0 ? vert : rouge;
         for (let j = 0; j < 20; j++) { pos.push(...o, ...t[j + 1], ...t[j]); for (let u = 0; u < 3; u++) col.push(c.r, c.g, c.b); }
       });
       if (!pos.length) return;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      this.mZones = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); this.s.add(this.mZones);
+      this.mZones = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: vif ? 0.85 : 0.5, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); this.s.add(this.mZones);
     }
     arche(p, G, i, mot, fond, damier) { // damier : la ligne d'arrivée
       const t = document.createElement('canvas'); t.width = 1024; t.height = 128; const c = t.getContext('2d');

@@ -28,6 +28,7 @@ node test-editeur.js        # pièces, dévers, sols, turbos, blocs, circuits ou
 node test-tours.js          # nombre de tours des IA
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
 node test-herbe.js          # rouler dans l'herbe, checkpoints, anciennes IA
+node test-zones.js          # zones de points sur des routes superposées
 node test-commandes.js      # volant progressif ou touches tout ou rien
 node test-sim.js            # les IA apprennent chaque circuit (long)
 node test-sim.js 20 300 0.35 1 0     # un seul circuit, une seule graine
