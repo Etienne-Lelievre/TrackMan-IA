@@ -40,7 +40,7 @@
     }
     g.computeVertexNormals(); g.translate(x, y, z); return g;
   }
-  const roue = (r, l, x, z) => { const g = new THREE.CylinderGeometry(r, r, l, 14); g.rotateZ(Math.PI / 2); g.translate(x, r, z); return g; };
+  const roue = (r, l, x, z) => { const g = new THREE.CylinderGeometry(r, r, l, 14); g.rotateZ(Math.PI / 2); g.translate(x, r * Math.cos(Math.PI / 14), z); return g; }; // 14 côtés : c'est un plat, et non une arête, qui touche le sol
   const casque = (x, y, z) => { const g = new THREE.SphereGeometry(0.24, 10, 8); g.translate(x, y, z); return g; };
 
   /* ---------- Modèles fournis : l'avant est vers z+, longueur d'environ 5 m ---------- */
@@ -367,8 +367,8 @@
         const v = ordre[r]; this.place(v, f, monde, P);
         if (O && v !== bord) { const x = P.x - O.x, z = P.z - O.z, s = Math.sin(oa), c = Math.cos(oa); if (Math.abs(x * c - z * s) < 2.1 && Math.abs(x * s + z * c) < 5.5 && Math.abs(P.y - O.y) < 3) continue; } // les voitures se traversent : celles qui sont dans la nôtre boucheraient la vue
         const a = v.pa + (v.a - v.pa) * f + P.tour; this.orienter(v, a, f);
-        if (v === bord) { this.bord = { x: P.x, y: P.y + 0.03, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); continue; }
-        this.m.compose(this.v.set(P.x, P.y + 0.03 + (n - r) * 0.00015, P.z), this.q, this.un);
+        if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); continue; }
+        this.m.compose(this.v.set(P.x, P.y + 0.04 * (Math.exp(-r / 270) - 1), P.z), this.q, this.un); // la première a les roues pile sur la route ; les autres s'enfoncent un peu, de 4 cm au plus, pour que des voitures superposées ne scintillent pas
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
         if (this.peinture) this.peinture.setColorAt(k, couleur(v, r));
         k++;
