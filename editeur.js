@@ -3,7 +3,7 @@
    Un point : [x, z, hauteur, sol jusqu'au suivant, dévers, largeur], voir creerPiste dans sim.js. */
 'use strict';
 (function (G) {
-  const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 900, HAUT = 80, DEVERS = 90;
+  const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 1500, HAUT = 80, DEVERS = 90;
   const r1 = x => Math.round(x * 10) / 10;
   const point = (x, z, h = 0, sol = 0, devers = 0, largeur = 0) => [r1(borne(x, -LIMITE, LIMITE)), r1(borne(z, -LIMITE, LIMITE)), r1(borne(h, 0, HAUT)), sol, devers, largeur];
 
