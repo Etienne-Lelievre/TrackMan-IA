@@ -36,6 +36,7 @@
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
   // o.doux : voir plus bas. o.trace : seulement la forme de la route, sans la grille des rayons (bien plus rapide, pour l'éditeur) : aucune voiture ne peut y rouler.
   // o.bords (avec doux et sauts) : de chaque côté d'un trou, la route garde sa propre direction. La réception peut être décalée ou tournée sans tordre le tremplin.
+  // o.liens : numéros des points après lesquels la route s'arrête et reprend ailleurs, sans que les deux morceaux soient reliés (Ed.enchainer) : leur 4e nombre vaut 1, comme un trou, mais on passe d'un morceau à l'autre comme on veut.
   // o.annexes : d'autres pistes (Ed.pisteLibre) sur lesquelles on peut rouler, sans qu'elles fassent partie du tour. o.solide : c'est l'une d'elles.
   // o.elements : [{ t: 'cp' | 'bloc' | une des PLAQUES | 'mur' | 'poteau' | 'bumper' | 'tourniquet' | 'mobile' | 'quilles' | 'chicanes' | 'passage' | 'barrieres', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur, v: tours par minute d'un tourniquet ou secondes d'un aller-retour }]. Absent : deux checkpoints aux tiers.
   function creerPiste(points, largeur, sauts = false, o = {}) {
@@ -123,8 +124,8 @@
     }
     // Départ, arrivée et éléments posés sur la route
     const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], debut = ouvert ? Math.round(ELAN / pas) : 0, fini = ouvert ? n - 1 - Math.round(FUITE / pas) : 0;
-    const pose = t => o.pose ? E.find(q => q.t === t) : null, posee = q => borne(place(q.u), debut, ouvert ? fini : n - 1), D = pose('depart'), A = ouvert ? pose('arrivee') : null, manque = o.pose ? [...(D ? [] : ['depart']), ...(A || !ouvert ? [] : ['arrivee'])] : [];
-    const depart = D ? posee(D) : debut, arrivee = !ouvert ? depart : A ? posee(A) : fini, L = ouvert ? Math.max(pas, (arrivee - depart) * pas) : total; // une boucle part toujours de son premier point : l'éditeur y met le départ
+    const pose = t => o.pose ? E.find(q => q.t === t) : null, posee = q => borne(place(q.u), debut, ouvert ? fini : n - 1), D = pose('depart'), A = ouvert || !D ? pose('arrivee') : null, manque = o.pose ? [...(D ? [] : ['depart']), ...(A || !ouvert ? [] : ['arrivee'])] : [];
+    const depart = D ? posee(D) : debut, arrivee = !ouvert && !A ? depart : A ? posee(A) : fini, L = ouvert ? Math.max(pas, (arrivee - depart) * pas) : total; // une boucle part toujours de son premier point : l'éditeur y met le départ
     const  turbos = E.some(q => PLAQUES[q.t]) ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [], murs = [], ronds = [], mobiles = [];
     for (const q of E) {
       const i = place(q.u), e = DEHORS[q.t] ? q.e || 0 : borne(q.e || 0, -demi[i], demi[i]);
@@ -185,15 +186,15 @@
       if (!cps.length && sauts && !ouvert) cps = [n >> 1]; // sans aucun checkpoint, un demi-tour derrière la ligne compterait pour un tour
     }
     if (manque.includes('depart')) cps = cps.filter(i => E.some(q => q.t === 'cp' && place(q.u) === i)); // pas de checkpoint d'office avant le départ
-    const controles = [depart, ...cps], portes = [...cps, arrivee];
+    const controles = [depart, ...cps], portes = [...cps, arrivee], liens = o.liens && o.liens.length ? o.liens.map(k => [place(k), place(k + 1)]) : null; // liens : le vide entre deux routes pas reliées, [dernier morceau de l'une, premier de l'autre]
     const etapes = controles.map((de, k) => {
-      const vers = portes[k], long = (vers - de + n) % n || n; let entree = -1, mieux = Infinity;
-      if (!o.strict) for (let j = 1; j <= long; j++) { const i = (de + j) % n, d = Math.hypot(x[i] - x[de], z[i] - z[de]) / 0.75 + (long - j) * pas; if (!trou[i] && base[i] - sol <= MARCHE && d < mieux) { mieux = d; entree = i; } }
+      const vers = portes[k], long = (vers - de + n) % n || n, lien = liens ? liens.reduce((m, [a, b]) => a >= de && b <= vers ? b - de : m, 0) : 0; let entree = -1, mieux = Infinity;
+      if (!o.strict) for (let j = Math.max(1, lien); j <= long; j++) { const i = (de + j) % n, d = Math.hypot(x[i] - x[de], z[i] - z[de]) / 0.75 + (long - j) * pas; if (!trou[i] && base[i] - sol <= MARCHE && d < mieux) { mieux = d; entree = i; } }
       const avance = (entree - de + n) % n || n, trajet = entree < 0 ? 0 : Math.hypot(x[entree] - x[de], z[entree] - z[de]);
-      return { de, vers, long, entree, avance, trajet, coupe: entree >= 0 && trajet / 0.75 < avance * pas };
+      return { de, vers, long, entree, avance, trajet, lien, coupe: entree >= 0 && (lien > 0 || trajet / 0.75 < avance * pas) }; // lien : la route s'arrête en chemin, l'entrée est donc sur la suivante, et la viser est le seul moyen d'avancer
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], vide: !!o.vide, demi, u, place: v => Math.max(debut, place(v)), dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds] : null, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], liens, vide: !!o.vide, demi, u, place: v => Math.max(debut, place(v)), dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds] : null, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
       tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(Math.tan(pente[i])) * pas) };
     // Le bout de route ajouté avant le début n'est là que si le départ est tout près de lui, pour les voitures qui attendent ; de même après la fin.
     if (o.pose && ouvert) { if (!D || (depart - debut) * pas > ELAN) trou.fill(1, 0, debut); if (!A || (fini - arrivee) * pas > FUITE) trou.fill(1, fini + 1); }
@@ -394,7 +395,7 @@
       for (let i = 0; i < 4; i++) { const j = v.idx + Math.round(DEVANT[i] / p.pas); sortie[n + 3 + i] = p.courbe[p.ouvert && j >= p.n ? p.n - 1 : j % p.n] * 20; }
       sortie[n + 7] = sortie[n + 8] = 0;
       const s = p.etapes[v.etape];
-      if (p.sauts && s.coupe && (v.herbe || (v.idx - s.de + p.n) % p.n < s.avance)) { // seulement tant que couper sert à quelque chose
+      if (p.sauts && s.coupe && (v.herbe || (v.idx - s.de + p.n) % p.n < s.avance || s.lien && (v.idx - s.de + p.n) % p.n > s.long)) { // seulement tant que couper sert à quelque chose
         const ex = p.x[s.entree] - v.x, ez = p.z[s.entree] - v.z, q = v.a - Math.atan2(ex, ez);
         sortie[n + 7] = borne(Math.atan2(Math.sin(q), Math.cos(q)), -1, 1); sortie[n + 8] = Math.min(1, Math.hypot(ex, ez) / 200);
       }
@@ -517,9 +518,9 @@
         if (!v.etape) this.boucler(v, Math.abs(s1 / (s1 - s0)) * DT);
         v.dist = v.tours * p.L + (s.de - p.depart) * p.pas; v.passage = { idx: c, dist: v.dist, v: v.v };
       }
-      // Avancée dans l'étape, qui ne recule jamais : le long de la route, ou en ligne droite vers l'entrée quand elle est dans l'herbe
+      // Avancée dans l'étape, qui ne recule jamais : le long de la route, ou en ligne droite vers l'entrée quand elle est dans l'herbe, ou encore sur la route d'avant (une boucle n'a pas de bout)
       const q = (v.idx - s.de + p.n) % p.n; let d = 0;
-      if (v.herbe) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
+      if (v.herbe || s.lien && q > s.long) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
       else if (q <= s.long && e <= p.demi[v.idx] + 3) d = Math.min(s.long * p.pas, q * p.pas + abscisse(p, v.idx, v.x, v.z) - v.idx * p.pas);
       v.dist = Math.max(v.dist, v.tours * p.L + (s.de - p.depart) * p.pas + d);
       const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 || v.roues && v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < -0.2 || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
@@ -812,8 +813,9 @@
       v.ux -= d * nx; v.uz -= d * nz; v.a = r - (cote < 0 ? -1 : 1) * 3 * DT; v.glisse = v.charge = 0; v.v *= Math.sqrt(Math.max(0, 1 - droit * droit));
     }
     rejoindre(v, m) { // la voiture retrouve la route au morceau m
-      const p = this.piste; let s = m - v.idx; if (s > p.n / 2) s -= p.n; else if (s < -p.n / 2) s += p.n;
-      if (Math.abs(s) <= 8) return; // elle n'avait pas quitté cette partie de la route
+      const p = this.piste; let s = m - v.idx; if (!p.liens) { if (s > p.n / 2) s -= p.n; else if (s < -p.n / 2) s += p.n; }
+      if (s > 0 && p.liens) for (const [a, b] of p.liens) if (a >= v.idx - 8 && b <= m + 8) s -= b - a; // passer d'une route à la suivante n'est pas un raccourci
+      if (Math.abs(s) <= 8) { if (p.liens) v.idx = m; return; } // elle n'avait pas quitté cette partie de la route
       v.idx = m; if (s > 0) { v.raccourcis++; v.coupe += s * p.pas; }
     }
     eliminer(v, sorti) { v.mort = this.t; v.sorti = sorti; this.vivantes--; }

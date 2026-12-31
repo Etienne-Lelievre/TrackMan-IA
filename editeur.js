@@ -230,7 +230,7 @@
      Un morceau : { points, c0, c1, nom, o } et, si besoin, elements (ce qui est posé dessus) et boucle (il se referme sur lui-même). */
   function pisteLibre(F, largeur, sol = 0, herbe = sol) { // sol : la hauteur ajoutée au morceau ; herbe : jusqu'où descendent ses piliers
     const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0], d = F.boucle ? 0 : 1, P = (d ? [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)] : F.points).map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; });
-    const p = S.creerPiste(P, largeur, true, { ouvert: !!d, doux: true, bords: true, pose: true, elements: decaler(objets(F), d), sol: herbe, trace: true, solide: true }); p.decal = d; p.debut = p.depart = d ? p.place(1) : 0; p.fin = p.arrivee = d ? p.place(P.length - 2) : p.n - 1; for (let i = 0; i < p.n; i++) if (i < p.depart || i > p.arrivee) p.trou[i] = 1; return p; // rien au-delà de ses bouts
+    const p = S.creerPiste(P, largeur, true, { ouvert: !!d, doux: true, bords: true, pose: true, elements: decaler(objets(F), d), sol: herbe, trace: true, solide: true }); p.decal = d; p.ligneA = p.arrivee; p.debut = p.depart = d ? p.place(1) : 0; p.fin = p.arrivee = d ? p.place(P.length - 2) : p.n - 1; for (let i = 0; i < p.n; i++) if (i < p.depart || i > p.arrivee) p.trou[i] = 1; return p; // rien au-delà de ses bouts
   }
   const sautsLus = s => Array.isArray(s) ? s.length === 2 && s.every(f => f > 0 && f < 1) ? s.map(Number) : true : !!s;
   function lireLibres(l) { // relecture : ce qui est illisible est laissé de côté
@@ -420,9 +420,43 @@
   function rangerLignes(c, piste) {
     let { points, elements } = c; const trouver = t => elements.find(q => q.t === t), D = trouver('depart'), A = trouver('arrivee');
     if (c.ouvert) return D && A && A.u < D.u ? inverser(points, elements, true) : c;
-    if (A) elements = elements.filter(q => q !== A); if (!D || !D.u) return A ? { points, elements } : c;
+    if (!D) return c; if (A) elements = elements.filter(q => q !== A); if (!D || !D.u) return A ? { points, elements } : c;
     const r = couper(piste, points, piste.depart); if (r.points !== points) { elements = recaler(elements, piste, S.creerPiste(r.points, piste.largeur, true, { ...c, points: r.points, elements: [], trace: true })); points = r.points; }
     const t = departIci(points, elements, r.j); t.elements = t.elements.map(q => q.t === 'depart' ? { ...q, u: 0 } : q); return t;
+  }
+  /* Départ et arrivée sur deux routes pas reliées. c : le circuit, la route du départ en premier (Ed.rentrer), l'arrivée sur une de c.libres.
+     Rend la course entière, à donner à creerPiste : { points, elements, liens, libres (les routes qui restent à part), pris (celles de c.libres qui en font partie), tournes (celles prises à l'envers) }, ou null si les deux lignes ne sont pas sur deux routes.
+     Entre les deux, la course passe par les routes qui portent un checkpoint, la plus proche d'abord. Rien n'est modifié dans c. */
+  function enchainer(c) {
+    const a = (t, F) => objets(F).find(q => q.t === t); if (!c.pose || c.vide || !a('depart', c) || a('arrivee', c)) return null; const der = c.libres.find(F => a('arrivee', F)); if (!der) return null;
+    const piste = (P, ouvert) => S.creerPiste(P, c.largeur, true, { ouvert, doux: true, bords: true, elements: [], trace: true }), tournes = [];
+    // Une boucle s'ouvre à d mètres de la place u, avec un point tout près de chaque côté pour garder sa direction.
+    const ouvrir = ({ points: P, elements }, u, d) => {
+      const p = piste(P, false), ici = [d + 6, d - 6, d].map(m => (p.place(u) + Math.round(m / p.pas) + 2 * p.n) % p.n); let j = 0; for (const i of ici) { const q = piste(P, false), r = couper(q, P, proche(q, p.x[i], p.z[i], p.h[i]), 3); P = r.points; j = r.j; }
+      const t = departIci(P, recaler(elements, p, piste(P, false)), j), z = t.points[0].slice(); if (z[3]) z[3] = 0; return { points: [...t.points, z], elements: t.elements };
+    };
+    const entiere = F => F.boucle ? { points: F.points, elements: objets(F) } : (points => ({ points, elements: reporter(objets(F), F, { ...F, points }, c.largeur) }))(etoffer(F, c.largeur));
+    let R = { points: c.points, elements: objets(c) }; const L = [], bouts = u => { const p = piste(R.points, true), i = borne(p.place(u), p.debut, p.fin); return [i - p.debut, p.fin - i]; }, retourne = () => { R = inverser(R.points, R.elements, true); };
+    if (!c.ouvert) R = ouvrir(R, a('depart', R).u, -30); else { const [v, w] = bouts(a('depart', R).u); if (v > 2 * w) retourne(); } // elle part du côté où il reste le plus de route
+    L.push(R); let reste = c.libres.filter(F => F !== der && a('cp', F)); const pris = [];
+    for (let F; F = reste.length ? reste.reduce((m, G) => loinDe(G) < loinDe(m) ? G : m) : pris.includes(der) ? null : der;) {
+      const e = bout(R); R = entiere(F); reste = reste.filter(G => G !== F); pris.push(F); let envers = false; const A = F === der && a('arrivee', R);
+      if (F.boucle) { const p = piste(R.points, false); R = ouvrir(R, A ? A.u : p.u[proche(p, e[0], e[1])], A ? 45 : 0); }
+      else { const [v, w] = A ? bouts(A.u) : [1, 1]; envers = w > 2 * v || v <= 2 * w && ecartXZ(bout(R), e) < ecartXZ(tete(R), e); if (envers) { retourne(); tournes.push(F); } } // elle finit avec le plus de route possible, sinon elle commence par le bout le plus proche
+      L.push(R);
+    }
+    function loinDe(F) { const e = bout(R); return Math.min(...(F.boucle ? F.points : [tete(F), bout(F)]).map(q => ecartXZ(q, e))); }
+    const liens = [], n0 = L[0].points.length; let points = [], elements = []; L.forEach((R, k) => {
+      const P = R.points.map(q => q.slice()); if (k < L.length - 1) { const z = P[P.length - 1]; while (z.length < 4) z.push(0); z[3] = 1; }
+      elements.push(...decaler(R.elements, points.length)); points.push(...P); if (k < L.length - 1) liens.push(points.length - 1);
+    });
+    if (!elements.some(q => q.t === 'cp')) elements.push({ t: 'cp', u: n0 - 1.25, e: 0, l: 0 }); // sans aucun checkpoint, un seul au bout de la première route : il faut la faire avant de passer à la suivante. Un de plus au début de la suivante a été essayé : les IA apprennent moins bien
+    return { points, elements, liens, libres: c.libres.filter(F => !pris.includes(F)), pris, tournes, ouvert: true, pose: true, doux: true, bords: true, sauts: true };
+  }
+  // p : la piste de la course entière. Une phrase pour chaque route qu'on ne peut atteindre ni par l'herbe, ni par un saut.
+  function verifierLiens(p, vitesseMax) {
+    const max = vitesseMax * elanMax(p), S = sauts(p); return (p.liens || []).filter(([a, b]) => { const e = p.etapes.find(e => e.de <= a && e.vers >= b), s = S.find(s => s.fin >= b - 2 && s.fin <= b + 2); return !(e && e.entree >= 0) && !(s && !s.acote && s.vitesse <= max); })
+      .map(([, b]) => ({ texte: p.strict ? 'Tomber dans l\'herbe élimine : il faut un saut pour passer d\'une route à l\'autre, ou décocher cette règle.' : 'La route suivante est en l\'air : pour l\'atteindre, fais descendre un de ses bouts jusqu\'au sol, ou mets un tremplin en face.', x: p.x[b], z: p.z[b] }));
   }
   function verifier(p, elements, vitesseMax) { // vitesseMax en km/h ; rend des phrases
     const max = vitesseMax * elanMax(p), m = [], dit = (t, i) => m.push({ texte: t, i }), pres = d => Array.from({ length: p.n }, (_, i) => i).find(d);
@@ -438,6 +472,6 @@
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, pret };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

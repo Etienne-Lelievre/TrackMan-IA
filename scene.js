@@ -254,7 +254,7 @@
         G.add(g); return { q: { ...q }, g };
       });
       this.bouger(0, G);
-      { const la = t => nu ? nu === 'cp' && p.poses.includes(t) : !p.manque.includes(t); if (p.ouvert && la('depart')) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); if (la(p.ouvert ? 'arrivee' : 'depart')) this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
+      { const la = t => nu ? nu === 'cp' && p.poses.includes(t) : !p.manque.includes(t); if (p.ouvert && la('depart')) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); if (la(p.ouvert || p.poses.includes('arrivee') ? 'arrivee' : 'depart')) this.arche(p, G, p.ligneA ?? p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
     bouger(t, G = this.groupePiste) { // les obstacles mobiles, à l'instant t de la course
       if (G === this.groupePiste) for (const L of this.groupeLibres.children) this.bouger(t, L);
