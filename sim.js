@@ -517,6 +517,7 @@
         this.rejoindre(v, c); v.etape = (v.etape + 1) % p.etapes.length; s = p.etapes[v.etape];
         if (!v.etape) this.boucler(v, Math.abs(s1 / (s1 - s0)) * DT);
         v.dist = v.tours * p.L + (s.de - p.depart) * p.pas; v.passage = { idx: c, dist: v.dist, v: v.v };
+        if (p.ouvert && v.arrivee) return false; // arrivée : sans checkpoint, l'étape est tout le circuit et serait comptée une deuxième fois
       }
       // Avancée dans l'étape, qui ne recule jamais : le long de la route, ou en ligne droite vers l'entrée quand elle est dans l'herbe, ou encore sur la route d'avant (une boucle n'a pas de bout)
       const q = (v.idx - s.de + p.n) % p.n; let d = 0;
