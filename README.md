@@ -1,1 +1,32 @@
-# TrackMan-IA
+# IA Circuit
+
+Une foule de voitures pilotées par des réseaux de neurones apprend à conduire en direct, génération après génération, en partant de zéro. On peut dessiner ses circuits, régler ou importer sa voiture, modifier le script de l'IA et faire courir les IA entre elles.
+
+**Le site : https://etienne-lelievre.github.io/TrackMan-IA/**
+
+Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraînement sont gardés dans le navigateur de chaque visiteur : le bouton Exporter (onglet Progrès) en fait un fichier, à reprendre avec Importer.
+
+## Les fichiers
+
+| Fichier | Rôle |
+| --- | --- |
+| `index.html`, `style.css` | La page et son apparence |
+| `sim.js` | La piste, la voiture, le cerveau et l'évolution, sans affichage |
+| `scene.js` | La 3D : stade, circuit, voitures |
+| `app.js` | L'interface : apprentissage, éditeur, réglages, courses |
+| `sauvegarde.js` | Le fichier d'export et sa relecture |
+| `three.min.js`, `GLTFLoader.js` | [three.js](https://threejs.org), licence MIT |
+
+## Essayer et vérifier
+
+Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Avec Node :
+
+```
+node test-sauvegarde.js     # l'export se relit à l'identique
+node test-sim.js            # les IA apprennent chaque circuit (long)
+node test-sim.js 20 300 0.35 1 0     # un seul circuit, une seule graine
+```
+
+## Modifier le site
+
+Chaque changement passe par une pull request. Une fois fusionnée dans `main`, le site se met à jour tout seul en quelques minutes.
