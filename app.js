@@ -44,7 +44,7 @@ ${CORPS}}
 
 /* ---------- État ---------- */
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
-  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false, toursIA: 0 }; // toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
+  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false, toursIA: 0, physique: 0 }; // toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
 const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
 const lireTours = n => S.borne(Math.round(+n) || 0, 0, 10); E.toursIA = lireTours(E.toursIA);
@@ -143,6 +143,9 @@ function retrouver() {
   try { const m = new S.Monde(piste, E.auto, [...ph.map(p => deballer(p.c)), ...pop.slice(0, 30)], { ...essai(), piloter: fonctions.piloter }); while (!m.fini) m.pas();
     m.voitures.forEach((v, i) => { const t = v.meilleurTour, g = ph[i] ? ph[i].g : der; couronner(g, v); if (t && (!E.record || t < E.record - 0.0005)) battre(g, t); }); } catch { /* script en erreur : les temps reviendront à la prochaine génération */ }
 }
+// La conduite a changé (dérapage, routes à plat) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
+const PHYSIQUE = 2;
+function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; if (E.gen < 2) return; noter('Nouvelle conduite, avec dérapage : les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
 const oublierTemps = () => { E.record = 0; E.raccourci = false; E.records = []; E.champion = null; E.hist.forEach(h => { h[3] = 0; }); };
 // D'où viennent les points d'une voiture : [raison, points]
 function compter(b) {
@@ -267,9 +270,9 @@ function trame(t) {
   avancer(dt); const t0 = performance.now();
   ordre = monde.classement(); choisirSuivie();
   const f = monde.fini ? 1 : S.borne(acc / S.DT, 0, 1), P = scene.place(suivie, f, monde, {}), cam = $('camera').value;
-  let cible = P, cap = suivie.pa + (suivie.a - suivie.pa) * f;
+  let cible = P, cap = suivie.pa + (suivie.a - suivie.pa) * f + suivie.glisse; // la caméra suit la route de la voiture, pas son nez : on la voit déraper
   if (suivie.mort) cible = { x: suivie.x, y: piste.sauts ? Math.max(piste.sol, suivie.y) : piste.h[suivie.idx], z: suivie.z };
-  if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.sauts ? m.y : piste.h[m.idx], z: m.z }; cap = m.herbe ? m.a : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
+  if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.sauts ? m.y : piste.h[m.idx], z: m.z }; cap = m.herbe ? m.a + m.glisse : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
   scene.voitures(monde, ordre, f, teinte, aBord() ? suivie : null); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
   if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); dessin += (performance.now() - t0 - dessin) * 0.1;
 }
@@ -814,7 +817,7 @@ const reglagesCircuit = () => { reglagesVoiture(); accorder(); $('nomCircuit').v
   $('rCircuit').replaceChildren(reglage('Largeur de la route', E.largeur, 8, 26, 1, v => nb(v) + ' m', v => { E.largeur = v; essayer(); }, () => appliquerCircuit(), memoriser)); };
 function reglagesVoiture() {
   const r = (nom, cle, min, max, pas, texte, k = 1) => reglage(nom, E.auto[cle] * k, min, max, pas, texte, v => { E.auto[cle] = v / k; }, () => changerMonde('Conduite modifiée'));
-  $('rVoiture').replaceChildren(r('Vitesse maximale', 'vitesseMax', 60, 400, 1, v => nb(v) + ' km/h', 3.6), r('Accélération', 'acceleration', 3, 35, 0.5, v => nb(v, 1) + ' m/s²'), r('Freinage', 'freinage', 4, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Adhérence', 'adherence', 5, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Rapidité du volant', 'volant', 1, 12, 0.5, v => nb(v, 1)), r('Poids dans les côtes', 'cotes', 0, 100, 5, v => v ? nb(v) + ' %' : 'aucun', 100), ...(E.sauts ? [r("Vitesse et adhérence dans l'herbe", 'herbe', 20, 100, 5, v => nb(v) + ' %', 100)] : []));
+  $('rVoiture').replaceChildren(r('Vitesse maximale', 'vitesseMax', 60, 400, 1, v => nb(v) + ' km/h', 3.6), r('Accélération', 'acceleration', 3, 35, 0.5, v => nb(v, 1) + ' m/s²'), r('Freinage', 'freinage', 4, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Adhérence', 'adherence', 5, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Dérapage', 'derapage', 0, 100, 10, v => v ? nb(v) + ' %' : 'aucun', 100), r('Rapidité du volant', 'volant', 1, 12, 0.5, v => nb(v, 1)), r('Poids dans les côtes', 'cotes', 0, 100, 5, v => v ? nb(v) + ' %' : 'aucun', 100), ...(E.sauts ? [r("Vitesse et adhérence dans l'herbe", 'herbe', 20, 100, 5, v => nb(v) + ' %', 100)] : []));
 }
 $('bOrigine').onclick = () => { E.auto = { ...S.AUTO }; reglagesVoiture(); changerMonde("Conduite d'origine"); };
 function reglagesIA() {
@@ -939,7 +942,7 @@ addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLow
 
 /* ---------- Départ ---------- */
 const observeur = new ResizeObserver(() => { tailler(); dessinerCourbe(); });
-refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); if (!E.champion) retrouver(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); observeur.observe($('vue'));
+refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); changerPhysique(); if (!E.champion) retrouver(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); observeur.observe($('vue'));
 document.fonts?.ready.then(() => { scene.piste(piste); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
 requestAnimationFrame(trame);
