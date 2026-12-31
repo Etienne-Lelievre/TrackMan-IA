@@ -60,8 +60,8 @@
       </div>
       <div id="aide" class="carte" hidden>
         <h3>Construire un circuit</h3>
-        <ol><li><b>Pose des pièces.</b> Clique une image en bas, elle se met au bout de la route.</li><li><b>Retouche.</b> Clique un endroit de la route. Glisse-le pour le déplacer, la flèche bleue pour monter, un rond vert pour incliner.</li><li><b>Essaie.</b> Conduis toi-même, ou lance les IA.</li></ol>
-        <p class="note">Glisser l'herbe déplace la vue, le clic droit la tourne, la molette zoome. Suppr enlève, Ctrl+Z annule, Échap lâche l'outil.</p>
+        <ol><li><b>Pose des pièces.</b> Attrape une image en bas et glisse-la où tu veux, la route s'y raccorde toute seule. Un simple clic la met au bout.</li><li><b>Retouche.</b> Clique un endroit de la route. Glisse-le pour le déplacer, la flèche bleue pour monter, un rond vert pour incliner.</li><li><b>Essaie.</b> Conduis toi-même, ou lance les IA.</li></ol>
+        <p class="note">Glisser l'herbe déplace la vue, le clic droit la tourne, la molette zoome. Suppr enlève, Ctrl+Z annule, Échap lâche l'outil. Pendant que tu glisses une pièce, la molette ou R la fait tourner.</p>
         <button id="bCompris" class="fort">Compris</button>
       </div>
     </div>
@@ -70,6 +70,7 @@
       <canvas id="profil" hidden aria-label="Profil des hauteurs du circuit. Fais glisser un point vers le haut ou le bas. Au clavier, utilise le curseur Hauteur."></canvas>
       <div id="palette"><div id="ligneP"><div id="familles"></div><p id="conseil" role="status"></p><button id="bFermer" class="fort">Fermer la boucle</button></div><div id="tuiles"></div></div>
     </div>
+    <div id="main" aria-hidden="true"></div>
     <dialog id="dCircuits" aria-label="Circuits"><div class="tete"><h2>Circuits</h2><button id="bFermeC">Fermer</button></div><div id="circuits"></div></dialog>
   </div>
 </main>
