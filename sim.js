@@ -581,9 +581,12 @@
       const tp = (v.v - v0) * CAISSE.centre / CAISSE.tangage, tr = v.v * (d + v.glisse - g0) * CAISSE.centre / CAISSE.roulis;
       v.wx += R.rx * tp + R.fx * tr; v.wy += R.ry * tp + R.fy * tr; v.wz += R.rz * tp + R.fz * tr;
     }
-    // Sans les sauts, la voiture est posée de force sur la route. Mais quand une route penchée tourne en se dérobant sous elle (virage pris du mauvais côté du dévers), ce n'est pas la route qui peut la faire tourner :
-    // seuls son poids et l'air l'y retiennent, TENUE fois. decolle : la hauteur, en m, qu'elle aurait prise au-dessus de la route ; à DECOLLE, elle est éjectée. Seule compte la part qui la fait tourner : sur une bosse, elle colle toujours.
+    // Sans les sauts, la voiture est posée de force sur la route. Mais dans un virage pris du mauvais côté du dévers, la route se dérobe sous elle : ce n'est pas la route qui peut la faire tourner, seuls son poids et l'air l'y retiennent, TENUE fois.
+    // decolle : la hauteur, en m, qu'elle aurait prise au-dessus de la route ; à DECOLLE, elle est éjectée. fuite : sa vitesse vers l'extérieur de la route. Sur une bosse, ou quand une ligne droite se redresse, elle colle toujours.
     lacher(v, R, fuite) {
+      const p = this.piste, i = v.idx; let tourne = false;
+      if (fuite > 0 || v.envol > 0) for (let k = 0; k < 8 && !tourne; k++) { const j = p.ouvert ? Math.min(p.n - 1, i + k) : (i + k) % p.n; tourne = p.courbe[j] * (v.Nx * p.dz[j] - v.Nz * p.dx[j]) > 0.005; } // dans les 15 m
+      if (!tourne) { v.decolle = v.envol = 0; return; }
       v.envol += fuite * Math.abs(v.Nx * R.dz - v.Nz * R.dx) / (Math.hypot(R.dx, R.dz) || 1) - TENUE * GRAVITE * v.appui * DT; v.decolle += v.envol * DT; if (v.decolle <= 0) { v.decolle = 0; v.envol = Math.max(0, v.envol); }
     }
     // Pour chaque roue, dans L (10 nombres) : sa place depuis le centre de gravité, la pente du sol dessous, de quoi une poussée de 1 fait tourner la voiture, et la masse que cette poussée déplace.

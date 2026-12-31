@@ -52,6 +52,9 @@ for (const d of [90, -90, 75]) { const p = vertical(d); let penche = 0, loin = 0
 { const E = require('./editeur.js'); let P = E.ligne([[0, 0, 0], [0, 20, 0], [0, 40, 0], [0, 60, 0]], { longueur: 60 }); P = E.composees.mur(P, { angle: 140, rayon: 50, devers: 75 }, 1); P.pop(); const fin = P.length; P = E.ligne(E.virage(P, { angle: -90, rayon: 20, devers: -75 }), { longueur: 60 });
   const p = S.creerPiste(P, 14, false, { ouvert: true, elements: [], doux: true, bords: true }), virage = p.place(fin - 1); for (const [v0, passe] of [[57, false], [40, false], [20, true]]) { let max = 0; const v = suivre(p, 12, v0, Math.round(20000 / v0), 0, v => { max = Math.max(max, v.idx); });
     assert(max > virage - 4, `perdue trop tôt à ${v0} m/s : ${max}, virage à ${virage}`); assert.strictEqual(max > virage + 15, passe, `virage serré à ${v0} m/s, morceau ${max}`); } }
+// En ligne droite, une route qui se penche puis se redresse n'éjecte personne, même à fond.
+{ const E = require('./editeur.js'); let P = E.ligne([[0, 0, 0], [0, 20, 0], [0, 40, 0], [0, 60, 0]], { longueur: 60 }); for (const s of [1, -1]) P = E.ligne(E.composees.mur(P, { longueur: 40, devers: 40 }, s), { longueur: 40 }); const p = S.creerPiste(P, 14, false, { ouvert: true, elements: [], doux: true, bords: true });
+  let max = 0; suivre(p, 12, 57, 400, 0, v => { max = Math.max(max, v.idx); assert(!v.mort, 'éjectée en ligne droite, morceau ' + v.idx); }); assert(max >= p.arrivee, 'elle devrait arriver au bout : ' + max + ' sur ' + p.n); }
 // On ne traverse pas une route en mur, ni par devant ni par derrière.
 for (const s of [-1, 1]) { const { m, v } = poser(vertical(90), s * 20, 240, -s * Math.PI / 2, 30); let k = 0; for (; k < 120; k++) m.pas([0, 1]); assert(v.x * s > 0, `route en mur traversée par ${s < 0 ? 'devant' : 'derrière'} : ${v.x}`); }
 
