@@ -24,9 +24,10 @@
   // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite), largeur (0 : celle du circuit)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
   // o.doux : voir plus bas. o.trace : seulement la forme de la route, sans la grille des rayons (bien plus rapide, pour l'éditeur) : aucune voiture ne peut y rouler.
-  // o.elements : [{ t: 'cp' | 'turbo' | 'bloc', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m) }]. Absent : deux checkpoints aux tiers.
+  // o.bords (avec doux et sauts) : de chaque côté d'un trou, la route garde sa propre direction. La réception peut être décalée ou tournée sans tordre le tremplin.
+  // o.elements : [{ t: 'cp' | 'turbo' | 'bloc', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: turbo tourné vers la droite (degrés) }]. Absent : deux checkpoints aux tiers.
   function creerPiste(points, largeur, sauts = false, o = {}) {
-    const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
+    const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bords = !!(sauts && o.doux && o.bords), bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
     for (let i = 0; i < (ouvert ? P - 1 : P); i++) {
       const b = points[i], c = points[(i + 1) % P], a = ouvert && !i ? bout(b, c) : points[(i + P - 1) % P], d = ouvert && i === P - 2 ? bout(c, b) : points[(i + 2) % P];
       // doux : la courbe tient compte de l'écart entre les points, donc deux points proches ne font pas de crochet. Les circuits d'avant gardent leur tracé.
@@ -35,7 +36,9 @@
         const t = k / 40; U.push(i + t);
         fin.push([0, 1, 2].map(j => { const B = b[j] || 0, C = c[j] || 0;
           const A = sauts && j === 2 && a[3] === 1 ? 2 * B - C : a[j] || 0, D = sauts && j === 2 && c[3] === 1 ? 2 * C - B : d[j] || 0; // tremplin et réception gardent leur pente jusqu'au bord
-          if (o.doux) { const u = A === 2 * B - C ? C - B : e2 * ((B - A) / e1 - (C - A) / (e1 + e2) + (C - B) / e2), v = D === 2 * C - B ? C - B : e2 * ((C - B) / e2 - (D - B) / (e2 + e3) + (D - C) / e3), r = t * t, s = r * t; return (2 * s - 3 * r + 1) * B + (s - 2 * r + t) * u + (3 * r - 2 * s) * C + (s - r) * v; }
+          if (o.doux) { let u = A === 2 * B - C ? C - B : e2 * ((B - A) / e1 - (C - A) / (e1 + e2) + (C - B) / e2), v = D === 2 * C - B ? C - B : e2 * ((C - B) / e2 - (D - B) / (e2 + e3) + (D - C) / e3), r = t * t, s = r * t;
+            if (bords && j < 2) { if (b[3] === 1) return B + (C - B) * t; const p = a[3] === 1, q = c[3] === 1; if (p && q) u = v = C - B; else if (p) u = 2 * (C - B) - v; else if (q) v = 2 * (C - B) - u; } // au bord d'un trou, le virage continue comme il a commencé
+            return (2 * s - 3 * r + 1) * B + (s - 2 * r + t) * u + (3 * r - 2 * s) * C + (s - r) * v; }
           return 0.5 * (2 * B + (C - A) * t + (2 * A - 5 * B + 4 * C - D) * t * t + (3 * B - A - 3 * C + D) * t * t * t); }));
       }
     }
@@ -67,10 +70,15 @@
       dx[i] = (x[s] - x[p]) / l; dz[i] = (z[s] - z[p]) / l; pente[i] = trou[i] || trou[p] === trou[s] ? Math.atan2(h[s] - h[p], 2 * pas) : trou[s] ? Math.atan2(h[i] - h[p], pas) : Math.atan2(h[s] - h[i], pas);
     }
     if (ouvert) { pente[0] = pente[1]; pente[n - 1] = pente[n - 2]; }
+    if (bords) { // au bord d'un trou, la direction vient de la route seule ; le premier et le dernier morceau du trou la prolongent
+      for (let i = 0; i < n; i++) { const p = avant(i), s = apres(i), g = trou[p], d = trou[s]; if (trou[i] || !g === !d) continue; const a = g ? i : p, b = g ? s : i, l = Math.hypot(x[b] - x[a], z[b] - z[a]) || 1; dx[i] = (x[b] - x[a]) / l; dz[i] = (z[b] - z[a]) / l; }
+      for (let i = 0; i < n; i++) { const p = avant(i), s = apres(i), k = !trou[i] ? -1 : !trou[p] ? p : !trou[s] ? s : -1; if (k >= 0) { dx[i] = dx[k]; dz[i] = dz[k]; } }
+    }
     let serre = 0;
     for (let i = 0; i < n; i++) {
       const p = avant(i), s = apres(i);
       courbe[i] = Math.asin(borne(dx[p] * dz[s] - dz[p] * dx[s], -1, 1)) / (2 * pas);
+      if (bords && (trou[p] || trou[i] || trou[s])) courbe[i] = 0;
       serre = Math.max(serre, Math.abs(courbe[i]) * demi[i]);
     }
     // Grille "distance au bord" (1 case = 1 m) : positive sur la piste. Elle rend les rayons très rapides.
@@ -97,10 +105,13 @@
     }
     // Départ, arrivée et éléments posés sur la route
     const depart = ouvert ? Math.round(ELAN / pas) : 0, arrivee = ouvert ? n - 1 - Math.round(FUITE / pas) : 0, L = ouvert ? (arrivee - depart) * pas : total;
-    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], turbos = E.some(q => q.t === 'turbo') ? Array.from({ length: n }, () => null) : null, blocs = [];
+    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], turbos = E.some(q => q.t === 'turbo') ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [];
     for (const q of E) {
       const i = place(q.u), e = borne(q.e || 0, -demi[i], demi[i]);
-      if (q.t === 'turbo') for (let k = 0; k * pas < TURBO.longueur; k++) { const j = ouvert ? Math.min(n - 1, i + k) : (i + k) % n; (turbos[j] ||= []).push([e, q.l / 2]); }
+      if (q.t === 'turbo') { // une plaque : son milieu (x, z), sa direction (dx, dz), sa demi-longueur et sa demi-largeur
+        const c = ouvert ? Math.min(n - 1, i + Math.round(TURBO.longueur / 2 / pas)) : (i + Math.round(TURBO.longueur / 2 / pas)) % n, t = -(q.a || 0) * Math.PI / 180, C = Math.cos(t), N = Math.sin(t), l = q.l / 2, T = { i: c, x: x[c] - dz[c] * e, z: z[c] + dx[c] * e, dx: dx[c] * C + dz[c] * N, dz: dz[c] * C - dx[c] * N, long: TURBO.longueur / 2, l, tourne: !!q.a };
+        plaques.push(T); for (let k = -Math.ceil((Math.hypot(T.long, l) + 2) / pas), f = -k; k <= f; k++) { const j = c + k; if (!ouvert || j >= 0 && j < n) (turbos[(j + n) % n] ||= []).push(T); }
+      }
       if (q.t === 'bloc') blocs.push({ i, x: x[i] - dz[i] * e, z: z[i] + dx[i] * e, y: h[i] - e * dev[i], r: q.l / 2 });
     }
     let pres = null; // blocs à regarder depuis chaque morceau ; les rayons les voient comme un bord
@@ -126,7 +137,7 @@
       return { de, vers, long, entree, avance, trajet, coupe: entree >= 0 && trajet / 0.75 < avance * pas };
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, demi, u, place, dev: un(dev, dev), sols: un(sols, sols), turbos, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, demi, u, place, dev: un(dev, dev), sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
       tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(Math.tan(pente[i])) * pas) };
     if (cases) { // les piliers à éviter dans l'herbe, par case de 8 m
       p.poteaux = new Map(); for (const q of piliers(p, 0, n)) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
@@ -276,7 +287,7 @@
       this.voitures = cerveaux.map((c, i) => {
         const e = options.course && cerveaux.length > 1 ? (i / (cerveaux.length - 1) - 0.5) * (piste.demi[D] * 2 - 4) : 0;
         const x = piste.x[D] - piste.dz[D] * e, z = piste.z[D] + piste.dx[D] * e, a = Math.atan2(piste.dx[D], piste.dz[D]), y = piste.dev ? piste.h[D] - e * piste.dev[D] : piste.h[D];
-        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
+        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, versX: 0, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
       });
       this.vivantes = this.voitures.length;
@@ -328,7 +339,7 @@
         if (!p.sauts) v.dist += g; v.tTour += DT; v.vMax = Math.max(v.vMax, v.v);
         const cote = ecart(p, mi, v.x, v.z), e = Math.abs(cote), demi = p.demi[mi]; if (!v.vol) v.sommeEcart += (v.herbe ? Math.min(e, demi) : e) * DT;
         let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi) || !!p.pres && this.heurter(v, mi);
-        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const [m, l] of p.turbos[mi]) if (Math.abs(cote - m) <= l) v.turbo = TURBO.duree;
+        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const q of p.turbos[mi]) { const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l) { v.turbo = TURBO.duree; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
         const pres = Z && Z[mi]; if (pres && e <= demi && !v.vol && !v.herbe) for (const k of pres) { // chaque zone compte une fois par tour
           const q = this.zones[k], ex = v.x - q.x, ez = v.z - q.z; if (v.vues[k] === v.tours || ex * ex + ez * ez > q.r * q.r) continue;
           v.vues[k] = v.tours; v.ptsZones += q.p; if (q.p > 0) v.zPlus++; else v.zMoins++;
@@ -422,8 +433,13 @@
       const { piste: p, auto: A } = this, i = v.idx, su = p.sols && !v.herbe ? SOLS[p.sols[i]] : null, k = su ? su.gaz : 1 - (1 - A.herbe) * v.mou, tient = v.roues > 1 ? 1 : 0.5; // l'herbe ralentit et glisse, selon le nombre de roues dedans. Sur deux roues, tout le poids est sur elles : elle tient autant
       let vM = A.vitesseMax * (su ? su.vitesse : k), pousse = v.gaz * (v.gaz > 0 ? A.acceleration : A.freinage) * k * tient, R = this.repere(v);
       const { Nx, Ny, Nz } = v;
-      if (v.turbo > 0) { v.turbo -= DT; vM *= TURBO.vitesse; pousse += TURBO.pousse; }
       this.cap(v, R);
+      if (v.turbo > 0) { // versX, versZ : là où pointe un turbo tourné. Il freine ou accélère, et pousse la voiture sur le côté : elle dérape.
+        v.turbo -= DT; vM *= TURBO.vitesse; if (!v.versX && !v.versZ) pousse += TURBO.pousse; else {
+          const l = Math.hypot(R.dx, R.dz) || 1; pousse += TURBO.pousse * (R.dx * v.versX + R.dz * v.versZ) / l;
+          v.glisse += borne(TURBO.pousse * tient * (v.versX * R.dz - v.versZ * R.dx) / l / Math.max(v.v, 6), -4, 4) * DT; this.cap(v, R);
+        }
+      }
       const v0 = v.v; pousse -= A.cotes * GRAVITE * R.dy;
       v.v = borne(v.v + (pousse - TRAINEE * v.v * v.v) * DT, 0, Math.max(vM, v.v - (v.mou || su ? A.freinage * k : 6) * DT)); // au-dessus de sa vitesse maximale (turbo, boue), elle ralentit peu à peu
       const tourne = v.v / EMPATTEMENT * Math.tan(v.volant * BRAQUAGE), prise = A.adherence * (su ? su.adherence : k) * tient, a0 = v.a, g0 = v.glisse, g = -GRAVITE * R.ey, droite = prise * Ny + g, gauche = prise * Ny - g; // dévers : la pente aide à tourner vers le bas et gêne vers le haut ; trop raide et trop lente, elle glisse

@@ -28,4 +28,8 @@ for (const [e, tombe] of [[7.5, false], [9.2, true]]) { const { m, v } = poser(p
 
 // Piliers : ils arrêtent la voiture.
 { const q = S.piliers(pont, 0, pont.n).find(q => q[1] > 0), { m, v } = poser(pont, q[0], q[1] - 20, 0, 20); for (let k = 0; k < 100; k++) m.pas([0, 0]); assert(v.z < q[1] - 2.5 && v.v < 5, 'elle devrait buter contre le pilier'); }
+
+// Turbos tournés : tout droit il lance, à contresens il freine, de travers il pousse du côté où il pointe.
+{ const essai = a => { const { m, v } = poser(piste(LIGNE(0), { elements: [{ t: 'turbo', u: 2, e: 0, l: 8, ...(a && { a }) }] }), 0, -15, 0, 30); let vMax = 0; for (let k = 0; k < 50; k++) { m.pas([0, 0]); vMax = Math.max(vMax, v.v); } return { x: v.x, v: v.v, vMax }; };
+  const droit = essai(0), contre = essai(180), d = essai(90), g = essai(-90), rien = essai(1); assert(droit.vMax > 39, 'lancée à ' + droit.vMax); pres(rien.vMax, droit.vMax, 0.5, 'presque droit'); assert(contre.v < 15, 'freinée à ' + contre.v); assert(Math.abs(droit.x) < 0.01); assert(d.x < -2 && g.x > 2, `poussée de côté : ${d.x}, ${g.x}`); pres(d.x, -g.x, 0.02, 'symétrique'); }
 console.log('OK');

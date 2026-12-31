@@ -12,9 +12,10 @@
     if (!Array.isArray(l) || l.length < 4 || l.length > MAX_POINTS || !l.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
     return l.map(q => { const p = q.slice(0, 6); if (p[3] && !(p[3] === 1 || S.SOLS[p[3]])) p[3] = 0; if (p[4]) p[4] = borne(p[4], -DEVERS, DEVERS); if (p[5]) p[5] = borne(p[5], 6, 40); return p; });
   }
+  const angle180 = a => ((Math.round(a) + 180) % 360 + 360) % 360 - 180;
   const TAILLES = { cp: [0, 0, 0], turbo: [5, 2, 40], bloc: [3, 1, 12] }; // largeur d'origine, minimum, maximum
   const lireElements = l => !Array.isArray(l) ? null : l.filter(q => q && Object.hasOwn(TAILLES, q.t) && Number.isFinite(q.u) && q.u >= 0).slice(0, 200)
-    .map(q => ({ t: q.t, u: q.u, e: q.t === 'cp' ? 0 : borne(+q.e || 0, -20, 20), l: q.t === 'cp' ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
+    .map(q => ({ t: q.t, u: q.u, ...(q.t === 'turbo' && +q.a ? { a: angle180(+q.a) } : {}), e: q.t === 'cp' ? 0 : borne(+q.e || 0, -20, 20), l: q.t === 'cp' ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
 
   /* ---------- Éléments posés sur la route ---------- */
   const lieu = (p, q) => { const i = p.place(q.u), e = q.e || 0; return { i, x: p.x[i] - p.dz[i] * e, z: p.z[i] + p.dx[i] * e, y: p.h[i] - (p.dev ? e * p.dev[i] : 0) }; };
@@ -65,6 +66,7 @@
   const PROFILS = {
     bosse: ({ hauteur, longueur }) => [[0, 0], [longueur / 2, hauteur], [longueur, 0]],
     vagues: ({ hauteur, nombre }) => Array.from({ length: nombre * 2 + 1 }, (_, i) => [i * 22, i & 1 ? hauteur : 0]),
+    rampe: ({ hauteur }) => [[0, 0], [hauteur * 5, hauteur]],
     tremplin: ({ hauteur, trou }) => [[0, 0], [hauteur * 5, hauteur, 1], [hauteur * 5 + trou, Math.min(2, hauteur * 0.4)], [hauteur * 5 + trou + 30, 0]],
     // plusieurs sauts à la suite ; saut vers un pont ; saut depuis une falaise ; pont ; bosses de plus en plus petites
     sauts: ({ hauteur, trou, nombre }) => { const q = [[0, 0]]; let d = 0; for (let i = 0; i < nombre; i++) { q.push([d + hauteur * 5, hauteur, 1], [d + hauteur * 5 + trou, Math.min(2, hauteur * 0.4)], [d + hauteur * 5 + trou + 30, 0]); d += hauteur * 5 + trou + 45; } return q; },
@@ -107,7 +109,7 @@
     if (!p.ouvert && i1 - i0 > p.n / 2) return peindreSol(p, peindreSol(p, P, i1, a, sol, true), 0, i0, sol); // le trait passe par le départ
     i0 = borne(i0, de, a); i1 = borne(i1, de, a); const boucle = !p.ouvert && i1 >= p.n - 5, fin = boucle ? { points: P, j: P.length } : couper(p, P, i1), debut = couper(p, fin.points, i0), plus = debut.points.length - fin.points.length;
     const Q = debut.points.map(q => q.slice()), z = fin.j + plus; if (z <= debut.j) throw new Error('fais un trait plus long sur la route');
-    for (let j = debut.j; j < z; j++) { while (Q[j].length < 4) Q[j].push(0); Q[j][3] = sol; } return Q;
+    for (let j = debut.j; j < z; j++) { while (Q[j].length < 4) Q[j].push(0); Q[j][3] = sol; } return sol === 1 ? Q.filter((_, j) => j <= debut.j || j >= z) : Q; // rien ne tient dans un trou
   }
 
   // Prolonge P jusqu'au point b, abordé avec le cap cb, par le chemin le plus court fait de deux virages et d'une ligne droite, en évitant de croiser les routes données (des listes de points).
@@ -187,7 +189,7 @@
     const a = bout(F), b = tete(G), d = ecartXZ(a, b); if (d > 30) return null; caps.set(a[0] + ',' + a[1], F.c1);
     const r = relier(F.points, b, G.c0, [], 30); if (!r) return null; const N = [...r.Q.slice(F.points.length - 1), b]; let l = 0; for (let i = 1; i < N.length; i++) l += ecartXZ(N[i], N[i - 1]);
     if (l > d * 1.5 + 15 || Math.abs((a[2] || 0) - (b[2] || 0)) > l * 0.35) return null; const Q = d < 2 && r.Q.length === F.points.length ? r.Q.slice(0, -1) : r.Q, T = boucle ? Q : [...Q, ...G.points];
-    return T.length > MAX_POINTS || S.creerPiste(T, o.largeur, true, { ouvert: !boucle, doux: true, elements: [], trace: true }).tropSerre ? null : Q;
+    return T.length > MAX_POINTS || S.creerPiste(T, o.largeur, true, { ouvert: !boucle, doux: true, bords: true, elements: [], trace: true }).tropSerre ? null : Q;
   }
   /* À quoi se lie le morceau F, tenu en (x, z) ? A : le circuit s'il est ouvert, sinon null ; p : sa piste ; libres : les autres morceaux.
      { bout: [-1 pour le circuit, sinon numéro du morceau, 1 à sa sortie ou 0 à son entrée], inv: F se présente à l'envers }, { pres: true } posé sur le milieu d'une route, ou null : il reste détaché. */
@@ -213,11 +215,65 @@
   // La piste d'un morceau, pour le dessiner : un bout de route droite invisible de chaque côté donne la bonne direction à ses extrémités.
   function pisteLibre(F, largeur, sol = 0, herbe = sol) { // sol : la hauteur ajoutée au morceau ; herbe : jusqu'où descendent ses piliers
     const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0], P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)].map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; });
-    const p = S.creerPiste(P, largeur, true, { ouvert: true, doux: true, elements: [], trace: true }); p.depart = p.place(1); p.arrivee = p.place(P.length - 2); p.sol = herbe; return p;
+    const p = S.creerPiste(P, largeur, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true }); p.depart = p.place(1); p.arrivee = p.place(P.length - 2); p.sol = herbe; return p;
   }
   function lireLibres(l) { // relecture : ce qui est illisible est laissé de côté
     return (Array.isArray(l) ? l : []).slice(0, 60).map(F => { if (!F || !Array.isArray(F.points) || F.points.length < 2 || F.points.length > MAX_POINTS || ![F.c0, F.c1].every(Number.isFinite) || !F.points.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
       return { points: F.points.map(q => point(q[0], q[1], q[2], q[3] === 1 || S.SOLS[q[3]] ? q[3] : 0, borne(q[4] || 0, -DEVERS, DEVERS), q[5] ? borne(q[5], 6, 40) : 0)), c0: F.c0, c1: F.c1, nom: typeof F.nom === 'string' ? F.nom : 'assemblage', o: F.o && typeof F.o === 'object' ? F.o : {} }; }).filter(Boolean);
+  }
+
+  /* ---------- Sauts : deux bouts de route séparés par un vide ---------- */
+  // Le saut dont le point j est un bord : { a: fin du tremplin, b: début de la réception, cote: 1 si j est la réception, 0 si c'est le tremplin }, ou null.
+  function sautDe(P, ouvert, j) {
+    const n = P.length, t = i => (P[i] || [])[3] === 1, av = i => i ? i - 1 : ouvert ? -1 : n - 1, ap = i => i < n - 1 ? i + 1 : ouvert ? -1 : 0; if (!P[j]) return null;
+    if (!t(j)) { let a = av(j); if (a < 0 || !t(a)) return null; for (let k = 0; k < n && av(a) >= 0 && t(av(a)); k++) a = av(a); return { a, b: j, cote: 1 }; }
+    let b = ap(j); for (let k = 0; k < n && b >= 0 && t(b); k++) b = ap(b); const m = av(j); return b < 0 || m >= 0 && t(m) ? null : { a: j, b, cote: 0 };
+  }
+  // La réception vue du tremplin : { longueur, decalage (à droite), hauteur, angle (vers la droite, degrés) }
+  function mesurerSaut(p, s) {
+    const P = p.points, A = P[s.a], B = P[s.b], n = p.n; let i = p.place(s.a), j = p.place(s.b); for (let k = 0; k < n && p.trou[i]; k++) i = (i + n - 1) % n; for (let k = 0; k < n && p.trou[j]; k++) j = (j + 1) % n;
+    const x = B[0] - A[0], z = B[1] - A[1], X = p.dx[i], Z = p.dz[i], X2 = p.dx[j], Z2 = p.dz[j];
+    return { i, j, X, Z, longueur: x * X + z * Z, decalage: z * X - x * Z, hauteur: (B[2] || 0) - (A[2] || 0), angle: Math.atan2(X2 * -Z + Z2 * X, X2 * X + Z2 * Z) / RAD };
+  }
+  // Prépare le bord k (cote 1 : la réception) : deux points de plus tout près, pour qu'il bouge d'un bloc sans tordre le reste. Rend { points, k }.
+  function socle(p, P, k, cote) {
+    const n = p.n; let i = p.place(k); for (let q = 0; q < n && p.trou[i]; q++) i = (i + (cote ? 1 : n - 1)) % n;
+    const ici = P[k]; for (const d of [26, 13]) { const m = Math.round(d / p.pas), j = i + (cote ? m : -m), l = p.ouvert ? j : (j + n) % n; if (p.ouvert && (l < p.depart + 4 || l > p.arrivee - 4)) continue; let vide = false; for (let q = 0; q <= m + 4; q++) vide ||= !!p.trou[(i + (cote ? q : -q) + n) % n]; if (vide) continue;
+      const Q = S.creerPiste(P, p.largeur, true, { ouvert: p.ouvert, doux: true, bords: true, elements: [], trace: true }), e = proche(Q, p.x[l], p.z[l], p.h[l]); P = couper(Q, P, e).points; }
+    return { points: P, k: P.indexOf(ici) };
+  }
+  /* Bouge un bord d'un saut, avec la route qui le touche (26 m environ et deux points au moins, pour rester droite, ou toute la suite). s : voir sautDe ; x, z : déplacement, h : hauteur en plus, tourne : angle en plus vers la droite, en degrés. La réception tourne sur son bord, le tremplin sur son pied : la route qui y mène ne fait qu'un virage. */
+  function groupeBord(P, ouvert, s, suite) {
+    const n = P.length, k = s.cote ? s.b : s.a, sens = s.cote ? 1 : -1, autre = s.cote ? s.a : s.b, G = [k];
+    for (let j = k + sens, l = 0; ; j += sens) { const i = ouvert ? j : (j + n) % n; if (i < 0 || i >= n || i === autre || G.length >= n - 3) break; const q = P[G[G.length - 1]]; if (P[sens > 0 ? G[G.length - 1] : i][3] === 1 && !suite) break; l += ecartXZ(P[i], q); if (!suite && l > 32 && G.length > 2) break; G.push(i); }
+    return G;
+  }
+  function bougerBord(P, ouvert, s, { x = 0, z = 0, h = 0, tourne = 0 }, suite) {
+    const G = groupeBord(P, ouvert, s, suite), k = G[0], c = P[s.cote ? k : G[G.length - 1]], t = -tourne * RAD, C = Math.cos(t), N = Math.sin(t);
+    const Q = P.slice(); for (const i of G) { const q = P[i].slice(), u = q[0] - c[0], v = q[1] - c[1]; q[0] = r1(c[0] + x + u * C + v * N); q[1] = r1(c[1] + z + v * C - u * N); if (s.cote || i === k) q[2] = r1(borne((q[2] || 0) + h, 0, HAUT)); Q[i] = q; }
+    if (G.some(i => Math.abs(Q[i][0]) > LIMITE || Math.abs(Q[i][1]) > LIMITE)) throw new Error('le circuit sortirait du terrain'); return Q;
+  }
+  // De combien tourner le tremplin, vers la droite et en degrés, pour qu'il pointe vers la réception.
+  function viserSaut(P, ouvert, s) { const G = groupeBord(P, ouvert, { ...s, cote: 0 }), c = P[G[G.length - 1]], cap = q => Math.atan2(q[0] - c[0], q[1] - c[1]), a = (cap(P[s.a]) - cap(P[s.b])) / RAD; return ((a + 180) % 360 + 360) % 360 - 180; }
+  // Un trou neuf dans une route plate ne peut pas être sauté : son bord monte en tremplin. avant : les points d'avant le trou.
+  function elancer(P, avant, largeur, ouvert) {
+    const o = { ouvert, doux: true, bords: true, elements: [], trace: true }, p = S.creerPiste(P, largeur, true, o), neufs = P.filter((q, j) => q[3] === 1 && !avant.some(v => v[3] === 1 && ecartXZ(v, q) < 1) && (sautDe(P, ouvert, j) || {}).cote === 0);
+    for (const q of neufs) {
+      const j = P.indexOf(q), m = mesurerSaut(p, sautDe(P, ouvert, j)), s = sauts(p).find(s => s.fin === m.j); if (!s || s.vitesse < Infinity) continue;
+      const t = socle(S.creerPiste(P, largeur, true, o), P, j, 0); P = bougerBord(t.points, ouvert, sautDe(t.points, ouvert, t.k), { h: Math.round(borne(s.longueur * 0.1 + Math.max(0, m.hauteur), 3, 12)) });
+    }
+    return P;
+  }
+  // Prolonge le circuit ouvert A par un saut jusqu'au morceau F, là où il est, avec un tremplin si la route ne monte pas assez. sol : hauteur de l'herbe.
+  function sauter(A, F, sol = 0, elan) {
+    const e = bout(A); if (!aTrou(F) && ecartXZ(bout(F), e) < ecartXZ(tete(F), e) - 1) F = retourner(F); if (A.points.length + F.points.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
+    const j = e.slice(); while (j.length < 4) j.push(0); j[3] = 1; const G = F.points.map(q => { const n = q.slice(); n[2] = r1((n[2] || 0) + sol); return n; }), z = G[G.length - 1]; caps.set(z[0] + ',' + z[1], F.c1);
+    const tout = [...A.points.slice(0, -1), j, ...G], p = S.creerPiste(tout, 14, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true }), m = sauts(p).pop();
+    if (!elan && !(m && m.vitesse < Infinity)) {
+      const X = Math.sin(A.c1), Z = Math.cos(A.c1), d = (G[0][0] - e[0]) * X + (G[0][1] - e[1]) * Z, hauteur = Math.round(borne(G[0][2] - (e[2] || 0) - d * 0.1, 4, 16)); if (d - hauteur * 5 < 12) throw new Error(`éloigne cette pièce : il faut ${hauteur * 5 + 12} m devant l'arrivée pour un tremplin`);
+      return sauter({ points: relief(A.points, PROFILS.rampe({ hauteur })), c0: A.c0, c1: A.c1 }, F, sol, true);
+    }
+    return { points: tout, de: A.points.length, a: A.points.length + G.length - 1 };
   }
 
   /* ---------- Pièces composées ---------- */
@@ -230,6 +286,8 @@
     decale: (P, { angle, rayon }, s) => virage(virage(P, { angle: s * angle, rayon }), { angle: -s * angle, rayon }),
     escalier: (P, { nombre, montee }) => { for (let k = 0; k < nombre; k++) P = ligne(ligne(P, { longueur: 18, montee, n: 1 }), { longueur: 22, n: 1 }); return P; },
     sautVirage: (P, { angle, rayon, trou, hauteur }, s) => { const Q = virage(P, { angle: s * angle, rayon, montee: hauteur }); Q[Q.length - 1][3] = 1; return virage(ligne(Q, { longueur: trou, montee: -hauteur * 0.6, n: 1 }), { angle: s * angle, rayon, montee: -hauteur * 0.4 }); },
+    // un saut dont la réception est décalée et tournée
+    sautDecale: (P, { hauteur, trou, decalage, tourne }, s) => { const F = bloc(Q => ligne(Q, { longueur: 40 })), Q = relief(P, PROFILS.rampe({ hauteur })), b = Q[Q.length - 1], a = capFinal(Q), t = a - s * tourne * RAD, x = b[0] + Math.sin(a) * trou - Math.cos(a) * s * decalage, z = b[1] + Math.cos(a) * trou + Math.sin(a) * s * decalage; Q[Q.length - 1] = [...b.slice(0, 3), 1, 0, 0]; return ajouter(Q, caler(F, [x, z, Math.max(0, (P[P.length - 1][2] || 0) + 1)], t).points, t); },
     retrecie: (P, o) => larges(P, o.largeur, o)
   };
 
@@ -269,7 +327,7 @@
   function inverser(P, elements, ouvert) {
     const n = P.length, nu = i => ouvert ? n - 1 - i : (n - i) % n; // nouveau numéro du point i, et l'inverse
     const points = P.map((_, i) => { const k = nu(i), q = P[k], s = [q[0], q[1], q[2] || 0, (ouvert && !k ? 0 : P[(k + n - 1) % n][3]) || 0, -(q[4] || 0) || 0, q[5] || 0]; return s; });
-    return { points, elements: elements && elements.map(q => ({ ...q, u: ouvert ? n - 1 - q.u : (n - q.u) % n, e: -(q.e || 0) || 0 })) };
+    return { points, elements: elements && elements.map(q => ({ ...q, u: ouvert ? n - 1 - q.u : (n - q.u) % n, ...(q.a ? { a: angle180(-q.a) } : {}), e: -(q.e || 0) || 0 })) };
   }
   const departIci = (P, elements, k) => ({ points: [...P.slice(k), ...P.slice(0, k)], elements: elements && elements.map(q => ({ ...q, u: (q.u - k + P.length) % P.length })) });
 
@@ -291,8 +349,8 @@
     for (let i = 0; i < n; i++) {
       const b = p.ouvert ? i - 1 : (i + n - 1) % n; if (!p.trou[i] || b < 0 || p.trou[b]) continue;
       let j = i, k = 0; while (p.trou[j] && k++ < n) j = (j + 1) % n;
-      const d = Math.hypot(p.x[j] - p.x[b], p.z[j] - p.z[b]), dh = p.h[j] - p.h[b], q = Math.tan(p.pente[b]) * d - dh;
-      l.push({ i, fin: j, longueur: d, vitesse: q > 0.01 ? d * Math.sqrt(S.GRAVITE / (2 * q)) * 3.6 : Infinity });
+      const ex = p.x[j] - p.x[b], ez = p.z[j] - p.z[b], d = p.bords ? Math.max(0, ex * p.dx[b] + ez * p.dz[b]) : Math.hypot(ex, ez), cote = p.bords ? ez * p.dx[b] - ex * p.dz[b] : 0, dh = p.h[j] - p.h[b], q = Math.tan(p.pente[b]) * d - dh;
+      l.push({ i, bord: b, fin: j, longueur: d, cote, acote: d < 1 || Math.abs(cote) > d * 0.3 + p.demi[b] + p.demi[j], vitesse: d < 1 ? Infinity : q > 0.01 ? d * Math.sqrt(S.GRAVITE / (2 * q)) * 3.6 : Infinity });
     }
     return l;
   }
@@ -300,6 +358,7 @@
     const max = vitesseMax * (p.turbos ? S.TURBO.vitesse : 1), m = [], dit = (t, i) => m.push({ texte: t, i }), pres = d => Array.from({ length: p.n }, (_, i) => i).find(d);
     if (p.tropSerre) dit('Un virage est trop serré pour sa largeur (en rouge). Écarte ses points ou réduis la largeur.', pres(i => Math.abs(p.courbe[i]) * p.demi[i] > 0.95));
     for (const s of sauts(p)) {
+      if (p.bords && s.acote) { dit(`Après le saut, la réception est à ${Math.round(Math.abs(s.cote))} m sur la ${s.cote > 0 ? 'droite' : 'gauche'} : tourne le tremplin vers elle, ou rapproche-la.`, s.i); continue; }
       if (s.vitesse === Infinity) dit(`Un saut de ${Math.round(s.longueur)} m est impossible : la voiture part vers le bas. Monte le point juste avant le trou.`, s.i);
       else if (s.vitesse > max) dit(`Un saut demande ${Math.round(s.vitesse)} km/h, la voiture en fait ${Math.round(max)} au plus${p.turbos ? ' avec un turbo' : ''}. Raccourcis le trou${p.turbos ? ' ou monte le tremplin' : ', monte le tremplin ou pose un turbo avant'}.`, s.i);
     }
@@ -309,6 +368,6 @@
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);
