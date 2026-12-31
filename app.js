@@ -189,7 +189,7 @@ function courir(liste, quoi, n = E.tours) {
   const dMax = Math.max(60, piste.L / 5 * tours);
   monde = new S.Monde(piste, E.auto, liste.map(p => p.cerveau), quoi === 'course' ? { course: true, tours, repeche: true, duree: dMax * 1.5, piloter: null } : { course: true, tours: 1, duree: S.dureeAuto(piste) });
   monde.voitures.forEach((v, i) => { v.nom = liste[i].nom; v.teinte = new THREE.Color(TEINTES[i % 10]); v.css = TEINTES[i % 10]; });
-  ordre = null; suivie = monde.voitures.find(v => v.humain) || null; acc = 0; compte = quoi === 'course' ? 3 : 1; pause(false); choisirVitesse(1); onglet(null);
+  ordre = null; suivie = monde.voitures.find(v => v.humain) || null; if (suivie && enVisite()) { $('camera').value = 'tete'; $('camera').onchange(); } acc = 0; compte = quoi === 'course' ? 3 : 1; pause(false); choisirVitesse(1); onglet(null);
   $('bRetour').hidden = false; $('podium').hidden = false; $('etiquettes').replaceChildren(...monde.voitures.map(v => { const b = el('b', { textContent: v.nom }); v.tag = b; return b; }));
   $('lGen').textContent = quoi === 'course' ? 'Course' : 'Progrès'; scene.vue.pret = false; scene.tableau(quoi === 'course' ? 'COURSE' : 'LES PROGRÈS', quoi === 'course' ? tours + (tours > 1 ? ' tours' : ' tour') : 'Génération par génération');
 }
@@ -262,6 +262,17 @@ function avancer(dt) {
 function finCourse() {
   const g = monde.classement()[0]; annoncer(mode === 'course' ? (g.nom === 'Toi' ? 'Tu gagnes !' : g.nom + ' gagne') : g.nom + ' va le plus loin', 6); monde.termine = true; mode = 'fini';
 }
+/* Visite libre : la caméra tourne autour d'un point du terrain, qu'on promène au clavier ou en le tirant */
+const Cv = { x: 0, y: 0, z: 0, lacet: 0, tangage: 0.6, dist: 120 }, enVisite = () => $('camera').value === 'libre';
+function visiter() { $('camera').value = 'libre'; $('camera').onchange(); }
+function deplacer(droite, avant, haut) { // en mètres, selon là où on regarde ; jamais hors du stade
+  const s = Math.sin(Cv.lacet), c = Math.cos(Cv.lacet), B = scene.demiStade, o = scene.centre;
+  Cv.x = S.borne(Cv.x + c * droite - s * avant, o.x - B, o.x + B); Cv.z = S.borne(Cv.z - s * droite - c * avant, o.z - B, o.z + B); Cv.y = S.borne(Cv.y + haut, piste.sol, piste.sol + 120);
+}
+function avancerVisite(dt) {
+  const n = k => touches.has(k) ? 1 : 0, v = Math.max(15, Cv.dist * 0.9) * (n('vite') ? 3 : 1) * dt, roule = suivie && suivie.humain; // au volant, les flèches restent à la voiture
+  deplacer(roule ? 0 : (n('d') - n('g')) * v, roule ? 0 : (n('h') - n('b')) * v, (n('monte') - n('descend')) * v * 0.5); scene.libre(Cv);
+}
 const aBord = () => $('camera').value === 'pilote', calme = matchMedia('(prefers-reduced-motion: reduce)');
 function choisirSuivie() {
   if (suivie && suivie.humain) return;
@@ -282,7 +293,7 @@ function trame(t) {
   if (suivie.mort) cible = { x: suivie.x, y: piste.sauts ? Math.max(piste.sol, suivie.y) : piste.h[suivie.idx], z: suivie.z };
   if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.sauts ? m.y : piste.h[m.idx], z: m.z }; cap = m.herbe ? m.a + m.glisse : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
   scene.voitures(monde, ordre, f, teinte, aBord() ? suivie : null); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
-  if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); montrerTouches(); dessin += (performance.now() - t0 - dessin) * 0.1;
+  if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else if (cam === 'libre') avancerVisite(dt); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); montrerTouches(); dessin += (performance.now() - t0 - dessin) * 0.1;
 }
 function etiqueter(f) {
   if (mode === 'entrainement' || mode === 'record') return;
@@ -1001,24 +1012,34 @@ function onglet(k) { // null : quitte seulement le plan
 const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max']];
 $('vitesses').append(...VIT.map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: 'vitesse', id: 'v' + v, checked: v === 1, onchange: () => { vitesse = v; } }), t)));
 function choisirVitesse(v) { vitesse = v; $('v' + v).checked = true; }
-$('bPause').onclick = () => pause(!enPause); $('camera').onchange = () => { const m = $('camera').value; Object.assign(scene.vue, { lacet: 0, dist: m === 'foule' ? 50 : m === 'tete' || m === 'pilote' ? 19 : 24, tangage: m === 'tete' || m === 'pilote' ? 0.27 : m === 'foule' ? 0.27 : m === 'stade' ? 0.26 : 0.85, pret: false }); $('podium').title = m === 'pilote' ? 'Clique un pilote pour monter à bord' : ''; };
+$('bPause').onclick = () => pause(!enPause); $('camera').onchange = () => { const m = $('camera').value; if (m === 'libre') { Object.assign(Cv, scene.pose()); $('camera').blur(); annoncer(matchMedia('(pointer: coarse)').matches ? 'Glisse à deux doigts pour te déplacer' : 'ZQSD ou clic droit : se déplacer. E : monter. A : descendre.', 6); } Object.assign(scene.vue, { lacet: 0, dist: m === 'foule' ? 50 : m === 'tete' || m === 'pilote' ? 19 : 24, tangage: m === 'tete' || m === 'pilote' ? 0.27 : m === 'foule' ? 0.27 : m === 'stade' ? 0.26 : 0.85, pret: false }); $('podium').title = m === 'pilote' ? 'Clique un pilote pour monter à bord' : ''; };
 $('podium').onpointerdown = e => { const v = ordre[[...$('podium').children].indexOf(e.target.closest('li'))]; if (v && aBord() && !suivie.humain) suivie = v; }; // vue pilote : cliquer un nom fait monter dans sa voiture
 $('bConduire').addEventListener('click', () => { if (aBord()) setTimeout(() => { $('camera').value = 'pilote'; $('camera').onchange(); }); }, true); // Conduire passe derrière la voiture, sauf si la vue pilote était choisie
-const TOUCHES = { ArrowLeft: 'g', ArrowRight: 'd', ArrowUp: 'h', ArrowDown: 'b', q: 'g', d: 'd', z: 'h', s: 'b' };
+const TOUCHES = { ArrowLeft: 'g', ArrowRight: 'd', ArrowUp: 'h', ArrowDown: 'b', q: 'g', d: 'd', z: 'h', s: 'b', e: 'monte', a: 'descend', shift: 'vite' };
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (enEdition() || peint) && !e.target.closest('textarea,input:not([type=range],[type=checkbox],[type=radio])')) {
     const t = e.key.toLowerCase(), refait = t === 'y' || t === 'z' && e.shiftKey; if (refait || t === 'z') { e.preventDefault(); return $(peint ? 'bZAnnuler' : refait ? 'bRefaire' : 'bAnnuler').click(); }
   }
-  if (e.target.closest('input,textarea,select,aside,#plan') || e.ctrlKey || e.metaKey) return;
+  if (e.target.closest('input,textarea,select,aside,#plan') && !(/^[a-z]$/i.test(e.key) && e.target.matches('#barre input')) || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t && suivie && suivie.humain) { touches.add(t); e.preventDefault(); return; }
+  if (t && !enEdition() && !peint) { touches.add(t); if (t !== 'vite') { e.preventDefault(); if (!enVisite()) visiter(); } return; } // se déplacer fait passer en visite libre
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('bPause').click(); }
 });
 addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t) touches.delete(t); }); addEventListener('blur', () => touches.clear());
 {
-  const c = $('toile'); let g = null; c.onpointerdown = e => { c.setPointerCapture(e.pointerId); g = [e.clientX, e.clientY]; scene.vue.tenu = true; };
-  c.onpointermove = e => { if (!g) return; scene.vue.lacet -= (e.clientX - g[0]) * 0.006; scene.vue.tangage = S.borne(scene.vue.tangage + (e.clientY - g[1]) * 0.005, 0.08, 1.5); g = [e.clientX, e.clientY]; };
-  c.onpointerup = c.onpointercancel = () => { g = null; scene.vue.tenu = false; }; // à bord, la tête se remet droite
-  c.addEventListener('wheel', e => { e.preventDefault(); scene.vue.dist = S.borne(scene.vue.dist * Math.exp(e.deltaY * 0.001), 7, 260); }, { passive: false });
+  const c = $('toile'), doigts = new Map(), vue = () => enVisite() ? Cv : scene.vue, zoomer = k => { const V = vue(); V.dist = S.borne(V.dist * k, 7, enVisite() ? 1700 : 260); };
+  const tirer = (x, y) => { const m = 2 * Cv.dist * Math.tan(25 * Math.PI / 180) / c.clientHeight; deplacer(-x * m, y * m / Math.max(0.3, Math.sin(Cv.tangage)), 0); }; // le sol suit la souris
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); doigts.set(e.pointerId, { x: e.clientX, y: e.clientY, tire: e.button > 0 || e.shiftKey }); scene.vue.tenu = true; };
+  c.onpointermove = e => {
+    const g = doigts.get(e.pointerId); if (!g) return; const x = e.clientX - g.x, y = e.clientY - g.y, autre = [...doigts.values()].find(q => q !== g), ecart = () => Math.max(1, Math.hypot(g.x - autre.x, g.y - autre.y)), avant = autre && ecart(); if (!x && !y) return;
+    g.x = e.clientX; g.y = e.clientY;
+    if (autre) { zoomer(avant / ecart()); if (enVisite()) tirer(x / 2, y / 2); } // deux doigts : pincer pour zoomer, glisser pour se déplacer
+    else if (g.tire) { if (!enVisite()) visiter(); tirer(x, y); }
+    else { const V = vue(); V.lacet -= x * 0.006; V.tangage = S.borne(V.tangage + y * 0.005, 0.08, 1.5); }
+  };
+  c.onpointerup = c.onpointercancel = e => { doigts.delete(e.pointerId); scene.vue.tenu = doigts.size > 0; }; // à bord, la tête se remet droite
+  c.oncontextmenu = e => e.preventDefault();
+  c.addEventListener('wheel', e => { e.preventDefault(); zoomer(Math.exp(e.deltaY * 0.001)); }, { passive: false });
 }
 
 /* ---------- Départ ---------- */
@@ -1027,5 +1048,5 @@ refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.mode
 document.fonts?.ready.then(() => { scene.piste(piste); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
 requestAnimationFrame(trame);
-window.__etat = () => ({ mode, gen: E.gen, record: E.record, records: E.records, champion: E.champion, zones: E.zones, regles: E.regles, detail, E, choix, C, Cb, toucher, poignees, get outil() { return outil; }, script: E.script, versPx, hist: E.hist, monde, piste, ordre }); // pour les vérifications
+window.__etat = () => ({ mode, gen: E.gen, record: E.record, records: E.records, champion: E.champion, zones: E.zones, regles: E.regles, detail, E, choix, C, Cb, Cv, scene, toucher, poignees, get outil() { return outil; }, script: E.script, versPx, hist: E.hist, monde, piste, ordre }); // pour les vérifications
 }
