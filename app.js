@@ -44,9 +44,10 @@ ${CORPS}}
 
 /* ---------- État ---------- */
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
-  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false };
+  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, elements: null, raccourci: false, toursIA: 0 }; // toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
 const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
+const lireTours = n => S.borne(Math.round(+n) || 0, 0, 10); E.toursIA = lireTours(E.toursIA);
 const lireZones = z => (Array.isArray(z) ? z : []).filter(q => q && [q.x, q.z, q.r, q.p].every(Number.isFinite) && q.p).slice(0, 400).map(q => ({ x: q.x, z: q.z, r: S.borne(q.r, 1, 12), p: q.p })); E.zones = lireZones(E.zones);
 E.points = Ed.lirePoints(E.points) || copie(DEFAUT.points); E.elements = Ed.lireElements(E.elements);
 const batir = () => S.creerPiste(E.points, E.largeur, E.sauts, E); // la piste du circuit en cours
@@ -126,8 +127,9 @@ if (E.script !== SCRIPT) try { fonctions = compiler(E.script); } catch { E.scrip
 /* ---------- Entraînement ---------- */
 const PHOTOS = [1, 2, 3, 5, 8, 12, 18, 25, 35, 50, 70, 100, 140, 200, 300, 500];
 function noter(texte) { E.journal.unshift([E.gen, texte]); E.journal.length = Math.min(E.journal.length, 40); dessinerJournal(); }
+const essai = () => { const tours = piste.ouvert ? 0 : E.toursIA; return { tours, duree: S.dureeAuto(piste, tours || 1) }; }; // ce que dure une génération
 function lancerGen() {
-  entrainement = new S.Monde(piste, E.auto, pop, { duree: S.dureeAuto(piste), piloter: fonctions.piloter, zones: E.zones });
+  entrainement = new S.Monde(piste, E.auto, pop, { ...essai(), piloter: fonctions.piloter, zones: E.zones });
   if (mode === 'entrainement') { monde = entrainement; ordre = null; suivie = null; ecranGen(); }
 }
 const ecranGen = () => scene.tableau('GÉNÉRATION ' + E.gen, E.record ? 'Record : ' + sec(E.record) : 'Aucun tour complet');
@@ -138,14 +140,14 @@ function couronner(g, v) { if (v.meilleurTour && (!E.champion || v.meilleurTour 
 function retrouver() {
   const temps = !E.records; E.records ??= []; if (!E.record) return; if (temps) E.record = 0;
   const change = E.journal.find(j => !/^(Un quart|La moitié|Premier tour|Nouveau record|Raccourci)/.test(j[1])), ph = E.photos.filter(p => p.g > (change ? change[0] : 0)), der = Math.max(1, E.gen - 1);
-  try { const m = new S.Monde(piste, E.auto, [...ph.map(p => deballer(p.c)), ...pop.slice(0, 30)], { duree: S.dureeAuto(piste), piloter: fonctions.piloter }); while (!m.fini) m.pas();
+  try { const m = new S.Monde(piste, E.auto, [...ph.map(p => deballer(p.c)), ...pop.slice(0, 30)], { ...essai(), piloter: fonctions.piloter }); while (!m.fini) m.pas();
     m.voitures.forEach((v, i) => { const t = v.meilleurTour, g = ph[i] ? ph[i].g : der; couronner(g, v); if (t && (!E.record || t < E.record - 0.0005)) battre(g, t); }); } catch { /* script en erreur : les temps reviendront à la prochaine génération */ }
 }
 const oublierTemps = () => { E.record = 0; E.raccourci = false; E.records = []; E.champion = null; E.hist.forEach(h => { h[3] = 0; }); };
 // D'où viennent les points d'une voiture : [raison, points]
 function compter(b) {
   const r = E.regles, ref = b.longueur / 10; // tour rapide : secondes gagnées par rapport à un tour à 36 km/h
-  return [['Distance', b.distance * r.metre], ['Tours complets', b.tours * r.tour], ['Tour rapide', b.meilleurTour ? Math.max(0, ref - b.meilleurTour) * r.rapide : 0], ['Vitesse moyenne', b.vitesseMoyenne * r.vitesse], ['Zones vertes et rouges', b.pointsZones],
+  return [['Distance', b.distance * r.metre], ['Arrivée en avance', b.avance * r.metre], ['Tours complets', b.tours * r.tour], ['Tour rapide', b.meilleurTour ? Math.max(0, ref - b.meilleurTour) * r.rapide : 0], ['Vitesse moyenne', b.vitesseMoyenne * r.vitesse], ['Zones vertes et rouges', b.pointsZones],
     ['Sortie de piste', b.sorti ? -r.sortie : 0], ['Arrêt', b.arrete ? -r.arret : 0], ['Coups de volant', -b.coupsDeVolant * r.coups], ['Loin du milieu', -b.ecartMoyen * r.milieu]];
 }
 const total = d => d.reduce((s, q) => s + q[1], 0);
@@ -177,8 +179,8 @@ function zero() { pop = neufs(E.pop); Object.assign(E, { gen: 1, hist: [], journ
 
 /* ---------- Courses ---------- */
 const TEINTES = ['#f0431e', '#1769c2', '#ffc81e', '#1fa84b', '#8b3fc0', '#ff8fb0', '#0aa6a6', '#ffffff', '#10222e', '#ff8a1f'];
-function courir(liste, quoi) {
-  mode = quoi; partants = liste; const tours = piste.ouvert ? 1 : E.tours; // d'un départ à une arrivée : une seule fois
+function courir(liste, quoi, n = E.tours) {
+  mode = quoi; partants = liste; const tours = piste.ouvert ? 1 : n; // d'un départ à une arrivée : une seule fois
   const dMax = Math.max(60, piste.L / 5 * tours);
   monde = new S.Monde(piste, E.auto, liste.map(p => p.cerveau), quoi === 'course' ? { course: true, tours, repeche: true, duree: dMax * 1.5, piloter: null } : { course: true, tours: 1, duree: S.dureeAuto(piste) });
   monde.voitures.forEach((v, i) => { v.nom = liste[i].nom; v.teinte = new THREE.Color(TEINTES[i % 10]); v.css = TEINTES[i % 10]; });
@@ -190,7 +192,7 @@ function courir(liste, quoi) {
 function voirRecord() {
   const c = E.champion; if (!c) return;
   let piloter = null; if (c.script) try { piloter = compiler(c.script).piloter; } catch { /* sans script, le chrono dira la vérité */ }
-  mode = 'record'; monde = new S.Monde(piste, E.auto, [deballer(c.c)], { duree: S.dureeAuto(piste), piloter });
+  mode = 'record'; monde = new S.Monde(piste, E.auto, [deballer(c.c)], { ...essai(), piloter });
   while (!monde.fini && monde.voitures[0].tours < c.tour - 1) monde.pas();
   ordre = null; suivie = monde.voitures[0]; acc = 0; compte = 0.8; scene.vue.pret = false; pause(false); annoncer('');
   $('bRetour').hidden = false; $('podium').hidden = true; $('etiquettes').replaceChildren(); $('lGen').textContent = 'Record, gén.'; scene.tableau('RECORD', sec(c.t));
@@ -327,7 +329,7 @@ function dessinerChronos() {
   const T = E.hist.filter(q => q[3]), der = E.hist[E.hist.length - 1], R = E.records, n = T.slice(-10), moy = n.reduce((s, q) => s + q[3], 0) / (n.length || 1);
   const ligne = (nom, val, d, sens) => el('div', {}, el('dt', { textContent: nom }), el('dd', { textContent: val }), el('dd', { textContent: d, className: sens || '' }));
   const C = E.champion; $('bRecord').disabled = !C;
-  $('infoRecord').textContent = !C ? 'Disponible dès le premier tour complet.' : C.t - E.record > 0.0005 ? `La voiture du record n'avait pas été gardée. Voici la meilleure encore disponible, en ${sec(C.t)}, jusqu'au prochain meilleur temps.` : `Le tour de la génération ${nb(C.g)}, en ${sec(C.t)}, rejoué à l'identique et en boucle. L'apprentissage attend pendant ce temps.`;
+  $('infoRecord').textContent = !C ? 'Disponible dès le premier tour complet.' : C.t - E.record > 0.0005 ? `La voiture du record n'avait pas été gardée. Voici la meilleure encore disponible, en ${sec(C.t)}, jusqu'au prochain meilleur temps.` : `Le tour de la génération ${nb(C.g)}, en ${sec(C.t)}, départ ${C.tour === 1 || piste.ouvert ? 'arrêté' : 'lancé'}, rejoué à l'identique et en boucle. L'apprentissage attend pendant ce temps.`;
   $('chronos').replaceChildren(...(R.length ? [
     ligne('Record, gén. ' + nb(R[R.length - 1][0]), sec(E.record), R.length > 1 ? ecartT(E.record - R[R.length - 2][1]) : '', 'mieux'),
     ligne('Dernière génération', der && der[3] ? sec(der[3]) : 'aucun tour', der && der[3] ? ecartT(der[3] - E.record) : '', der && der[3] - E.record > 0.0005 ? 'moins' : ''),
@@ -459,12 +461,12 @@ $('profil').onpointerup = $('profil').onpointercancel = () => { const g = gesteP
 const monter = (h, d) => { for (const [i, v] of h) E.points[i][2] = Math.round(S.borne(v + d, 0, Ed.HAUT) * 2) / 2; essayer(); };
 
 /* Annuler, rétablir, appliquer */
-const CLES = ['points', 'largeur', 'nom', 'zones', 'sauts', 'ouvert', 'elements', 'strict', 'doux'], circuit = () => Object.fromEntries(CLES.map(k => [k, E[k]]));
+const CLES = ['points', 'largeur', 'nom', 'zones', 'sauts', 'ouvert', 'elements', 'strict', 'doux', 'toursIA'], circuit = () => Object.fromEntries(CLES.map(k => [k, E[k]]));
 const photo = () => JSON.stringify(circuit()), remettre = t => Object.assign(E, JSON.parse(t)), histoire = () => { $('bAnnuler').disabled = !annule.length; $('bRefaire').disabled = !refaire.length; };
 const empiler = t => { annule.push(t); if (annule.length > 100) annule.shift(); refaire.length = 0; histoire(); }, memoriser = () => { empiler(photo()); E.doux = true; };
 const essayer = () => { aRefaire = true; }; // la route est redessinée une fois par image au plus
 function appliquerCircuit(raison = 'Circuit modifié') { brouillon = null; aRefaire = false; for (const i of choix) if (i >= E.points.length) choix.delete(i); changerMonde(raison, true); if (elt >= elementsVus().length) elt = -1; accorder(); alerter(piste); dessinerChoix(); dessinerCircuits(); }
-const accorder = () => { $('cSauts').checked = !!E.sauts; $('cStrict').checked = E.strict; $('strict').hidden = !E.sauts; $(E.ouvert ? 'fOuvert' : 'fBoucle').checked = true; $('bFermer').hidden = !E.ouvert; conseil(); }; // les cases suivent le circuit
+const accorder = () => { $('cSauts').checked = !!E.sauts; $('cStrict').checked = E.strict; $('strict').hidden = !E.sauts; $('tours').hidden = E.ouvert; $(E.ouvert ? 'fOuvert' : 'fBoucle').checked = true; $('bFermer').hidden = !E.ouvert; conseil(); }; // les cases suivent le circuit
 const dire = x => annoncer(x.message[0].toUpperCase() + x.message.slice(1), 5);
 function modifier(f, structure = false) { // structure : des points apparaissent ou disparaissent, les éléments restent où ils sont
   const avant = photo(), p0 = piste; derniere = null; E.doux = true;
@@ -685,7 +687,7 @@ $('vDessus').onclick = () => { Cb.tangage = Cb.tangage > 1.3 ? 0.95 : 1.55; if (
 $('vProfil').onclick = () => { const o = $('profil').hidden; $('profil').hidden = !o; $('vProfil').setAttribute('aria-pressed', o); };
 $('bFini').onclick = $('bTester').onclick = () => onglet('progres');
 let depuisEditeur = false;
-$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course'); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
+$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course', E.toursIA || E.tours); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
 function montrerEdition() {
   const e = enEdition(); document.body.classList.toggle('en-atelier', e); $('atelier').hidden = !e; plan.hidden = !(e || peint); plan.style.cursor = ''; brouillon = null; geste = trait = fantome = survole = null;
   if (e) { choisirOutil(null); derniere = null; dessinerChoix(); accorder(); alerter(piste); $('options').hidden = true; $('aide').hidden = !!lireLocal('ia-aide', 0); } else { if ($('dCircuits').open) $('dCircuits').close(); scene.rangerStade(); } tailler();
@@ -696,7 +698,7 @@ const tailler = () => { const t = $('toile'); if (t.clientWidth && t.clientHeigh
 const lireSauts = s => Array.isArray(s) ? (s.length === 2 && s.every(f => f > 0 && f < 1) ? s.map(Number) : true) : !!s;
 function chargerCircuit(c) {
   const pts = Ed.lirePoints(copie(c.points)); if (!pts) return annoncer('Ce circuit est illisible');
-  empiler(photo()); Object.assign(E, { points: pts, largeur: S.borne(+c.largeur || 14, 8, 26), nom: String(c.nom), zones: lireZones(c.zones), sauts: lireSauts(c.sauts), ouvert: !!c.ouvert, strict: !!c.strict, doux: !!c.doux, elements: Ed.lireElements(c.elements) }); choix.clear(); elt = -1; derniere = null; compterZones(); appliquerCircuit('Circuit : ' + E.nom); reglagesCircuit(); choisirOutil(null); if ($('dCircuits').open) $('dCircuits').close(); cadrer();
+  empiler(photo()); Object.assign(E, { points: pts, largeur: S.borne(+c.largeur || 14, 8, 26), nom: String(c.nom), zones: lireZones(c.zones), sauts: lireSauts(c.sauts), ouvert: !!c.ouvert, strict: !!c.strict, doux: !!c.doux, elements: Ed.lireElements(c.elements), toursIA: lireTours(c.toursIA ?? E.toursIA) }); choix.clear(); elt = -1; derniere = null; compterZones(); appliquerCircuit('Circuit : ' + E.nom); reglagesCircuit(); choisirOutil(null); if ($('dCircuits').open) $('dCircuits').close(); cadrer();
 }
 const NOUVEAU = { nom: 'Mon circuit', largeur: 14, ouvert: true, doux: true, elements: [], points: [[0, 60, 0], [0, 40, 0], [0, 20, 0], [0, 0, 0]] };
 const images2 = new Map(), vignette = c => { const k = JSON.stringify([c.points, c.ouvert]); if (!images2.has(k)) { const t = el('canvas', { width: 280, height: 170 }), x = t.getContext('2d'); x.fillStyle = '#7aa65a'; x.fillRect(0, 0, 280, 170); try { route2d(x, 280, 170, S.creerPiste(Ed.lirePoints(copie(c.points)), +c.largeur || 14, !!c.sauts, { ouvert: c.ouvert, doux: c.doux }), 0, undefined, false); } catch { /* illisible : une image vide */ } images2.set(k, t.toDataURL()); } return el('img', { src: images2.get(k), alt: '' }); };
@@ -752,7 +754,9 @@ function reglage(nom, val, min, max, pas, texte, pendant, fin, avant, groupe = '
   i.oninput = () => { if (!commence && avant) avant(); commence = true; o.textContent = texte(+i.value); pendant(+i.value); }; i.onchange = () => { commence = false; fin && fin(+i.value); };
   return el('div', { className: 'reglage' }, el('label', { htmlFor: id, textContent: nom }), o, i);
 }
-const reglagesCircuit = () => { reglagesVoiture(); accorder(); $('nomCircuit').value = E.nom; $('rCircuit').replaceChildren(reglage('Largeur de la route', E.largeur, 8, 26, 1, v => nb(v) + ' m', v => { E.largeur = v; essayer(); }, () => appliquerCircuit(), memoriser)); };
+const reglagesCircuit = () => { reglagesVoiture(); accorder(); $('nomCircuit').value = E.nom;
+  $('rTours').replaceChildren(reglage('Nombre de tours des IA', E.toursIA, 0, 10, 1, v => v ? nb(v) : 'sans limite', v => { E.toursIA = v; }, v => changerMonde('Tours par génération : ' + (v || 'sans limite')), () => empiler(photo())));
+  $('rCircuit').replaceChildren(reglage('Largeur de la route', E.largeur, 8, 26, 1, v => nb(v) + ' m', v => { E.largeur = v; essayer(); }, () => appliquerCircuit(), memoriser)); };
 function reglagesVoiture() {
   const r = (nom, cle, min, max, pas, texte, k = 1) => reglage(nom, E.auto[cle] * k, min, max, pas, texte, v => { E.auto[cle] = v / k; }, () => changerMonde('Conduite modifiée'));
   $('rVoiture').replaceChildren(r('Vitesse maximale', 'vitesseMax', 60, 400, 1, v => nb(v) + ' km/h', 3.6), r('Accélération', 'acceleration', 3, 35, 0.5, v => nb(v, 1) + ' m/s²'), r('Freinage', 'freinage', 4, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Adhérence', 'adherence', 5, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Rapidité du volant', 'volant', 1, 12, 0.5, v => nb(v, 1)), r('Poids dans les côtes', 'cotes', 0, 100, 5, v => v ? nb(v) + ' %' : 'aucun', 100), ...(E.sauts ? [r("Vitesse et adhérence dans l'herbe", 'herbe', 20, 100, 5, v => nb(v) + ' %', 100)] : []));
