@@ -12,9 +12,7 @@
 <body>
 <main id="vue">
   <canvas id="toile" aria-label="Vue 3D du circuit et des voitures"></canvas>
-  <canvas id="plan" tabindex="0" hidden aria-label="Plan du circuit. Fais glisser les points. Les flèches du clavier déplacent le point choisi."></canvas>
-  <canvas id="profil" hidden aria-label="Profil des hauteurs du circuit. Fais glisser un point vers le haut ou le bas. Au clavier, utilise le curseur Hauteur."></canvas>
-  <button id="bGrand" hidden>Agrandir la 3D</button>
+  <canvas id="plan" tabindex="0" hidden aria-label="Vue du circuit. Clique un endroit de la route pour le modifier, les flèches du clavier le déplacent."></canvas>
   <div id="etiquettes" aria-hidden="true"></div>
   <header>
     <h1>IA Circuit</h1>
@@ -35,6 +33,44 @@
     <label class="choix">Caméra <select id="camera"><option value="foule">Foule</option><option value="tete">Première</option><option value="circuit">Circuit entier</option><option value="stade">Stade</option></select></label>
     <label class="coche"><input type="checkbox" id="cRayons" checked> Rayons</label>
     <button id="bRetour" class="fort" hidden>Reprendre l'entraînement</button>
+  </div>
+  <div id="atelier" hidden>
+    <div id="hautA">
+      <button id="bFini">Quitter</button><button id="bNeuf">Nouveau</button><button id="bCircuits">Circuits</button>
+      <form id="fCircuit"><input id="nomCircuit" aria-label="Nom du circuit" placeholder="Nom du circuit" maxlength="40"><button>Enregistrer</button></form>
+      <button id="bAnnuler">Annuler</button><button id="bRefaire">Rétablir</button><button id="bOptions">Options</button><button id="bAide" aria-label="Aide">?</button>
+      <button id="bConduire" class="fort">Conduire</button><button id="bTester" class="fort">Lancer les IA</button>
+    </div>
+    <div id="cartes">
+      <ul id="alerte" role="status" hidden></ul>
+      <div id="choix" class="carte" hidden></div>
+      <div id="options" class="carte" hidden>
+        <h3>Règles</h3>
+        <fieldset class="outils"><legend class="lu">Forme</legend><label><input type="radio" name="forme" id="fBoucle">Boucle</label><label><input type="radio" name="forme" id="fOuvert">Départ et arrivée séparés</label></fieldset>
+        <label class="coche"><input type="checkbox" id="cSauts"> Sauts et raccourcis par l'herbe</label>
+        <label class="coche" id="strict"><input type="checkbox" id="cStrict"> Tomber dans l'herbe élimine</label>
+        <div id="rCircuit"></div>
+        <h3>Tout le circuit</h3>
+        <div class="rang"><button id="bTourneG">Tourner à gauche</button><button id="bTourneD">Tourner à droite</button><button id="bPlus">Agrandir</button><button id="bMoins">Réduire</button><button id="bMiroir">Miroir</button><button id="bInverser">Inverser le sens</button></div>
+        <h3>Précision</h3>
+        <label class="coche"><input type="checkbox" id="cAimant"> Aligner sur une grille de 10 m</label>
+        <div class="rang"><button id="bTout">Choisir toute la route</button></div>
+        <p class="note">Maj et clic choisit plusieurs endroits, Maj et glisser dans l'herbe fait un cadre. Les boutons au-dessus agissent alors seulement sur eux.</p>
+        <p id="infoCircuit" class="note"></p>
+      </div>
+      <div id="aide" class="carte" hidden>
+        <h3>Construire un circuit</h3>
+        <ol><li><b>Pose des pièces.</b> Clique une image en bas, elle se met au bout de la route.</li><li><b>Retouche.</b> Clique un endroit de la route. Glisse-le pour le déplacer, la flèche bleue pour monter, un rond vert pour incliner.</li><li><b>Essaie.</b> Conduis toi-même, ou lance les IA.</li></ol>
+        <p class="note">Glisser l'herbe déplace la vue, le clic droit la tourne, la molette zoome. Suppr enlève, Ctrl+Z annule, Échap lâche l'outil.</p>
+        <button id="bCompris" class="fort">Compris</button>
+      </div>
+    </div>
+    <div id="basA">
+      <div id="vuesA"><button id="vTourneG" aria-label="Tourner la vue à gauche">⟲</button><button id="vTourneD" aria-label="Tourner la vue à droite">⟳</button><button id="vPlus" aria-label="Zoomer">+</button><button id="vMoins" aria-label="Dézoomer">-</button><button id="vTout">Tout voir</button><button id="vDessus">Dessus</button><button id="vProfil" aria-pressed="false">Hauteurs</button></div>
+      <canvas id="profil" hidden aria-label="Profil des hauteurs du circuit. Fais glisser un point vers le haut ou le bas. Au clavier, utilise le curseur Hauteur."></canvas>
+      <div id="palette"><div id="ligneP"><div id="familles"></div><p id="conseil" role="status"></p><button id="bFermer" class="fort">Fermer la boucle</button></div><div id="tuiles"></div></div>
+    </div>
+    <dialog id="dCircuits" aria-label="Circuits"><div class="tete"><h2>Circuits</h2><button id="bFermeC">Fermer</button></div><div id="circuits"></div></dialog>
   </div>
 </main>
 <aside>
@@ -65,34 +101,7 @@
     <ul id="journal"></ul>
   </section>
 
-  <section id="o-circuit" role="tabpanel" hidden>
-    <h2>Dessine ton circuit</h2>
-    <fieldset id="outilsPlan" class="outils"><legend class="lu">Outil</legend></fieldset>
-    <p id="aideOutil" class="note"></p>
-    <div class="rang"><button id="bAnnuler">Annuler</button><button id="bRefaire">Rétablir</button><button id="bSuppr">Supprimer</button><button id="bTout">Tout choisir</button></div>
-    <label class="coche"><input type="checkbox" id="cAimant"> Aligner sur une grille de 10 m</label>
-    <ul id="alerte" role="status" hidden></ul>
-    <div id="choix"></div>
-    <div class="rang"><button id="bTester" class="fort">Voir l'IA dessus</button><button id="bConduire" class="fort">Conduire moi-même</button></div>
-    <p id="infoCircuit" class="note"></p>
-    <h2>Pièces toutes faites</h2>
-    <label class="choix">Pièce <select id="sPiece"></select></label>
-    <div id="rPiece"></div>
-    <p id="notePiece" class="note"></p>
-    <div class="rang"><button id="bPiece" class="fort">Ajouter la pièce</button><button id="bNeuf">Commencer un circuit ouvert</button></div>
-    <h2>Règles du circuit</h2>
-    <fieldset class="outils"><legend class="lu">Forme</legend><label><input type="radio" name="forme" id="fBoucle">Boucle</label><label><input type="radio" name="forme" id="fOuvert">Départ et arrivée séparés</label></fieldset>
-    <div id="rCircuit"></div>
-    <label class="coche"><input type="checkbox" id="cSauts"> Sauts et raccourcis</label>
-    <p class="note">La voiture peut décoller, retomber plus loin et rouler dans l'herbe pour couper où elle veut. Elle doit seulement passer les checkpoints dans l'ordre, dans un sens ou dans l'autre. L'herbe la ralentit : ça se règle dans l'onglet Voiture.</p>
-    <label class="coche" id="strict"><input type="checkbox" id="cStrict"> Herbe interdite : tomber de la route élimine</label>
-    <h2>Transformer</h2>
-    <p class="note">Agit sur les points choisis s'il y en a plusieurs, sinon sur tout le circuit.</p>
-    <div class="rang"><button id="bTourneG">Tourner à gauche</button><button id="bTourneD">Tourner à droite</button><button id="bPlus">Agrandir</button><button id="bMoins">Réduire</button><button id="bMiroir">Miroir</button><button id="bInverser">Inverser le sens</button></div>
-    <h2>Circuits</h2>
-    <form id="fCircuit" class="rang"><input id="nomCircuit" aria-label="Nom du circuit" placeholder="Nom du circuit" maxlength="40"><button>Enregistrer</button></form>
-    <div id="circuits" class="liste"></div>
-  </section>
+  <section id="o-circuit" role="tabpanel" hidden></section>
 
   <section id="o-points" role="tabpanel" hidden>
     <h2>Chemin à suivre</h2>

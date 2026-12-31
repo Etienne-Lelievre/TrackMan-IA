@@ -14,15 +14,19 @@
   // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut décoller, quitter la route et retomber plus loin, comme dans Trackmania. 
   // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite), largeur (0 : celle du circuit)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
+  // o.doux : voir plus bas.
   // o.elements : [{ t: 'cp' | 'turbo' | 'bloc', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m) }]. Absent : deux checkpoints aux tiers.
   function creerPiste(points, largeur, sauts = false, o = {}) {
     const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
     for (let i = 0; i < (ouvert ? P - 1 : P); i++) {
       const b = points[i], c = points[(i + 1) % P], a = ouvert && !i ? bout(b, c) : points[(i + P - 1) % P], d = ouvert && i === P - 2 ? bout(c, b) : points[(i + 2) % P];
+      // doux : la courbe tient compte de l'écart entre les points, donc deux points proches ne font pas de crochet. Les circuits d'avant gardent leur tracé.
+      const ecartP = (q, r) => Math.max(1, Math.sqrt(Math.hypot(q[0] - r[0], q[1] - r[1]))), e1 = o.doux && ecartP(a, b), e2 = o.doux && ecartP(b, c), e3 = o.doux && ecartP(c, d);
       for (let k = 0; k < 40; k++) {
         const t = k / 40; U.push(i + t);
         fin.push([0, 1, 2].map(j => { const B = b[j] || 0, C = c[j] || 0;
           const A = sauts && j === 2 && a[3] === 1 ? 2 * B - C : a[j] || 0, D = sauts && j === 2 && c[3] === 1 ? 2 * C - B : d[j] || 0; // tremplin et réception gardent leur pente jusqu'au bord
+          if (o.doux) { const u = A === 2 * B - C ? C - B : e2 * ((B - A) / e1 - (C - A) / (e1 + e2) + (C - B) / e2), v = D === 2 * C - B ? C - B : e2 * ((C - B) / e2 - (D - B) / (e2 + e3) + (D - C) / e3), r = t * t, s = r * t; return (2 * s - 3 * r + 1) * B + (s - 2 * r + t) * u + (3 * r - 2 * s) * C + (s - r) * v; }
           return 0.5 * (2 * B + (C - A) * t + (2 * A - 5 * B + 4 * C - D) * t * t + (3 * B - A - 3 * C + D) * t * t * t); }));
       }
     }
