@@ -249,8 +249,10 @@ function avancer(dt) {
 function finCourse() {
   const g = monde.classement()[0]; annoncer(mode === 'course' ? (g.nom === 'Toi' ? 'Tu gagnes !' : g.nom + ' gagne') : g.nom + ' va le plus loin', 6); monde.termine = true; mode = 'fini';
 }
+const aBord = () => $('camera').value === 'pilote', calme = matchMedia('(prefers-reduced-motion: reduce)');
 function choisirSuivie() {
   if (suivie && suivie.humain) return;
+  if (aBord() && monde.voitures.includes(suivie) && (!suivie.mort || monde.t - suivie.mort < 1.2)) return; // à bord, on ne change de voiture qu'après un accident
   const v = ordre.find(v => !v.mort) || ordre[0];
   if (!suivie || (suivie.mort && !v.mort) || !monde.voitures.includes(suivie) || v.dist > suivie.dist + 4) suivie = v;
 }
@@ -266,15 +268,15 @@ function trame(t) {
   let cible = P, cap = suivie.pa + (suivie.a - suivie.pa) * f;
   if (suivie.mort) cible = { x: suivie.x, y: piste.sauts ? Math.max(piste.sol, suivie.y) : piste.h[suivie.idx], z: suivie.z };
   if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.sauts ? m.y : piste.h[m.idx], z: m.z }; cap = m.herbe ? m.a : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
-  scene.voitures(monde, ordre, f, teinte); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
-  scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); dessin += (performance.now() - t0 - dessin) * 0.1;
+  scene.voitures(monde, ordre, f, teinte, aBord() ? suivie : null); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
+  if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); dessin += (performance.now() - t0 - dessin) * 0.1;
 }
 function etiqueter(f) {
   if (mode === 'entrainement' || mode === 'record') return;
   const l = $('vue').clientWidth, h = $('vue').clientHeight, pris = [];
   for (const v of ordre) {
     const P = scene.place(v, f, monde, {}), e = scene.ecran(P.x, P.y + 2.6, P.z, l, h);
-    v.tag.hidden = !e; if (!e) continue;
+    v.tag.hidden = !e || aBord() && v === suivie; if (v.tag.hidden) continue;
     let y = e[1]; while (pris.some(q => Math.abs(q[0] - e[0]) < 110 && Math.abs(q[1] - y) < 23)) y -= 23; // évite les étiquettes superposées
     pris.push([e[0], y]); v.tag.style.transform = `translate(${e[0].toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%)`;
   }
@@ -683,7 +685,7 @@ $('vDessus').onclick = () => { Cb.tangage = Cb.tangage > 1.3 ? 0.95 : 1.55; if (
 $('vProfil').onclick = () => { const o = $('profil').hidden; $('profil').hidden = !o; $('vProfil').setAttribute('aria-pressed', o); };
 $('bFini').onclick = $('bTester').onclick = () => onglet('progres');
 let depuisEditeur = false;
-$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course'); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
+$('bConduire').onclick = () => { courir([{ nom: 'Toi', cerveau: { humain: true, angles: S.anglesVue(7) } }], 'course'); if (!aBord()) { $('camera').value = 'tete'; $('camera').onchange(); } depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
 function montrerEdition() {
   const e = enEdition(); document.body.classList.toggle('en-atelier', e); $('atelier').hidden = !e; plan.hidden = !(e || peint); plan.style.cursor = ''; brouillon = null; geste = trait = fantome = survole = null;
   if (e) { choisirOutil(null); derniere = null; dessinerChoix(); accorder(); alerter(piste); $('options').hidden = true; $('aide').hidden = !!lireLocal('ia-aide', 0); } else { if ($('dCircuits').open) $('dCircuits').close(); scene.rangerStade(); } tailler();
@@ -856,7 +858,8 @@ function onglet(k) { // null : quitte seulement le plan
 const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max']];
 $('vitesses').append(...VIT.map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: 'vitesse', id: 'v' + v, checked: v === 1, onchange: () => { vitesse = v; } }), t)));
 function choisirVitesse(v) { vitesse = v; $('v' + v).checked = true; }
-$('bPause').onclick = () => pause(!enPause); $('camera').onchange = () => { const m = $('camera').value; Object.assign(scene.vue, { lacet: 0, dist: m === 'foule' ? 50 : m === 'tete' ? 19 : 24, tangage: m === 'tete' ? 0.27 : m === 'foule' ? 0.27 : m === 'stade' ? 0.26 : 0.85, pret: false }); };
+$('bPause').onclick = () => pause(!enPause); $('camera').onchange = () => { const m = $('camera').value; Object.assign(scene.vue, { lacet: 0, dist: m === 'foule' ? 50 : m === 'tete' || m === 'pilote' ? 19 : 24, tangage: m === 'tete' || m === 'pilote' ? 0.27 : m === 'foule' ? 0.27 : m === 'stade' ? 0.26 : 0.85, pret: false }); $('podium').title = m === 'pilote' ? 'Clique un pilote pour monter à bord' : ''; };
+$('podium').onpointerdown = e => { const v = ordre[[...$('podium').children].indexOf(e.target.closest('li'))]; if (v && aBord() && !suivie.humain) suivie = v; }; // vue pilote : cliquer un nom fait monter dans sa voiture
 const TOUCHES = { ArrowLeft: 'g', ArrowRight: 'd', ArrowUp: 'h', ArrowDown: 'b', q: 'g', d: 'd', z: 'h', s: 'b' };
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (enEdition() || peint) && !e.target.closest('textarea,input:not([type=range],[type=checkbox],[type=radio])')) {
@@ -868,9 +871,10 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t) touches.delete(t); }); addEventListener('blur', () => touches.clear());
 {
-  const c = $('toile'); let g = null; c.onpointerdown = e => { c.setPointerCapture(e.pointerId); g = [e.clientX, e.clientY]; };
+  const c = $('toile'); let g = null; c.onpointerdown = e => { c.setPointerCapture(e.pointerId); g = [e.clientX, e.clientY]; scene.vue.tenu = true; };
   c.onpointermove = e => { if (!g) return; scene.vue.lacet -= (e.clientX - g[0]) * 0.006; scene.vue.tangage = S.borne(scene.vue.tangage + (e.clientY - g[1]) * 0.005, 0.08, 1.5); g = [e.clientX, e.clientY]; };
-  c.onpointerup = c.onpointercancel = () => { g = null; }; c.addEventListener('wheel', e => { e.preventDefault(); scene.vue.dist = S.borne(scene.vue.dist * Math.exp(e.deltaY * 0.001), 7, 260); }, { passive: false });
+  c.onpointerup = c.onpointercancel = () => { g = null; scene.vue.tenu = false; }; // à bord, la tête se remet droite
+  c.addEventListener('wheel', e => { e.preventDefault(); scene.vue.dist = S.borne(scene.vue.dist * Math.exp(e.deltaY * 0.001), 7, 260); }, { passive: false });
 }
 
 /* ---------- Départ ---------- */
