@@ -13,9 +13,12 @@
     return l.map(q => { const p = q.slice(0, 6); if (p[3] && !(p[3] === 1 || S.SOLS[p[3]])) p[3] = 0; if (p[4]) p[4] = borne(p[4], -DEVERS, DEVERS); if (p[5]) p[5] = borne(p[5], 6, 40); return p; });
   }
   const angle180 = a => ((Math.round(a) + 180) % 360 + 360) % 360 - 180;
-  const TAILLES = { cp: [0, 0, 0], turbo: [5, 2, 40], bloc: [3, 1, 12], mur: [24, 2, 300] }, MUR = { ecart: 200, haut: [2, 0.5, 10] }; // largeur d'origine, minimum, maximum
+  // Les objets : [taille d'origine, minimum, maximum]. HAUTS et VITESSES : ceux dont la hauteur ou la vitesse se règle ; TOURNE : ceux qu'on oriente.
+  const PLAQUE = [8, 2, 40], TAILLES = { cp: [0, 0, 0], bloc: [3, 1, 12], ...Object.fromEntries(Object.keys(S.PLAQUES).map(k => [k, PLAQUE])), turbo: [5, 2, 40], super: [5, 2, 40], mur: [24, 2, 300], poteau: [2, 1, 6], bumper: [4, 2, 8], quilles: [90, 18, 300], chicanes: [120, 40, 300], passage: [6, 3.5, 20], barrieres: [60, 8, 300], tourniquet: [11, 4, 30], mobile: [7, 2, 30] };
+  const HAUTS = { mur: [2, 0.5, 10], poteau: [5, 1, 15], chicanes: [2, 1, 10], passage: [4, 1, 10], barrieres: [1, 0.5, 6], mobile: [2, 1, 8] }, VITESSES = { tourniquet: [10, -40, 40], mobile: [6, 2, 20] }, TOURNE = { turbo: 1, super: 1, reacteur: 1, mur: 1, mobile: 1 }, ECART = 200;
+  const nombre = (v, [d, a, b]) => borne(Number.isFinite(+v) && v !== null ? +v : d, a, b);
   const lireElements = l => !Array.isArray(l) ? null : l.filter(q => q && Object.hasOwn(TAILLES, q.t) && Number.isFinite(q.u) && q.u >= 0).slice(0, 200)
-    .map(q => ({ t: q.t, u: q.u, ...((q.t === 'turbo' || q.t === 'mur') && +q.a ? { a: angle180(+q.a) } : {}), ...(q.t === 'mur' ? { h: borne(+q.h || MUR.haut[0], MUR.haut[1], MUR.haut[2]) } : {}), e: q.t === 'cp' ? 0 : borne(+q.e || 0, ...(q.t === 'mur' ? [-MUR.ecart, MUR.ecart] : [-20, 20])), l: q.t === 'cp' ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
+    .map(q => ({ t: q.t, u: q.u, ...(TOURNE[q.t] && +q.a ? { a: angle180(+q.a) } : {}), ...(HAUTS[q.t] ? { h: nombre(q.h, HAUTS[q.t]) } : {}), ...(VITESSES[q.t] ? { v: nombre(q.v, VITESSES[q.t]) } : {}), e: q.t === 'cp' ? 0 : borne(+q.e || 0, ...(S.DEHORS[q.t] ? [-ECART, ECART] : [-20, 20])), l: q.t === 'cp' ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
 
   /* ---------- Éléments posés sur la route ---------- */
   const lieu = (p, q) => { const i = p.place(q.u), e = q.e || 0; if (Math.abs(e) > p.demi[i] + S.BORDURE) return { i, x: p.x[i] - p.dz[i] * e, z: p.z[i] + p.dx[i] * e, y: p.sol }; const [x, y, z] = S.lieu(p, i, e); return { i, x, y, z }; }; // un mur peut être à côté de la route, dans l'herbe
@@ -74,6 +77,14 @@
     falaise: ({ hauteur, trou }) => { const d = hauteur * 6; return [[0, 0], [d, hauteur], [d + 25, hauteur + 1, 1], [d + 25 + trou, 2], [d + 60 + trou, 0]]; },
     pont: ({ hauteur, longueur }) => [[0, 0], [hauteur * 6, hauteur], [hauteur * 6 + longueur, hauteur], [hauteur * 12 + longueur, 0]],
     montagnes: ({ hauteur }) => [[0, 0], [40, hauteur], [75, hauteur * 0.25], [110, hauteur * 0.7], [140, hauteur * 0.15], [170, hauteur * 0.45], [200, 0]],
+    // façon Trackmania : bosses serrées, sauts qui montent, grand plongeon, tremplin raide, pont coupé, îlots, cuvette
+    rafale: ({ hauteur, nombre }) => Array.from({ length: nombre * 2 + 1 }, (_, i) => [i * 9, i & 1 ? hauteur : 0]),
+    gradins: ({ hauteur, trou, nombre }) => { const q = [[0, 0]]; let d = 0, h = 0; for (let i = 0; i < nombre; i++) { d += 45; h += hauteur; q.push([d, h + 1, 1]); d += trou; q.push([d, h - 0.5]); } return [...q, [d + 30, h - 0.5], [d + 30 + h * 6, 0]]; },
+    plongeon: ({ hauteur }) => [[0, 0], [hauteur * 4, hauteur], [hauteur * 4 + 35, hauteur], [hauteur * 6 + 35, hauteur * 0.12], [hauteur * 6 + 75, 0]],
+    cloche: ({ hauteur, trou }) => [[0, 0], [hauteur * 1.2, hauteur * 0.2], [hauteur * 3, hauteur, 1], [hauteur * 3 + trou, 1], [hauteur * 3 + trou + 50, 0]],
+    pontCoupe: ({ hauteur, trou, longueur }) => { const d = hauteur * 6, m = d + longueur; return [[0, 0], [d, hauteur], [m - 18, hauteur], [m, hauteur + 3, 1], [m + trou, hauteur], [m + trou + longueur, hauteur], [m + trou + longueur + d, 0]]; },
+    ilots: ({ hauteur, trou, nombre }) => { const q = [[0, 0], [hauteur * 6, hauteur]]; let d = hauteur * 6; for (let i = 0; i <= nombre; i++) { q.push([d + 26, hauteur + 1.2, i < nombre ? 1 : 0]); d += 26; if (i < nombre) { d += trou; q.push([d, hauteur]); } } return [...q, [d + hauteur * 6, 0]]; },
+    cuvette: ({ hauteur, longueur }) => { const d = hauteur * 5; return [[0, 0], [d, hauteur], [d + 25, hauteur], [d + 25 + longueur / 2, 0.5], [d + 25 + longueur, hauteur], [d + 50 + longueur, hauteur], [2 * d + 50 + longueur, 0]]; },
     chicane: ({ decalage, nombre }) => Array.from({ length: nombre + 2 }, (_, i) => [i * 34, 0, 0, i && i <= nombre ? (i & 1 ? decalage : -decalage) : 0])
   };
   const longueurPiece = (nom, o) => { const q = PROFILS[nom](o); return q[q.length - 1][0]; };
@@ -294,7 +305,17 @@
     sautVirage: (P, { angle, rayon, trou, hauteur }, s) => { const Q = virage(P, { angle: s * angle, rayon, montee: hauteur }); Q[Q.length - 1][3] = 1; return virage(ligne(Q, { longueur: trou, montee: -hauteur * 0.6, n: 1 }), { angle: s * angle, rayon, montee: -hauteur * 0.4 }); },
     // un saut dont la réception est décalée et tournée
     sautDecale: (P, { hauteur, trou, decalage, tourne }, s) => { const F = bloc(Q => ligne(Q, { longueur: 40 })), Q = relief(P, PROFILS.rampe({ hauteur })), b = Q[Q.length - 1], a = capFinal(Q), t = a - s * tourne * RAD, x = b[0] + Math.sin(a) * trou - Math.cos(a) * s * decalage, z = b[1] + Math.cos(a) * trou + Math.sin(a) * s * decalage; Q[Q.length - 1] = [...b.slice(0, 3), 1, 0, 0]; return ajouter(Q, caler(F, [x, z, Math.max(0, (P[P.length - 1][2] || 0) + 1)], t).points, t); },
-    retrecie: (P, o) => larges(P, o.largeur, o)
+    retrecie: (P, o) => larges(P, o.largeur, o),
+    // façon Trackmania
+    entonnoir: (P, { longueur, large, etroit }) => { const n = P.length, Q = ligne(ligne(P, { longueur: 30, n: 1 }), { longueur, n: 3 }); [0, 1, 2, 3].forEach(k => { Q[n + k][5] = Math.round(large + (etroit - large) * k / 3); }); return ligne(Q, { longueur: 30, n: 1 }); },
+    paroisAlternees: (P, { nombre, longueur, devers }, s) => { for (let k = 0; k < nombre; k++) P = composees.mur(P, { longueur, devers }, k & 1 ? -s : s); return P; },
+    zigzag: (P, { nombre, longueur, rayon }, s) => { for (let k = 0; k < nombre; k++) P = ligne(virage(P, { angle: (k & 1 ? -s : s) * 90, rayon }), { longueur, n: 1 }); return P; },
+    // on monte tout droit, puis on descend en virages relevés : en lacets, ou en tournant sur soi
+    toboggan: (P, { hauteur, rayon, devers }, s) => { P = ligne(ligne(P, { longueur: hauteur * 5, montee: hauteur }), { longueur: 30, n: 1 }); [90, -180, 90].forEach((a, k) => { P = virage(P, { angle: s * a, rayon, montee: -hauteur * (k === 1 ? 0.5 : 0.25), devers }); }); return P; },
+    colimacon: (P, { hauteur, tours, rayon, devers }, s) => virage(ligne(ligne(P, { longueur: hauteur * 5, montee: hauteur }), { longueur: 30, n: 1 }), { angle: s * 360 * tours, rayon, montee: -hauteur, devers }),
+    croisee: (P, { rayon, hauteur }, s) => ligne(virage(ligne(P, { longueur: rayon + 20 }), { angle: s * 270, rayon, montee: hauteur }), { longueur: rayon + 20 }), // passe au-dessus d'elle-même
+    ferACheval: (P, { rayon, ouverture }, s) => virage(virage(virage(P, { angle: -s * ouverture, rayon: rayon * 1.2 }), { angle: s * (180 + 2 * ouverture), rayon }), { angle: -s * ouverture, rayon: rayon * 1.2 }),
+    lacets: (P, { nombre, longueur, rayon, montee }) => { for (let k = 0; k < nombre; k++) P = ligne(virage(P, { angle: k & 1 ? -180 : 180, rayon, montee: montee / 2 }), { longueur, montee: montee / 2 }); return P; }
   };
 
   /* ---------- Formes simples ---------- */
@@ -360,20 +381,21 @@
     }
     return l;
   }
+  const elanMax = p => { const a = t => p.plaques.some(q => q.t === t); return (a('super') ? S.SUPER.vitesse : a('turbo') ? S.TURBO.vitesse : 1) * (a('reacteur') ? 1 / Math.sqrt(S.REACTEUR[0]) : 1); }; // de combien les plaques peuvent aider un saut, en parts de la vitesse maximale
   function verifier(p, elements, vitesseMax) { // vitesseMax en km/h ; rend des phrases
-    const max = vitesseMax * (p.turbos ? S.TURBO.vitesse : 1), m = [], dit = (t, i) => m.push({ texte: t, i }), pres = d => Array.from({ length: p.n }, (_, i) => i).find(d);
+    const max = vitesseMax * elanMax(p), m = [], dit = (t, i) => m.push({ texte: t, i }), pres = d => Array.from({ length: p.n }, (_, i) => i).find(d);
     if (p.tropSerre) dit('Un virage est trop serré pour sa largeur (en rouge). Écarte ses points ou réduis la largeur.', pres(i => Math.abs(p.courbe[i]) * p.demi[i] > 0.95));
     for (const s of sauts(p)) {
       if (p.bords && s.acote) { dit(`Après le saut, la réception est à ${Math.round(Math.abs(s.cote))} m sur la ${s.cote > 0 ? 'droite' : 'gauche'} : tourne le tremplin vers elle, ou rapproche-la.`, s.i); continue; }
       if (s.vitesse === Infinity) dit(`Un saut de ${Math.round(s.longueur)} m est impossible : la voiture part vers le bas. Monte le point juste avant le trou.`, s.i);
-      else if (s.vitesse > max) dit(`Un saut demande ${Math.round(s.vitesse)} km/h, la voiture en fait ${Math.round(max)} au plus${p.turbos ? ' avec un turbo' : ''}. Raccourcis le trou${p.turbos ? ' ou monte le tremplin' : ', monte le tremplin ou pose un turbo avant'}.`, s.i);
+      else if (s.vitesse > max) dit(`Un saut demande ${Math.round(s.vitesse)} km/h, la voiture en fait ${Math.round(max)} au plus${max > vitesseMax ? ' avec un turbo' : ''}. Raccourcis le trou${max > vitesseMax ? ' ou monte le tremplin' : ', monte le tremplin ou pose un turbo avant'}.`, s.i);
     }
     if (p.trou[p.depart]) dit('Le départ est au-dessus d\'un trou.', p.depart); if (p.ouvert && p.trou[p.arrivee]) dit('L\'arrivée est au-dessus d\'un trou.', p.arrivee);
-    for (const q of elements || []) { const i = p.place(q.u); if (p.trou[i] && q.t !== 'mur') dit(q.t === 'cp' ? 'Un checkpoint est au-dessus d\'un trou : il faudra le traverser en vol.' : 'Un turbo ou un bloc est au-dessus d\'un trou.', i); }
+    for (const q of elements || []) { const i = p.place(q.u); if (p.trou[i] && !S.DEHORS[q.t]) dit(q.t === 'cp' ? 'Un checkpoint est au-dessus d\'un trou : il faudra le traverser en vol.' : 'Un objet est au-dessus d\'un trou.', i); }
     for (const b of p.blocs) if (b.r * 2 + 3.6 > p.demi[b.i] * 2 - Math.max(0, Math.abs(S.ecart(p, b.i, b.x, b.z)) + b.r - p.demi[b.i])) dit('Un bloc bouche presque toute la route.', b.i);
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, MUR, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -18,10 +18,16 @@
   const borne = (x, a, b) => x < a ? a : x > b ? b : x;
   const touche = x => x > 1 / 3 ? 1 : x < -1 / 3 ? -1 : 0; // conduite aux touches : à fond d'un côté, à fond de l'autre, ou relâché
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
-  const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 }];
+  const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 },
+    { nom: 'Herbe', adherence: 0.7, gaz: 0.7, vitesse: 0.7 }, { nom: 'Sable', adherence: 0.55, gaz: 0.6, vitesse: 0.65 }, { nom: 'Neige', adherence: 0.42, gaz: 0.7, vitesse: 0.9 }, { nom: 'Plastique', adherence: 0.8, gaz: 1.2, vitesse: 1.15 }, { nom: 'Bois', adherence: 0.5, gaz: 1, vitesse: 1 }];
   const RAIDE = 60, COLLE = [10, 22]; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
   const MUR = { epais: 0.5, haut: 2 }; // murs posés sur le circuit
-  const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
+  const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, SUPER = { duree: 1, pousse: 45, vitesse: 2.2 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
+  // Les plaques peintes, comme les blocs spéciaux de Trackmania. effet : sa case dans v.effets (temps restant) ; duree en secondes.
+  // 0 et 1 : réacteur, qui porte la voiture en l'air ou, pris à contresens, l'écrase au sol (REACTEUR : part de son poids) ; 2 moteur coupé ; 3 plus de freins ; 4 plus de direction ; 5 vitesse bloquée ; 6 ralentie. reinit efface tout, sauf les turbos.
+  const PLAQUES = { turbo: {}, super: {}, reacteur: { effet: 0, duree: 4 }, moteur: { effet: 2, duree: 2.5 }, freins: { effet: 3, duree: 5 }, volant: { effet: 4, duree: 1 }, regule: { effet: 5, duree: 3 }, ralenti: { effet: 6, duree: 2 }, reinit: {} }, REACTEUR = [0.35, 1.9];
+  // Les obstacles qu'on peut aussi poser hors de la route. Quilles : une tous les `ecart` mètres, tour à tour à gauche, à droite et au milieu (parts de la demi-largeur). CHICANE : un mur tous les `ecart` mètres, d'un bord puis de l'autre, sur cette part de la route.
+  const DEHORS = { mur: 1, poteau: 1, bumper: 1, tourniquet: 1, mobile: 1 }, QUILLES = { ecart: 18, cotes: [-0.5, 0.5, 0], r: 0.6, haut: 2.5 }, CHICANE = { ecart: 40, part: 0.55 };
 
   /* ---------- Piste ---------- */
   // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut décoller, quitter la route et retomber plus loin, comme dans Trackmania. 
@@ -30,7 +36,7 @@
   // o.doux : voir plus bas. o.trace : seulement la forme de la route, sans la grille des rayons (bien plus rapide, pour l'éditeur) : aucune voiture ne peut y rouler.
   // o.bords (avec doux et sauts) : de chaque côté d'un trou, la route garde sa propre direction. La réception peut être décalée ou tournée sans tordre le tremplin.
   // o.annexes : d'autres pistes (Ed.pisteLibre) sur lesquelles on peut rouler, sans qu'elles fassent partie du tour. o.solide : c'est l'une d'elles.
-  // o.elements : [{ t: 'cp' | 'turbo' | 'bloc' | 'mur', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur d'un mur }]. Absent : deux checkpoints aux tiers.
+  // o.elements : [{ t: 'cp' | 'bloc' | une des PLAQUES | 'mur' | 'poteau' | 'bumper' | 'tourniquet' | 'mobile' | 'quilles' | 'chicanes' | 'passage' | 'barrieres', u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur, v: tours par minute d'un tourniquet ou secondes d'un aller-retour }]. Absent : deux checkpoints aux tiers.
   function creerPiste(points, largeur, sauts = false, o = {}) {
     const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bords = !!(sauts && o.doux && o.bords), bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
     for (let i = 0; i < (ouvert ? P - 1 : P); i++) {
@@ -116,20 +122,38 @@
     }
     // Départ, arrivée et éléments posés sur la route
     const depart = ouvert ? Math.round(ELAN / pas) : 0, arrivee = ouvert ? n - 1 - Math.round(FUITE / pas) : 0, L = ouvert ? (arrivee - depart) * pas : total;
-    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], turbos = E.some(q => q.t === 'turbo') ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [], murs = [];
+    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], turbos = E.some(q => PLAQUES[q.t]) ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [], murs = [], ronds = [], mobiles = [];
     for (const q of E) {
-      const i = place(q.u), e = q.t === 'mur' ? q.e || 0 : borne(q.e || 0, -demi[i], demi[i]);
-      if (q.t === 'turbo') { // une plaque : son milieu (x, z), sa direction (dx, dz), sa demi-longueur et sa demi-largeur
-        const c = ouvert ? Math.min(n - 1, i + Math.round(TURBO.longueur / 2 / pas)) : (i + Math.round(TURBO.longueur / 2 / pas)) % n, t = -(q.a || 0) * Math.PI / 180, C = Math.cos(t), N = Math.sin(t), l = q.l / 2, T = { i: c, e, x: x[c] - dz[c] * e * ch[c], z: z[c] + dx[c] * e * ch[c], raide: ch[c] < 1, a: -t, dx: dx[c] * C + dz[c] * N, dz: dz[c] * C - dx[c] * N, long: TURBO.longueur / 2, l, tourne: !!q.a };
+      const i = place(q.u), e = DEHORS[q.t] ? q.e || 0 : borne(q.e || 0, -demi[i], demi[i]);
+      if (PLAQUES[q.t]) { // une plaque : son milieu (x, z), sa direction (dx, dz), sa demi-longueur et sa demi-largeur
+        const c = ouvert ? Math.min(n - 1, i + Math.round(TURBO.longueur / 2 / pas)) : (i + Math.round(TURBO.longueur / 2 / pas)) % n, t = -(q.a || 0) * Math.PI / 180, C = Math.cos(t), N = Math.sin(t), l = q.l / 2, T = { t: q.t, i: c, e, x: x[c] - dz[c] * e * ch[c], z: z[c] + dx[c] * e * ch[c], raide: ch[c] < 1, a: -t, dx: dx[c] * C + dz[c] * N, dz: dz[c] * C - dx[c] * N, long: TURBO.longueur / 2, l, tourne: !!q.a };
         plaques.push(T); for (let k = -Math.ceil((Math.hypot(T.long, l) + 2) / pas), f = -k; k <= f; k++) { const j = c + k; if (!ouvert || j >= 0 && j < n) (turbos[(j + n) % n] ||= []).push(T); }
       }
       if (q.t === 'bloc') blocs.push({ i, x: x[i] - dz[i] * e * ch[i], z: z[i] + dx[i] * e * ch[i], y: h[i] - e * dev[i], r: q.l / 2, px: x[i] - dz[i] * e, pz: z[i] + dx[i] * e, raide: ch[i] < 1 });
-      if (q.t === 'mur') { // aligné, il suit la route ; tourné ou loin d'elle, il est droit. Au-delà de la bordure, il est posé dans l'herbe.
-        const l = (q.l || 12) / 2, t = -(q.a || 0) * Math.PI / 180, haut = q.h || MUR.haut, P = [], dedans = j => ouvert ? borne(j, 0, n - 1) : (j + n) % n;
-        const pied = (j, e) => Math.abs(e) > demi[j] + BORDURE ? sol : trou[j] || ch[j] < 0.5 ? null : h[j] - e * dev[j], cote = (j, e) => Math.abs(e) > demi[j] + BORDURE ? e : e * ch[j]; // sur une route presque verticale, rien
-        if (q.a || Math.abs(e) > demi[i] + 12) { const X = dx[i] * Math.cos(t) + dz[i] * Math.sin(t), Z = dz[i] * Math.cos(t) - dx[i] * Math.sin(t), N = Math.max(1, Math.ceil(l / 2)); for (let k = -N; k <= N; k++) { const d = l * k / N, w = cote(i, e) + d * (Z * dx[i] - X * dz[i]), j = dedans(i + Math.round(d * (X * dx[i] + Z * dz[i]) / pas)); P.push([x[i] - dz[i] * cote(i, e) + X * d, z[i] + dx[i] * cote(i, e) + Z * d, pied(j, Math.abs(w) <= (demi[j] + BORDURE) * ch[j] ? w / ch[j] : Math.abs(w) + demi[j] * 2)]); } }
-        else { const N = Math.max(1, Math.ceil(l / 4)); for (let k = -N; k <= N; k++) { const d = l * k / N / pas, f = Math.floor(d), g = d - f; if (ouvert && (i + d < 0 || i + d > n - 1)) continue; const a = dedans(i + f), b = dedans(i + f + 1), m = v => v[a] + (v[b] - v[a]) * g, y = pied(a, e), y2 = pied(b, e), c = cote(a, e) + (cote(b, e) - cote(a, e)) * g; P.push([m(x) - m(dz) * c, m(z) + m(dx) * c, y === null || y2 === null ? null : y + (y2 - y) * g]); } }
-        for (let k = 1; k < P.length; k++) if (P[k][2] !== null && P[k - 1][2] !== null) murs.push({ x: P[k - 1][0], z: P[k - 1][1], y: P[k - 1][2], x2: P[k][0], z2: P[k][1], y2: P[k][2], haut, k: o.elements.indexOf(q) });
+      // Le reste arrête la voiture. Au-delà de la bordure, c'est posé dans l'herbe ; sur une route presque verticale ou au-dessus d'un trou, il n'y a rien.
+      const k = E.indexOf(q), haut = q.h || MUR.haut, dedans = j => ouvert ? borne(j, 0, n - 1) : (j + n) % n, t = -(q.a || 0) * Math.PI / 180;
+      const pied = (j, e) => Math.abs(e) > demi[j] + BORDURE ? sol : trou[j] || ch[j] < 0.5 ? null : h[j] - e * dev[j], cote = (j, e) => Math.abs(e) > demi[j] + BORDURE ? e : e * ch[j];
+      const rond = (j, e, r, haut, plus) => { const y = pied(j, e), c = cote(j, e), X = x[j] - dz[j] * c, Z = z[j] + dx[j] * c; if (y !== null) ronds.push({ t: q.t, x: X, z: Z, y, x2: X, z2: Z, y2: y, r, haut, k, ...plus }); return y; };
+      const pans = P => { for (let j = 1; j < P.length; j++) if (P[j][2] !== null && P[j - 1][2] !== null) murs.push({ x: P[j - 1][0], z: P[j - 1][1], y: P[j - 1][2], x2: P[j][0], z2: P[j][1], y2: P[j][2], haut, k }); };
+      const suivre = (l, E) => { // le long de la route, à E(morceau) du milieu
+        const N = Math.max(1, Math.ceil(l / 4)), P = []; for (let k = -N; k <= N; k++) { const d = l * k / N / pas, f = Math.floor(d), g = d - f; if (ouvert && (i + d < 0 || i + d > n - 1)) continue; const a = dedans(i + f), b = dedans(i + f + 1), m = v => v[a] + (v[b] - v[a]) * g, y = pied(a, E(a)), y2 = pied(b, E(b)), c = cote(a, E(a)) + (cote(b, E(b)) - cote(a, E(a))) * g; P.push([m(x) - m(dz) * c, m(z) + m(dx) * c, y === null || y2 === null ? null : y + (y2 - y) * g]); } pans(P);
+      };
+      if (q.t === 'mur') { // aligné, il suit la route ; tourné ou loin d'elle, il est droit
+        const l = (q.l || 12) / 2, P = [];
+        if (q.a || Math.abs(e) > demi[i] + 12) { const X = dx[i] * Math.cos(t) + dz[i] * Math.sin(t), Z = dz[i] * Math.cos(t) - dx[i] * Math.sin(t), N = Math.max(1, Math.ceil(l / 2)); for (let k = -N; k <= N; k++) { const d = l * k / N, w = cote(i, e) + d * (Z * dx[i] - X * dz[i]), j = dedans(i + Math.round(d * (X * dx[i] + Z * dz[i]) / pas)); P.push([x[i] - dz[i] * cote(i, e) + X * d, z[i] + dx[i] * cote(i, e) + Z * d, pied(j, Math.abs(w) <= (demi[j] + BORDURE) * ch[j] ? w / ch[j] : Math.abs(w) + demi[j] * 2)]); } pans(P); }
+        else suivre(l, () => e);
+      }
+      if (q.t === 'poteau') rond(i, e, (q.l || 2) / 2, haut);
+      if (q.t === 'bumper') rond(i, e, (q.l || 4) / 2, 1.2, { rebond: true });
+      if (q.t === 'barrieres') for (const c of [-1, 1]) suivre((q.l || 40) / 2, j => c * (demi[j] + 0.6));
+      const travers = (i, a, b) => { if (b - a > 0.3) pans([a, b].map(e => [x[i] - dz[i] * e * ch[i], z[i] + dx[i] * e * ch[i], pied(i, e)])); }, rang = (ecart, f) => { const N = Math.max(1, Math.round((q.l || 80) / ecart)); for (let j = 0; j < N; j++) { const m = i + Math.round((j - (N - 1) / 2) * ecart / pas); if (!ouvert || m >= 0 && m < n) f(dedans(m), j); } };
+      if (q.t === 'quilles') rang(QUILLES.ecart, (a, j) => rond(a, borne(e + QUILLES.cotes[j % 3] * demi[a], -demi[a], demi[a]), QUILLES.r, QUILLES.haut));
+      if (q.t === 'chicanes') rang(CHICANE.ecart, (a, j) => { const B = demi[a] + 1, m = (2 * CHICANE.part - 1) * demi[a]; if (j & 1) travers(a, -m, B); else travers(a, -B, m); });
+      if (q.t === 'passage') { const B = demi[i] + 1, l = (q.l || 6) / 2; travers(i, -B, e - l); travers(i, e + l, B); }
+      if (q.t === 'tourniquet' || q.t === 'mobile') { // sa place à chaque instant : placerMobile
+        const y = pied(i, e), c = cote(i, e), l = q.l || 10, route = Math.abs(e) <= demi[i] + BORDURE, T = Math.tan(pente[i]), tour = q.t === 'tourniquet'; if (y === null) continue;
+        mobiles.push({ tour, cx: x[i] - dz[i] * c, cz: z[i] + dx[i] * c, y0: y, gx: route ? T * dx[i] + dev[i] * dz[i] : 0, gz: route ? T * dz[i] - dev[i] * dx[i] : 0, l, haut: tour ? 1 : haut, angle: Math.atan2(-dz[i], dx[i]) + t, va: tour ? (q.v || 12) * -Math.PI / 30 : 2 * Math.PI / (q.v || 6), amp: tour ? 0 : Math.max(3, demi[i] - l / 2), k });
+        if (tour) rond(i, e, 0.7, 1.5);
       }
     }
     let pres = null; // blocs à regarder depuis chaque morceau ; les rayons les voient comme un bord
@@ -142,12 +166,12 @@
       }
     }
     let casesM = null; // les murs, par case de 8 m ; les rayons les voient comme un bord
-    if (murs.length && !o.trace) {
+    if ((murs.length || ronds.length) && !o.trace) {
       casesM = new Map();
-      for (const q of murs) {
-        const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, X = [Math.min(q.x, q.x2), Math.max(q.x, q.x2)], Z = [Math.min(q.z, q.z2), Math.max(q.z, q.z2)];
-        for (let a = Math.floor((X[0] - 5) / 8); a <= Math.floor((X[1] + 5) / 8); a++) for (let b = Math.floor((Z[0] - 5) / 8); b <= Math.floor((Z[1] + 5) / 8); b++) { const k = a * 4096 + b; if (casesM.has(k)) casesM.get(k).push(q); else casesM.set(k, [q]); }
-        for (let w = Math.max(0, Math.floor(Z[0] - z0 - m)); w <= Math.min(H - 1, Z[1] - z0 + m); w++) for (let a = Math.max(0, Math.floor(X[0] - x0 - m)); a <= Math.min(W - 1, X[1] - x0 + m); a++) { const u = a + x0 - q.x, v = w + z0 - q.z, t = borne((u * ex + v * ez) / l2, 0, 1), d = Math.hypot(u - ex * t, v - ez * t) - MUR.epais / 2; if (d < grille[w * W + a]) grille[w * W + a] = d; }
+      for (const q of [...murs, ...ronds]) {
+        const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, X = [Math.min(q.x, q.x2), Math.max(q.x, q.x2)], Z = [Math.min(q.z, q.z2), Math.max(q.z, q.z2)], r = q.r || MUR.epais / 2, m5 = 5 + (q.r || 0);
+        for (let a = Math.floor((X[0] - m5) / 8); a <= Math.floor((X[1] + m5) / 8); a++) for (let b = Math.floor((Z[0] - m5) / 8); b <= Math.floor((Z[1] + m5) / 8); b++) { const k = a * 4096 + b; if (casesM.has(k)) casesM.get(k).push(q); else casesM.set(k, [q]); }
+        for (let w = Math.max(0, Math.floor(Z[0] - z0 - m - r)); w <= Math.min(H - 1, Z[1] - z0 + m + r); w++) for (let a = Math.max(0, Math.floor(X[0] - x0 - m - r)); a <= Math.min(W - 1, X[1] - x0 + m + r); a++) { const u = a + x0 - q.x, v = w + z0 - q.z, t = borne((u * ex + v * ez) / l2, 0, 1), d = Math.hypot(u - ex * t, v - ez * t) - r; if (d < grille[w * W + a]) grille[w * W + a] = d; }
       }
     }
     // Étapes d'un checkpoint au suivant. entree : par où rejoindre l'étape en venant de l'herbe, là où herbe + route qui reste est le plus court (le checkpoint lui-même s'il est au sol, -1 si toute l'étape est en hauteur). coupe : ce chemin fait gagner du temps, même en roulant à 75 % dans l'herbe.
@@ -164,7 +188,7 @@
       return { de, vers, long, entree, avance, trajet, coupe: entree >= 0 && trajet / 0.75 < avance * pas };
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, demi, u, place, dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, demi, u, place, dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
       tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(Math.tan(pente[i])) * pas) };
     p.ch3 = !!(p.ch || annexes && annexes.some(q => q.ch));
     // Les arches, dans leur repère penché avec la route : A le long de la route, U vers la droite, N vers le haut. bord : du milieu à la face intérieure d'un poteau
@@ -328,6 +352,11 @@
     return parts;
   }
 
+  // Un obstacle qui bouge, à l'instant t : un bras qui tourne sur son milieu, ou un mur qui va et vient dans sa longueur. Ne dépend que de t : la même course se rejoue à l'identique.
+  function placerMobile(q, t) {
+    const w = q.angle + (q.tour ? q.va * t : 0), d = q.tour ? 0 : q.amp * Math.sin(q.va * t), X = Math.sin(w), Z = Math.cos(w), a = d - q.l / 2, b = d + q.l / 2;
+    q.x = q.cx + X * a; q.z = q.cz + Z * a; q.y = q.y0 + (q.gx * X + q.gz * Z) * a; q.x2 = q.cx + X * b; q.z2 = q.cz + Z * b; q.y2 = q.y0 + (q.gx * X + q.gz * Z) * b; return q;
+  }
   // options : { duree, tours, course, repeche, piloter, zones }. tours, hors course : la voiture s'arrête une fois ses tours finis. Départ et arrivée séparés : toujours un seul passage, l'arrivée est la fin
   class Monde {
     constructor(piste, auto, cerveaux, options = {}) {
@@ -337,10 +366,10 @@
       this.voitures = cerveaux.map((c, i) => {
         const e = options.course && cerveaux.length > 1 ? (i / (cerveaux.length - 1) - 0.5) * (piste.demi[D] * 2 - 4) : 0;
         const [x, y, z] = lieu(piste, D, e), a = Math.atan2(piste.dx[D], piste.dz[D]);
-        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
+        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, fort: false, effets: new Float64Array(7), agit: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
       });
-      this.vivantes = this.voitures.length;
+      this.vivantes = this.voitures.length; this.mobiles = piste.mobiles && piste.mobiles.map(q => placerMobile({ ...q }, 0));
     }
     deplier(v) { // sur un mur, une voiture voit la route comme si elle était dépliée à plat : sa place et son cap sur cette route à plat, ou null
       const q = v.herbe ? v.annexe : this.piste, k = v.herbe ? v.iAnnexe : v.idx; if (!q || !q.ch || q.ch[k] === 1 || v.vol) return null;
@@ -352,6 +381,7 @@
       const e0 = bord(p, X, Z), S = Math.sin(a), C = Math.cos(a);
       const d = an.dir || (an.dir = an.map(b => [Math.sin(b), Math.cos(b)])); // calculé une fois par jeu de rayons
       for (let i = 0; i < n; i++) { const b = d[i]; sortie[i] = lancer(p, X, Z, S * b[1] - C * b[0], C * b[1] + S * b[0], e0) / PORTEE; }
+      if (this.mobiles && !D) this.voirMobiles(v, X, Z, S, C, d, sortie);
       sortie[n] = v.v / 60; sortie[n + 1] = v.volant; sortie[n + 2] = v.gaz;
       for (let i = 0; i < 4; i++) { const j = v.idx + Math.round(DEVANT[i] / p.pas); sortie[n + 3 + i] = p.courbe[p.ouvert && j >= p.n ? p.n - 1 : j % p.n] * 20; }
       sortie[n + 7] = sortie[n + 8] = 0;
@@ -362,9 +392,15 @@
       }
       return sortie;
     }
+    voirMobiles(v, X, Z, S, C, d, sortie) { // les rayons s'arrêtent aussi sur les obstacles qui bougent, là où ils sont maintenant
+      for (const q of this.mobiles) {
+        const ax = q.x - X, az = q.z - Z, ex = q.x2 - q.x, ez = q.z2 - q.z; if ((q.cx - X) ** 2 + (q.cz - Z) ** 2 > (PORTEE + q.l + q.amp) ** 2 || Math.abs(v.y - q.y0) > 6) continue;
+        for (let i = 0; i < d.length; i++) { const s = S * d[i][1] - C * d[i][0], c = C * d[i][1] + S * d[i][0], den = s * ez - c * ex; if (Math.abs(den) < 1e-6) continue; const l = (ax * ez - az * ex) / den, u = (ax * c - az * s) / den; if (l > 0 && u >= -0.03 && u <= 1.03) sortie[i] = Math.min(sortie[i], Math.max(0, l - MUR.epais / 2) / PORTEE); }
+      }
+    }
     pas(clavier) {
       const { piste: p, auto: A, o } = this, decide = this.tic % 2 === 0, Z = this.parts;
-      this.t += DT; this.tic++;
+      this.t += DT; this.tic++; if (this.mobiles) for (const q of this.mobiles) placerMobile(q, this.t);
       for (const v of this.voitures) {
         v.px = v.x; v.pz = v.z; v.pa = v.a; v.py = v.y; v.pnx = v.nx; v.pny = v.ny; v.pnz = v.nz; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
         if (v.mort) continue;
@@ -384,6 +420,7 @@
         const dv = borne(borne(v.vVolant, -1, 1) - v.volant, -A.volant * DT, A.volant * DT); v.volant += dv; v.coups += dv < 0 ? -dv : dv;
         v.gaz = borne(v.vGaz, -1, 1);
         const avant = abscisse(p, v.idx, v.x, v.z);
+        if (v.agit > 0) { v.agit -= DT; for (let k = 0; k < 7; k++) v.effets[k] = Math.max(0, v.effets[k] - DT); }
         if (!v.vol) this.conduire(v);
         this.bouger(v);
         let mi = v.idx, md = Infinity;
@@ -395,7 +432,7 @@
         if (!p.sauts) v.dist += g; v.tTour += DT; v.vMax = Math.max(v.vMax, v.v);
         const cote = lateral(p, mi, v.x, v.y, v.z), e = Math.abs(cote), demi = p.demi[mi]; if (!v.vol) v.sommeEcart += (v.herbe ? Math.min(e, demi) : e) * DT;
         let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi) || !!p.pres && this.heurter(v, mi);
-        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const q of p.turbos[mi]) { if (q.raide) { this.surPlaque(v, q, mi, cote); continue; } const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l) { v.turbo = TURBO.duree; v.versY = NaN; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
+        if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) for (const q of p.turbos[mi]) { if (q.raide) { this.surPlaque(v, q, mi, cote); continue; } const x = v.x - q.x, z = v.z - q.z; if (Math.abs(x * q.dx + z * q.dz) <= q.long && Math.abs(z * q.dx - x * q.dz) <= q.l && this.declencher(v, q, Math.sin(v.a) * q.dx + Math.cos(v.a) * q.dz)) { v.versY = NaN; v.versX = q.tourne ? q.dx : 0; v.versZ = q.tourne ? q.dz : 0; } }
         const pres = Z && Z[mi]; if (pres && e <= demi && !v.vol && !v.herbe) for (const k of pres) { // chaque zone compte une fois par tour
           const q = this.zones[k], ex = v.x - q.x, ez = v.z - q.z; if (v.vues[k] === v.tours || ex * ex + ez * ez > q.r * q.r) continue;
           v.vues[k] = v.tours; v.ptsZones += q.p; if (q.p > 0) v.zPlus++; else v.zMoins++;
@@ -417,10 +454,14 @@
       }
       this.fini = this.t >= o.duree || !this.vivantes || (!!o.tours && this.voitures.every(v => v.arrivee || v.mort));
     }
+    declencher(v, q, sens) { // la voiture passe sur une plaque. Vrai si c'est un turbo
+      const P = PLAQUES[q.t]; if (P.duree) { const k = P.effet || (sens < 0 ? 1 : 0); if (!P.effet) v.effets[1 - k] = 0; v.effets[k] = P.duree; v.agit = Math.max(v.agit, P.duree); return false; }
+      if (q.t === 'reinit') { v.effets.fill(0); v.agit = 0; return false; } v.fort = q.t === 'super'; v.turbo = (v.fort ? SUPER : TURBO).duree; return true;
+    }
     surPlaque(v, q, i, e) { // un turbo sur un mur : tout se compte le long de la route
       const p = this.piste, k = Math.sqrt(p.ch[q.i] ** 2 + p.dev[q.i] ** 2); let l = i - q.i; if (l > p.n / 2) l -= p.n; else if (l < -p.n / 2) l += p.n;
       l = l * p.pas + abscisse(p, i, v.x, v.z) - i * p.pas; const w = (e - q.e) * k, C = Math.cos(q.a), N = Math.sin(q.a); if (Math.abs(l * C + w * N) > q.long || Math.abs(w * C - l * N) > q.l) return;
-      v.turbo = TURBO.duree; v.versX = v.versZ = 0; v.versY = NaN; if (!q.tourne) return;
+      if (!this.declencher(v, q, (v.fx * p.dx[q.i] + v.fz * p.dz[q.i]) * C)) return; v.versX = v.versZ = 0; v.versY = NaN; if (!q.tourne) return;
       const c = p.ch[q.i] / k, d = p.dev[q.i] / k; v.versX = p.dx[q.i] * C - p.dz[q.i] * c * N; v.versY = -d * N; v.versZ = p.dz[q.i] * C + p.dx[q.i] * c * N;
     }
     // Le volant demande `tourne` rad/s, les pneus tiennent `gauche` et `droite` au plus. v.glisse : angle entre là où elle va et son nez ; v.charge : depuis combien de temps elle freine fort en tournant.
@@ -487,6 +528,7 @@
     }
     tournerNez(v, R, x, z, y) { if (x * x + z * z > 1e-4) v.a += Math.atan2(x * R.c - z * R.s, x * R.s + z * R.c); v.fx = x; v.fy = y; v.fz = z; v.fa = v.a; } // sans saut de 360 degrés : l'affichage passe d'un angle à l'autre
     asseoir(v) { // posée au milieu de la route, à l'arrêt
+      v.agit = 0; v.effets.fill(0);
       const p = this.piste, i = v.idx; v.annexe = null; v.appui = 1; if (p.ch && p.ch[i] < 1) {
         const a = i + 1 < p.n || !p.ouvert ? i : i - 1, b = (a + 1) % p.n, l = (x, z, k) => (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; mur(p, a, b, v.x, v.y, v.z, l(v.x, v.z, a), l(v.x, v.z, b)); Object.assign(v, { x: M.x, y: M.y, z: M.z, py: M.y, nx: M.nx, ny: M.ny, nz: M.nz, pnx: M.nx, pny: M.ny, pnz: M.nz, Nx: M.nx, Ny: M.ny, Nz: M.nz, fx: M.ax, fy: M.ay, fz: M.az, pfx: M.ax, pfy: M.ay, pfz: M.az, fa: v.a, wx: 0, wy: 0, wz: 0, mou: 0, roues: 4, vol: false, ux: M.ax * v.v, uy: M.ay * v.v, uz: M.az * v.v });
         for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = M.nx; v.sol[k + 2] = M.ny; v.sol[k + 3] = M.nz; } return;
@@ -502,22 +544,25 @@
     }
     conduire(v) { // au moins une roue au sol : gaz, frein et volant dans le plan de la route
       const { piste: p, auto: A } = this, i = v.idx, ici = v.herbe ? v.annexe : p, su = ici && ici.sols && !v.mou ? SOLS[ici.sols[v.herbe ? v.iAnnexe : i]] : null, k = su ? su.gaz : 1 - (1 - A.herbe) * v.mou, tient = v.roues > 1 ? 1 : 0.5; // l'herbe ralentit et glisse, selon le nombre de roues dedans. Sur deux roues, tout le poids est sur elles : elle tient autant
-      let vM = A.vitesseMax * (su ? su.vitesse : k), pousse = v.gaz * (v.gaz > 0 ? A.acceleration : A.freinage) * k * tient, R = this.repere(v);
+      const F = v.agit > 0 ? v.effets : null, T = v.fort ? SUPER : TURBO; if (F) { if (F[2] && v.gaz > 0 || F[3] && v.gaz < 0) v.gaz = 0; if (F[4]) v.volant = 0; } // ce qu'une plaque a coupé
+      let vM = A.vitesseMax * (su ? su.vitesse : k) * (F && F[6] ? 0.5 : 1), pousse = v.gaz * (v.gaz > 0 ? A.acceleration : A.freinage) * k * tient, R = this.repere(v);
       const { Nx, Ny, Nz } = v;
       this.cap(v, R);
       // Un mur : plus elle va vite, plus son poids la plaque contre la route au lieu de la tirer vers le bas. colle : 0 à 1
       const vite = borne((v.v - COLLE[0]) / (COLLE[1] - COLLE[0]), 0, 1), colle = p.ch3 && Ny < 0.85 ? 0.9 * vite * Math.min(1, (0.85 - Ny) / 0.4) : 0, appui = Ny + (1 - Ny) * colle, bas = GRAVITE * (1 - colle); v.appui = appui + colle * Math.max(0, v.v - 40) / 25; // très vite, l'air l'y plaque encore plus
       if (v.turbo > 0 && v.versY === v.versY) { // turbo tourné sur un mur
-        v.turbo -= DT; vM *= TURBO.vitesse; pousse += TURBO.pousse * (R.dx * v.versX + R.dy * v.versY + R.dz * v.versZ); const rx = R.dy * Nz - R.dz * Ny, ry = R.dz * Nx - R.dx * Nz, rz = R.dx * Ny - R.dy * Nx;
-        v.glisse -= borne(TURBO.pousse * tient * (v.versX * rx + v.versY * ry + v.versZ * rz) / Math.max(v.v, 6), -4, 4) * DT; this.cap(v, R);
+        v.turbo -= DT; vM *= T.vitesse; pousse += T.pousse * (R.dx * v.versX + R.dy * v.versY + R.dz * v.versZ); const rx = R.dy * Nz - R.dz * Ny, ry = R.dz * Nx - R.dx * Nz, rz = R.dx * Ny - R.dy * Nx;
+        v.glisse -= borne(T.pousse * tient * (v.versX * rx + v.versY * ry + v.versZ * rz) / Math.max(v.v, 6), -4, 4) * DT; this.cap(v, R);
       } else if (v.turbo > 0) { // versX, versZ : là où pointe un turbo tourné. Il freine ou accélère, et pousse la voiture sur le côté : elle dérape.
-        v.turbo -= DT; vM *= TURBO.vitesse; if (!v.versX && !v.versZ) pousse += TURBO.pousse; else {
-          const l = Math.hypot(R.dx, R.dz) || 1; pousse += TURBO.pousse * (R.dx * v.versX + R.dz * v.versZ) / l;
-          v.glisse += borne(TURBO.pousse * tient * (v.versX * R.dz - v.versZ * R.dx) / l / Math.max(v.v, 6), -4, 4) * DT; this.cap(v, R);
+        v.turbo -= DT; vM *= T.vitesse; if (!v.versX && !v.versZ) pousse += T.pousse; else {
+          const l = Math.hypot(R.dx, R.dz) || 1; pousse += T.pousse * (R.dx * v.versX + R.dz * v.versZ) / l;
+          v.glisse += borne(T.pousse * tient * (v.versX * R.dz - v.versZ * R.dx) / l / Math.max(v.v, 6), -4, 4) * DT; this.cap(v, R);
         }
       }
+      if (F && (F[0] || F[1])) v.appui *= F[0] ? 0.5 : 1.6; // le réacteur l'allège ou l'écrase
       const v0 = v.v; pousse -= A.cotes * bas * R.dy;
-      v.v = borne(v.v + (pousse - TRAINEE * v.v * v.v) * DT, 0, Math.max(vM, v.v - (v.mou || su ? A.freinage * k : 6) * DT)); // au-dessus de sa vitesse maximale (turbo, boue), elle ralentit peu à peu
+      v.v = borne(v.v + (pousse - TRAINEE * v.v * v.v) * DT, 0, Math.max(vM, v.v - (v.mou || su || F && F[6] ? A.freinage * k : 6) * DT)); // au-dessus de sa vitesse maximale (turbo, boue), elle ralentit peu à peu
+      if (F && F[5] && !(v.turbo > 0)) v.v = v0;
       const tourne = v.v / EMPATTEMENT * Math.tan(v.volant * BRAQUAGE), prise = A.adherence * (su ? su.adherence : k) * tient, a0 = v.a, g0 = v.glisse, g = -bas * R.ey, droite = prise * appui + g, gauche = prise * appui - g; // dévers : la pente aide à tourner vers le bas et gêne vers le haut ; trop raide et trop lente, elle glisse
       this.tourner(v, tourne, gauche / Math.max(v.v, gauche < 0 ? 8 : 1), droite / Math.max(v.v, droite < 0 ? 8 : 1), prise, !su && !(v.herbe && (v.mou || !v.annexe)));
       const d = v.a - a0, c = Math.cos(d), s = Math.sin(d); v.a = a0;
@@ -548,7 +593,7 @@
     bouger(v) {
       const p = this.piste, S = v.sol, C = CAISSE, enVol = v.vol, px = v.x, py = v.y, pz = v.z, R = this.repere(v);
       if (enVol) { // elle ne fait que tomber. En l'air rien ne la tourne, ni commande ni air : elle garde l'inclinaison du décollage, l'élan de rotation s'éteint en 5 degrés au plus. Couchée sur le sol, elle retombe sur ses roues.
-        v.uy -= GRAVITE * DT; const k = v.roues ? 80 * DT : 0, f = 1 - 20 * DT;
+        v.uy -= GRAVITE * (v.agit > 0 ? v.effets[0] ? REACTEUR[0] : v.effets[1] ? REACTEUR[1] : 1 : 1) * DT; const k = v.roues ? 80 * DT : 0, f = 1 - 20 * DT;
         v.wx = v.wx * f + (v.ny * v.Nz - v.nz * v.Ny) * k; v.wy = v.wy * f + (v.nz * v.Nx - v.nx * v.Nz) * k; v.wz = v.wz * f + (v.nx * v.Ny - v.ny * v.Nx) * k;
       } else {
         this.leviers(R, v);
@@ -576,7 +621,8 @@
         v.x += tx; v.y += ty; v.z += tz; this.pivoter(v, R, a, b, c);
       }
       if (p.sauts) { this.cogner(v, R, px, py, pz, p); if (p.annexes) for (const q of p.annexes) this.cogner(v, R, px, py, pz, q); }
-      if (p.casesM) this.cognerMurs(v, R, px, pz);
+      if (p.casesM) { const l = p.casesM.get(Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8)); if (l) this.cognerMurs(v, R, px, pz, l); }
+      if (this.mobiles) this.cognerMurs(v, R, px, pz, this.mobiles);
       for (const q of p.arches) if ((v.x - q.x) ** 2 + (v.z - q.z) ** 2 < q.loin) this.cognerArche(v, R, px, py, pz, q);
       v.vol = !v.roues || v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.6; // couchée sur le côté, ses pneus ne tiennent plus rien
       if (v.vol) { if (!enVol) v.tVol = this.t; v.v = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz); }
@@ -691,9 +737,10 @@
       }
     }
     // Les murs posés : la caisse est vue comme trois disques, et repoussée du côté d'où elle vient.
-    cognerMurs(v, R, px, pz) {
-      const l = this.piste.casesM.get(Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8)); if (!l) return; const r = CAISSE.flanc + MUR.epais / 2;
+    cognerMurs(v, R, px, pz, l) {
+      const r = CAISSE.flanc + MUR.epais / 2;
       for (const q of l) {
+        if (q.r) { this.cognerRond(v, R, px, pz, q); continue; } if (q.amp !== undefined && (v.x - q.cx) ** 2 + (v.z - q.cz) ** 2 > (q.l / 2 + q.amp + 6) ** 2) continue;
         const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, L = Math.sqrt(l2), avant = Math.sign((px - q.x) * ez - (pz - q.z) * ex) || 1; let fond = 0, nx = 0, nz = 0;
         for (let u = -1.7; u < 2; u += 1.7) {
           const x = v.x + R.fx * u - q.x, z = v.z + R.fz * u - q.z, t = (x * ex + z * ez) / l2, f = borne(t, 0, 1), y = q.y + (q.y2 - q.y) * f; if (v.y + R.fy * u > y + q.haut || v.y + CARROSSERIE < y) continue;
@@ -703,6 +750,20 @@
         }
         if (fond > 0) this.buter(v, nx, nz, fond);
       }
+    }
+    cognerRond(v, R, px, pz, q) { // poteau, quille ou bumper : le premier contact sur le trajet de ce calcul, vu de trois points de la caisse
+      const r = q.r + CAISSE.flanc, dx = v.x - px, dz = v.z - pz, pas = Math.max(1, Math.ceil(Math.sqrt(dx * dx + dz * dz) / 0.4));
+      for (let k = 1; k <= pas; k++) for (let u = -1.7; u < 2; u += 1.7) {
+        const y = v.y + R.fy * u; if (y > q.y + q.haut || y + CARROSSERIE < q.y) continue;
+        const X = v.x + R.fx * u - q.x, Z = v.z + R.fz * u - q.z, f = 1 - k / pas, x = X - dx * f, z = Z - dz * f, d = Math.sqrt(x * x + z * z); if (d >= r || !d) continue;
+        const nx = x / d, nz = z / d, fond = Math.max(0, r - X * nx - Z * nz); if (q.rebond) this.rebondir(v, nx, nz, fond); else this.buter(v, nx, nz, fond); return;
+      }
+    }
+    rebondir(v, nx, nz, fond) { // un bumper renvoie la voiture. Elle ne recule pas : au sol, elle part au plus en travers, et de face elle perd presque tout
+      v.x += nx * fond; v.z += nz * fond; const l = Math.sqrt(v.ux * v.ux + v.uz * v.uz), d = v.ux * nx + v.uz * nz; if (d >= 0) return;
+      v.ux -= 1.8 * d * nx; v.uz -= 1.8 * d * nz; if (v.vol) return;
+      const g = Math.atan2(v.ux, v.uz) - v.a, e = Math.atan2(Math.sin(g), Math.cos(g)), max = GLISSE.angle + 0.35, t = borne(e, -max, max);
+      v.v = Math.max(Math.min(l, 6), 0.95 * l * Math.cos(Math.min(Math.PI / 2, Math.abs(e - t)))); v.charge = 0; v.glisse = borne(t, -GLISSE.angle, GLISSE.angle); v.a += t - v.glisse; v.ux = Math.sin(v.a + v.glisse) * v.v; v.uz = Math.cos(v.a + v.glisse) * v.v;
     }
     // Une arche : deux poteaux ronds et un bandeau. Le trajet du calcul est suivi par bouts de 25 cm : même très vite, le poteau est touché du bon côté.
     cognerArche(v, R, px, py, pz, q) {
@@ -773,6 +834,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
+  G.Sim = { PLAQUES, DEHORS, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
