@@ -176,8 +176,10 @@
       const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
       this.vue.pret = false;
     }
-    libres(l) { this.vider(this.groupeLibres); l.forEach((p, k) => { const G = new THREE.Group(); this.route(p, G, true); G.traverse(o => { if (o.material) Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 + k % 6 }); }); this.groupeLibres.add(G); }); // un peu en arrière : là où elle croise une autre route à la même hauteur, l'image ne scintille pas
-      this.bLibres = l.length ? l.map(p => p.bornes) : null; } // les morceaux détachés de l'éditeur ; à appeler avant piste(), qui agrandit le stade pour eux
+    libres(l) { // les morceaux détachés de l'éditeur ; à appeler avant piste(), qui agrandit le stade pour eux. Un morceau déjà dessiné est gardé. entiere : la route de la course, pendant qu'on en modifie une autre
+      for (const G of [...this.groupeLibres.children]) if (!l.includes(G.userData.p)) { this.vider(G); this.groupeLibres.remove(G); } const la = new Set(this.groupeLibres.children.map(G => G.userData.p));
+      l.forEach((p, k) => { if (la.has(p)) return; const G = new THREE.Group(); G.userData.p = p; this.route(p, G, p.entiere ? false : 'cp'); G.traverse(o => { if (o.material && !o.material.polygonOffset) Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 + k % 6 }); }); this.groupeLibres.add(G); }); // un peu en arrière : là où elle croise une autre route à la même hauteur, l'image ne scintille pas
+      this.bLibres = l.length ? l.map(p => p.bornes) : null; }
     bornes(p) { return [...(this.bLibres || []), ...p.murs.map(q => [Math.min(q.x, q.x2), Math.min(q.z, q.z2), Math.max(q.x, q.x2), Math.max(q.z, q.z2)])].reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
     route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. Rien tant que le terrain est vide. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
       if (p.vide) return;
@@ -255,6 +257,7 @@
       { const la = t => nu ? nu === 'cp' && p.poses.includes(t) : !p.manque.includes(t); if (p.ouvert && la('depart')) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); if (la(p.ouvert ? 'arrivee' : 'depart')) this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
     bouger(t, G = this.groupePiste) { // les obstacles mobiles, à l'instant t de la course
+      if (G === this.groupePiste) for (const L of this.groupeLibres.children) this.bouger(t, L);
       for (const { q, g } of G.userData.mobiles || []) { S.placerMobile(q, t); g.position.set((q.x + q.x2) / 2, (q.y + q.y2) / 2, (q.z + q.z2) / 2); g.lookAt(q.x2, q.y2, q.z2); }
     }
     get matTurbo() { // les plaques : de la peinture sur la route, même matière et même grain qu'elle. Fond de couleur, cadre blanc, et des flèches ou un symbole selon vGenre
