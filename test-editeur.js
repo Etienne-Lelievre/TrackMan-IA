@@ -51,6 +51,17 @@ const dd = D.inverser(D.inverser(pts, el, true).points, null, true).points; asse
 const plus = [...pts.slice(0, 2), [75, 62, 0, 0, 0, 0], ...pts.slice(2)], p2 = S.creerPiste(plus, 14, true, { elements: [] }), rec = D.recaler(el, p0, p2); for (const j of [0, 1]) { const u = D.lieu(p0, el[j]), v = D.lieu(p2, rec[j]); pres(Math.hypot(u.x - v.x, u.z - v.z), 0, 3, 'recalé'); }
 const m2 = D.transformer(pts, [], { miroir: true }); assert.strictEqual(m2.points[1][4], -3); pres(S.creerPiste(m2.points, 14).L, p0.L, 1e-6, 'miroir');
 
+// Fermer la boucle : toujours une route sans virage trop serré, qui arrive au départ dans le bon sens.
+for (const suite of [[], [['virage', { angle: 90, rayon: 45 }]], [['virage', { angle: 180, rayon: 40, montee: 12 }], ['ligne', { longueur: 150 }]], [['virage', { angle: -120, rayon: 30 }], ['ligne', { longueur: 80 }], ['virage', { angle: 60, rayon: 60 }]]]) {
+  let Q = debut; for (const [f, o] of suite) Q = D[f](Q, o); const B = S.creerPiste(D.fermer(Q), 14, false, { elements: [], doux: true }); assert(!B.tropSerre, 'boucle trop serrée'); assert.strictEqual(rouler(B, { gaz: v => v.v < 14 ? 1 : 0, duree: 90 }).v.tours, 1, 'boucle roulable');
+}
+// Insérer au milieu : la suite tourne et se décale avec la pièce, les éléments aussi.
+const lg = D.ligne(debut, { longueur: 210 }), ins = D.inserer(lg, [{ t: 'cp', u: 1, e: 0, l: 0 }, { t: 'cp', u: 5, e: 0, l: 0 }], 3, 0, P => D.virage(P, { angle: 90, rayon: 50, montee: 6 }));
+f = ins.points[ins.points.length - 1]; pres(f[0], -50 - 210, 0.6, 'suite x'); pres(f[1], 140, 0.6, 'suite z'); assert.strictEqual(f[2], 6); assert.deepStrictEqual(ins.elements.map(q => q.u), [1, 5 + ins.a - ins.de]);
+// Poser un relief sur une boucle, et peindre le sol sans changer la route
+const pg = S.creerPiste(c.points, 14, false, { elements: [], doux: true }); for (const j of [2, 100, pg.n - 3]) { const r = D.poserSur(pg, c.points, j, D.PROFILS.tremplin({ hauteur: 5, trou: 30 })), q = S.creerPiste(r.points, 14, true, { elements: [], doux: true }); assert(!q.tropSerre && D.sauts(q).length === 1 && Math.abs(q.L - pg.L) < 25, 'relief au morceau ' + j); }
+for (const [u, v] of [[40, 90], [300, 20], [90, 40]]) { const r = S.creerPiste(D.peindreSol(pg, c.points, u, v, 2), 14, false, { elements: [], doux: true }), nb = Array.from(r.sols).filter(x => x === 2).length, dd = Math.min(Math.abs(u - v), pg.n - Math.abs(u - v)); pres(nb, dd, 9, 'longueur peinte'); pres(r.L, pg.L, 4, 'route inchangée'); }
+
 // Trait à main levée, relecture
 const rond = Array.from({ length: 200 }, (_, j) => [Math.sin(j / 200 * 6.283) * 80, Math.cos(j / 200 * 6.283) * 80]); let t = D.tracer(rond); assert(!t.ouvert && !S.creerPiste(t.points, 14).tropSerre); t = D.tracer(rond.slice(0, 100)); assert(t.ouvert); assert.throws(() => D.tracer(rond.slice(0, 5)), /court/);
 assert.strictEqual(D.lirePoints([[0, 0], [1, 1], [2, 2]]), null); assert.strictEqual(D.lirePoints(debut.map(q => [...q, 9]))[0][3], 0); assert.deepStrictEqual(D.lireElements([{ t: 'x', u: 1 }, { t: 'toString', u: 1 }, { t: 'bloc', u: 1, l: 99 }, null]), [{ t: 'bloc', u: 1, e: 0, l: 12 }]); assert.strictEqual(D.lireElements(undefined), null);

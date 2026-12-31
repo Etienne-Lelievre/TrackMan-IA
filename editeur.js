@@ -69,6 +69,54 @@
   };
   const longueurPiece = (nom, o) => { const q = PROFILS[nom](o); return q[q.length - 1][0]; };
 
+  // Pose une pièce sur la route existante, au milieu de la zone du morceau i : les points qui s'y trouvaient sont remplacés.
+  function poserSur(p, P, i, profil) {
+    const m = profil[profil.length - 1][0] / p.pas, de = p.ouvert ? p.depart : 0, a = p.ouvert ? p.arrivee : p.n; if (a - de < m + 12) throw new Error(`cette pièce fait ${Math.round(m * p.pas)} m, le circuit est trop court`);
+    const d = Math.round(borne(i - m / 2, de + 4, a - 4 - m)), places = P.map((_, j) => p.place(j)), avant = P.filter((_, j) => !j || places[j] < d - 5), fin = p.ouvert ? P.length - 1 : -1, apres = P.filter((_, j) => j && (places[j] > d + m + 5 && places[j] > d || j === fin));
+    const solEn = k => p.trou[k] ? 1 : p.sols ? p.sols[k] : 0, neufs = profil.map(([l, h, sol = 0, e = 0], j) => { const k = Math.min(p.n - 1, d + Math.round(l / p.pas)), s = solEn(k); return point(p.x[k] - p.dz[k] * e, p.z[k] + p.dx[k] * e, p.base[k] + h, sol || (s === 1 && j < profil.length - 1 ? 0 : s), Math.round(Math.atan(p.dev ? p.dev[k] : 0) / RAD), largeurEn(p, k)); });
+    if (avant.length + neufs.length + apres.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
+    return { points: [...avant, ...neufs, ...apres], de: avant.length, a: avant.length + neufs.length - 1 };
+  }
+  const largeurEn = (p, i) => { const l = Math.round(p.demi[i] * 2); return l === p.largeur ? 0 : l; };
+  // Pose une pièce de route après le point k ; toute la suite du circuit la suit, comme un train. cap : direction de la route au point k.
+  function inserer(P, elements, k, cap, f) {
+    const b = P[k]; if (b[3] === 1) throw new Error('il y a un trou juste après cet endroit, choisis un autre point'); caps.set(b[0] + ',' + b[1], cap);
+    const T = f(P.slice(0, k + 1)), z = T[T.length - 1], nb = T.length - k - 1, t = capFinal(T) - cap, C = Math.cos(t), N = Math.sin(t); if (P.length + nb > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
+    if (k < P.length - 1) for (let j = k + 1; j < T.length; j++) T[j][3] = T[j][3] || b[3] || 0;
+    const suite = P.slice(k + 1).map(q => { const x = q[0] - b[0], y = q[1] - b[1], n = q.slice(); n[0] = r1(z[0] + x * C + y * N); n[1] = r1(z[1] + y * C - x * N); n[2] = r1(borne((q[2] || 0) + z[2] - (b[2] || 0), 0, HAUT)); return n; });
+    if (suite.some(q => Math.abs(q[0]) > LIMITE || Math.abs(q[1]) > LIMITE)) throw new Error('le circuit sortirait du terrain');
+    return { points: [...T, ...suite], elements: elements && elements.map(q => q.u > k ? { ...q, u: q.u + nb } : q), de: k, a: k + nb };
+  }
+
+  // Un point de plus au morceau i, sans changer la route.
+  function couper(p, P, i) {
+    const k = Math.min(P.length - 1, Math.floor(p.u[i])), tous = P.map((_, j) => j), pres = tous.find(j => Math.abs(p.place(j) - i) * p.pas < 8); if (pres !== undefined) return { points: P, j: pres };
+    if (P.length >= MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
+    return { points: [...P.slice(0, k + 1), point(p.x[i], p.z[i], p.base[i], P[k][3] || 0, Math.round(Math.atan(p.dev ? p.dev[i] : 0) / RAD), largeurEn(p, i)), ...P.slice(k + 1)], j: k + 1 };
+  }
+  // Change le sol entre deux morceaux de la route.
+  function peindreSol(p, P, i0, i1, sol) {
+    const de = p.ouvert ? p.depart : 0, a = p.ouvert ? p.arrivee : p.n - 1; if (i0 > i1) [i0, i1] = [i1, i0];
+    if (!p.ouvert && i1 - i0 > p.n / 2) return peindreSol(p, peindreSol(p, P, i1, a, sol, true), 0, i0, sol); // le trait passe par le départ
+    i0 = borne(i0, de, a); i1 = borne(i1, de, a); const boucle = !p.ouvert && i1 >= p.n - 5, fin = boucle ? { points: P, j: P.length } : couper(p, P, i1), debut = couper(p, fin.points, i0), plus = debut.points.length - fin.points.length;
+    const Q = debut.points.map(q => q.slice()), z = fin.j + plus; if (z <= debut.j) throw new Error('fais un trait plus long sur la route');
+    for (let j = debut.j; j < z; j++) { while (Q[j].length < 4) Q[j].push(0); Q[j][3] = sol; } return Q;
+  }
+
+  // Relie la fin au départ par le chemin le plus court fait de deux virages et d'une ligne droite, en évitant de croiser la route.
+  function fermer(P) {
+    const a = P[P.length - 1], b = P[0], ca = capFinal(P), cb = Math.atan2(P[1][0] - b[0], P[1][1] - b[1]), T = 2 * Math.PI, mod = x => ((x % T) + T) % T, centre = (q, c, s, R) => [q[0] - s * R * Math.cos(c), q[1] + s * R * Math.sin(c)]; let mieux = null;
+    const croise = (u, v, m, n) => { const d = (o, e, f) => (e[0] - o[0]) * (f[1] - o[1]) - (e[1] - o[1]) * (f[0] - o[0]); return d(u, v, m) > 0 !== d(u, v, n) > 0 && d(m, n, u) > 0 !== d(m, n, v) > 0 && Math.abs((u[2] || 0) - (m[2] || 0)) < 5; };
+    for (const R of [55, 40, 28, 20]) for (const s of [1, -1]) for (const r of [1, -1]) {
+      const A = centre(a, ca, s, R), B = centre(b, cb, r, R), dx = B[0] - A[0], dz = B[1] - A[1], D = Math.hypot(dx, dz); if (s !== r && D < 2 * R) continue;
+      const cap = Math.atan2(dx, dz) - (s === r ? 0 : s * Math.asin(2 * R / D)), l = s === r ? D : Math.sqrt(D * D - 4 * R * R), v1 = mod(s * (ca - cap)), v2 = mod(r * (cap - cb)), t1 = v1 > T - 0.01 ? 0 : v1, t2 = v2 > T - 0.01 ? 0 : v2, long = (t1 + t2) * R + l, m = (b[2] || 0) - (a[2] || 0);
+      let Q = P; try { if (t1 > 0.08) Q = virage(Q, { angle: s * t1 / RAD, rayon: R, montee: m * t1 * R / long }); if (l > 6) Q = ligne(Q, { longueur: l, montee: m * l / long }); if (t2 > 0.08) Q = virage(Q, { angle: r * t2 / RAD, rayon: R, montee: m * t2 * R / long }); } catch { continue; }
+      if (Q.length > P.length) Q = Q.slice(0, -1); const N = [...Q.slice(P.length - 1), b]; let x = 0; for (let i = 0; i < N.length - 1; i++) for (let j = 1; j < P.length - 2; j++) if (croise(N[i], N[i + 1], P[j], P[j + 1])) x++;
+      const note = long + x * 500 - R * 3; if (!mieux || note < mieux.note) mieux = { note, Q };
+    }
+    if (!mieux) throw new Error('impossible de fermer la boucle ici, rapproche la fin du départ'); return mieux.Q;
+  }
+
   /* ---------- Circuit entier ou points choisis ---------- */
   // choix : numéros des points. angle en degrés, miroir gauche-droite.
   function transformer(P, choix, { angle = 0, echelle = 1, miroir = false }) {
@@ -121,6 +169,6 @@
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, surRoute, recaler, ligne, virage, poser, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, surRoute, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

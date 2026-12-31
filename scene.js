@@ -73,7 +73,7 @@
       const so = this.soleil = new THREE.DirectionalLight('#ffe3b8', 1.85);
       so.castShadow = true; so.shadow.mapSize.set(2048, 2048); so.shadow.bias = -0.0001; so.shadow.normalBias = 0.06;
       s.add(so, so.target);
-      this.decor(); this.groupePiste = new THREE.Group(); s.add(this.groupePiste);
+      this.decor(); this.groupePiste = new THREE.Group(); this.groupeStade = new THREE.Group(); s.add(this.groupePiste, this.groupeStade);
       // Rayons de la voiture suivie
       this.lignes = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, toneMapped: false }));
       this.lignes.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 6), 3)); this.lignes.frustumCulled = false;
@@ -106,10 +106,9 @@
     }
 
     /* ---------- Piste ---------- */
-    piste(p) {
-      this.p = p; const G = this.groupePiste;
-      G.traverse(o => { if (o.geometry) o.geometry.dispose(); for (const m of [].concat(o.material || [])) { if (m.map) m.map.dispose(); m.dispose(); } });
-      G.clear();
+    vider(G) { G.traverse(o => { if (o.geometry) o.geometry.dispose(); for (const m of [].concat(o.material || [])) { if (m.map) m.map.dispose(); m.dispose(); } }); G.clear(); }
+    piste(p, edite) { // edite : pendant l'édition, le stade ne bouge pas tant que le circuit y tient
+      this.p = p; const G = this.groupePiste; this.vider(G);
       const n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = this.ySol = p.sol;
       const pos = [], col = [], lisses = [], val = (q, i) => typeof q === 'function' ? q(i) : q; // lisses : [place, normale] des bandes à plat
       const normale = i => { const t = Math.tan(p.pente[i]), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
@@ -157,19 +156,21 @@
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil);
       if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1)); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02)); }
       if (p.ouvert) this.arche(p.depart, 'DÉPART', '#0f7a35', false); this.arche(p.arrivee, 'ARRIVÉE', '#d42a22', true); p.controles.slice(1).forEach((i, k) => this.arche(i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
-      const b = p.bornes; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]); this.stade(b);
+      const b = p.bornes; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]);
+      const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
       this.vue.pret = false;
     }
+    rangerStade(force) { if (!force && !this.stadeVieux) return; this.stadeVieux = false; this.vider(this.groupeStade); this.bStade = { b: this.p.bornes, y: this.ySol }; this.groupeStade.position.y = 0; const b = this.p.bornes; this.centre.set((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.stade(b); }
     // Beaucoup de copies d'une même forme. liste : [x, y, z, angle, sx, sy, sz, couleur]
-    semer(geo, couleur, liste, mat) {
+    semer(geo, couleur, liste, mat, G = this.groupePiste) {
       const M = new THREE.InstancedMesh(geo, mat || new THREE.MeshLambertMaterial({ color: couleur }), Math.max(1, liste.length)), q = new THREE.Quaternion(), haut = new V3(0, 1, 0);
       liste.forEach((o, k) => { M.setMatrixAt(k, this.m.compose(new V3(o[0], o[1], o[2]), q.setFromAxisAngle(haut, o[3]), new V3(o[4], o[5], o[6]))); if (o[7]) M.setColorAt(k, coul(o[7])); });
-      M.count = liste.length; M.castShadow = !mat; M.frustumCulled = false; this.groupePiste.add(M);
+      M.count = liste.length; M.castShadow = !mat; M.frustumCulled = false; G.add(M);
     }
 
     /* ---------- Le stade : un grand terrain plat, des tribunes géantes tout autour ---------- */
     stade(b) {
-      const G = this.groupePiste, y0 = this.ySol, cx = this.centre.x, cz = this.centre.z, h = hasard(11);
+      const G = this.groupeStade, y0 = this.ySol, cx = this.centre.x, cz = this.centre.z, h = hasard(11);
       const A = Math.max(260, (b[2] - b[0]) / 2 + 150), B = Math.max(230, (b[3] - b[1]) / 2 + 150), R = Math.min(A, B) * 0.7; // au moins 150 m d'herbe autour du circuit
       this.demiStade = B + 25;
       const motif = (l, H, dessin) => { const c = document.createElement('canvas'); c.width = l; c.height = H; dessin(c.getContext('2d')); const t = image(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
@@ -231,7 +232,7 @@
       const cote = (pas, faire) => { const nb = Math.round(T / pas); let i = 0; for (let k = 0; k < nb; k++) { const d = k * T / nb; while (arc[i + 1] < d) i++; const f = (d - arc[i]) / Math.max(1e-6, arc[i + 1] - arc[i]), p = tour[i], q = tour[(i + 1) % N], v = [0, 1, 2, 3].map(j => p[j] + (q[j] - p[j]) * f); faire((r, y) => [v[0] + v[2] * r, y0 + y, v[1] + v[3] * r], Math.atan2(v[2], v[3]), k); } };
       const lampes = [], nerv = [], pot = [], cube = () => new THREE.BoxGeometry(1, 1, 1), clair = new THREE.MeshLambertMaterial({ color: '#dfe2e1' });
       cote(24, (p, a) => { lampes.push([...p(38.6, 80.2), a, 10, 2, 1.2]); pot.push([...p(103.5, 40), a, 2, 82, 5]); }); cote(48, (p, a) => nerv.push([...p(70, 92.6), a, 1.4, 3, 66]));
-      this.semer(cube(), null, lampes, new THREE.MeshBasicMaterial({ color: '#fff6da', toneMapped: false })); this.semer(cube(), null, nerv, clair); this.semer(cube(), null, pot, clair);
+      this.semer(cube(), null, lampes, new THREE.MeshBasicMaterial({ color: '#fff6da', toneMapped: false }), G); this.semer(cube(), null, nerv, clair, G); this.semer(cube(), null, pot, clair, G);
       // Écrans géants : génération et record
       const c = this.cEcran = document.createElement('canvas'); c.width = 1024; c.height = 448; this.tEcran = image(c);
       const cadre = new THREE.MeshLambertMaterial({ color: '#222b31' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, fog: false, toneMapped: false });
@@ -299,7 +300,6 @@
     }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière
     voitures(monde, ordre, f, couleur) {
-      if (this.fleche) this.fleche.visible = false;
       const P = {}, n = Math.min(MAX, ordre.length); let k = 0;
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P);
@@ -312,12 +312,7 @@
       }
       for (const g of [this.peinture, this.sombre]) if (g) { g.count = k; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true; }
     }
-    // Pendant l'édition : pas de voitures, et une flèche au-dessus de ce qui est choisi (ou rien)
-    edition(q) {
-      for (const g of [this.peinture, this.sombre]) if (g) g.count = 0; this.lignes.visible = this.chocs.visible = false;
-      if (!this.fleche) { const g = new THREE.ConeGeometry(2.4, 6, 4); g.rotateX(Math.PI); this.fleche = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#ffc81e', toneMapped: false })); this.s.add(this.fleche); }
-      this.fleche.visible = !!q; if (q) this.fleche.position.set(q.x, q.y + 12, q.z);
-    }
+    sansVoitures() { for (const g of [this.peinture, this.sombre]) if (g) g.count = 0; this.lignes.visible = this.chocs.visible = false; }
     rayons(v, f, monde, visible) {
       this.lignes.visible = this.chocs.visible = visible; if (!visible) return;
       const P = this.place(v, f, monde, {}), a = v.pa + (v.a - v.pa) * f, L = this.lignes.geometry.attributes.position, C = this.chocs.geometry.attributes.position, an = v.cerveau.angles;
@@ -336,13 +331,21 @@
       V.cible.lerp(this.v.set(cible.x, cible.y, cible.z), k);
       let d = cap - V.cap; d = Math.atan2(Math.sin(d), Math.cos(d)); V.cap += d * (V.pret ? 1 - Math.exp(-dt * (mode === 'tete' ? 3 : 0.7)) : 1);
       V.pret = true;
-      const a = (fixe ? 0 : V.cap + Math.PI) + V.lacet, base = mode === 'stade' ? this.demiStade / 24 : fixe ? this.etendue * (1.16 / Math.min(1.25, this.cam.aspect)) / 24 : mode === 'point' ? 4 : 1, D = V.dist * base;
+      const a = (fixe ? 0 : V.cap + Math.PI) + V.lacet, base = mode === 'stade' ? this.demiStade / 24 : fixe ? this.etendue * (1.16 / Math.min(1.25, this.cam.aspect)) / 24 : 1, D = V.dist * base;
       this.cam.position.set(V.cible.x + Math.sin(a) * Math.cos(V.tangage) * D, V.cible.y + 1.5 + Math.sin(V.tangage) * D, V.cible.z + Math.cos(a) * Math.cos(V.tangage) * D);
       this.cam.position.y = Math.max(this.cam.position.y, this.ySol + 1.5); // jamais sous l'herbe
       this.ciel.position.copy(this.cam.position);
       this.cam.lookAt(V.cible.x, V.cible.y + 1.5, V.cible.z);
-      const so = this.soleil, r = Math.min(fixe ? this.etendue * 0.6 : Math.max(60, D * 1.6), 320);
-      so.target.position.copy(V.cible); so.position.copy(V.cible).addScaledVector(SOLEIL, 330);
+      this.ombre(V.cible, Math.min(fixe ? this.etendue * 0.6 : Math.max(60, D * 1.6), 320));
+    }
+    // Caméra de l'éditeur : tourne autour du point { x, y, z } du terrain
+    libre(C) {
+      const k = Math.cos(C.tangage) * C.dist, c = this.v.set(C.x, C.y, C.z); this.cam.position.set(C.x + Math.sin(C.lacet) * k, Math.max(this.ySol + 3, C.y + Math.sin(C.tangage) * C.dist), C.z + Math.cos(C.lacet) * k);
+      this.ciel.position.copy(this.cam.position); this.cam.lookAt(c); this.cam.updateMatrixWorld(); this.ombre(c, Math.min(Math.max(60, C.dist * 0.9), 320));
+    }
+    visee(a, b, l, h) { (this.oeil ||= new THREE.Raycaster()).setFromCamera({ x: a / l * 2 - 1, y: 1 - b / h * 2 }, this.cam); return this.oeil.ray; }
+    ombre(cible, r) { // l'ombre du soleil autour de ce qu'on regarde
+      const so = this.soleil; so.target.position.copy(cible); so.position.copy(cible).addScaledVector(SOLEIL, 330);
       if (Math.abs((this.rOmbre || 0) - r) > 8) { this.rOmbre = r; so.shadow.normalBias = r * 0.0012; Object.assign(so.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 700 }); so.shadow.camera.updateProjectionMatrix(); }
     }
     taille(l, h) { this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); this.r.setSize(l, h, false); this.cam.aspect = l / h; this.cam.updateProjectionMatrix(); }

@@ -1,6 +1,6 @@
 # IA Circuit
 
-Une foule de voitures pilotées par des réseaux de neurones apprend à conduire en direct, génération après génération, en partant de zéro. On peut dessiner ses circuits, régler ou importer sa voiture, modifier le script de l'IA et faire courir les IA entre elles.
+Une foule de voitures pilotées par des réseaux de neurones apprend à conduire en direct, génération après génération, en partant de zéro. On peut construire ses circuits pièce par pièce dans un éditeur en plein écran, régler ou importer sa voiture, modifier le script de l'IA et faire courir les IA entre elles.
 
 **Le site : https://etienne-lelievre.github.io/TrackMan-IA/**
 
