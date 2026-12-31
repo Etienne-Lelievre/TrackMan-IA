@@ -46,21 +46,21 @@ ${CORPS}}
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
   couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, raccourci: false };
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
-const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
+const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
 const lireZones = z => (Array.isArray(z) ? z : []).filter(q => q && [q.x, q.z, q.r, q.p].every(Number.isFinite) && q.p).slice(0, 400).map(q => ({ x: q.x, z: q.z, r: S.borne(q.r, 1, 12), p: q.p })); E.zones = lireZones(E.zones);
 const emballer = c => ({ rayons: c.rayons, t: c.t, w: Array.from(c.w, x => +x.toPrecision(9)) }); // 9 chiffres : poids identiques une fois relus, donc mêmes tours
 function deballer(c) { // une IA relue doit avoir la bonne forme, sinon null
   try {
     const t = c.t.map(Number), w = Float32Array.from(c.w), r = +c.rayons;
     let n = 0; for (let i = 1; i < t.length; i++) n += (t[i - 1] + 1) * t[i];
-    return r >= 1 && r <= 15 && t[0] === r + 7 && t[t.length - 1] === 2 && Math.max(...t) <= 40 && w.length === n && w.every(Number.isFinite) ? { rayons: r, angles: S.anglesVue(r), t, w } : null;
+    return r >= 1 && r <= 15 && (t[0] === r + 7 || t[0] === r + 9) && t[t.length - 1] === 2 && Math.max(...t) <= 40 && w.length === n && w.every(Number.isFinite) ? { rayons: r, angles: S.anglesVue(r), t, w } : null;
   } catch { return null; }
 }
 let piste = S.creerPiste(E.points, E.largeur, E.sauts), pop, monde, entrainement, mode = 'entrainement', partants = [];
 let fonctions = { recompense: S.recompense, piloter: null };
-const neufs = n => Array.from({ length: n }, () => S.cerveauNeuf(E.rayons, E.neurones));
+const neufs = n => Array.from({ length: n }, () => S.cerveauNeuf(E.rayons, E.neurones, Math.random, !!E.sauts));
 {
-  const lus = (E.cerveaux || []).map(deballer).filter(Boolean); delete E.cerveaux;
+  const lus = (E.cerveaux || []).map(deballer).filter(Boolean).map(c => E.sauts ? S.ouvrirHerbe(c) : c); delete E.cerveaux;
   pop = lus.length ? S.evoluer(lus, E.pop, E.mutation) : neufs(E.pop);
   E.photos = E.photos.filter(p => deballer(p.c));
 }
@@ -167,7 +167,7 @@ function finGen() {
   sauver(); lancerGen(); dessinerCourbe(); dessinerDetail();
 }
 function changerMonde(raison, pisteChange) { // le circuit ou la voiture change : la génération recommence, les cerveaux restent
-  if (pisteChange) { piste = S.creerPiste(E.points, E.largeur, E.sauts); scene.piste(piste); scene.zones(E.zones); E.hist = []; }
+  if (pisteChange) { piste = S.creerPiste(E.points, E.largeur, E.sauts); scene.piste(piste); scene.zones(E.zones); E.hist = []; if (E.sauts) pop = pop.map(S.ouvrirHerbe); }
   oublierTemps(); if (E.journal[0]?.[1] !== raison) noter(raison);
   if (mode !== 'entrainement') retour(); lancerGen(); sauver(); dessinerCourbe();
 }
@@ -262,8 +262,8 @@ function trame(t) {
   ordre = monde.classement(); choisirSuivie();
   const f = monde.fini ? 1 : S.borne(acc / S.DT, 0, 1), P = scene.place(suivie, f, monde, {}), cam = $('camera').value;
   let cible = P, cap = suivie.pa + (suivie.a - suivie.pa) * f;
-  if (suivie.mort) cible = { x: suivie.x, y: piste.h[suivie.idx], z: suivie.z };
-  if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.h[m.idx], z: m.z }; cap = Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
+  if (suivie.mort) cible = { x: suivie.x, y: piste.sauts ? Math.max(piste.sol, suivie.y) : piste.h[suivie.idx], z: suivie.z };
+  if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: piste.sauts ? m.y : piste.h[m.idx], z: m.z }; cap = m.herbe ? m.a : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
   scene.voitures(monde, ordre, f, teinte); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
   scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); dessin += (performance.now() - t0 - dessin) * 0.1;
 }
@@ -492,11 +492,11 @@ function reglage(nom, val, min, max, pas, texte, pendant, fin, avant) {
   i.oninput = () => { if (!commence && avant) avant(); commence = true; o.textContent = texte(+i.value); pendant(+i.value); }; i.onchange = () => { commence = false; fin && fin(+i.value); };
   return el('div', { className: 'reglage' }, el('label', { htmlFor: id, textContent: nom }), o, i);
 }
-$('cSauts').onchange = e => { memoriser(); E.sauts = e.target.checked; appliquerCircuit(E.sauts ? 'Sauts et raccourcis activés' : 'Sauts et raccourcis coupés'); };
-const reglagesCircuit = () => { $('cSauts').checked = !!E.sauts; $('rCircuit').replaceChildren(reglage('Largeur de la route', E.largeur, 8, 26, 1, v => nb(v) + ' m', v => { E.largeur = v; essayer(); }, () => appliquerCircuit(), memoriser)); };
+$('cSauts').onchange = e => { memoriser(); E.sauts = e.target.checked; appliquerCircuit(E.sauts ? 'Sauts et raccourcis activés' : 'Sauts et raccourcis coupés'); reglagesVoiture(); };
+const reglagesCircuit = () => { reglagesVoiture(); $('cSauts').checked = !!E.sauts; $('rCircuit').replaceChildren(reglage('Largeur de la route', E.largeur, 8, 26, 1, v => nb(v) + ' m', v => { E.largeur = v; essayer(); }, () => appliquerCircuit(), memoriser)); };
 function reglagesVoiture() {
   const r = (nom, cle, min, max, pas, texte, k = 1) => reglage(nom, E.auto[cle] * k, min, max, pas, texte, v => { E.auto[cle] = v / k; }, () => changerMonde('Conduite modifiée'));
-  $('rVoiture').replaceChildren(r('Vitesse maximale', 'vitesseMax', 60, 400, 1, v => nb(v) + ' km/h', 3.6), r('Accélération', 'acceleration', 3, 35, 0.5, v => nb(v, 1) + ' m/s²'), r('Freinage', 'freinage', 4, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Adhérence', 'adherence', 5, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Rapidité du volant', 'volant', 1, 12, 0.5, v => nb(v, 1)));
+  $('rVoiture').replaceChildren(r('Vitesse maximale', 'vitesseMax', 60, 400, 1, v => nb(v) + ' km/h', 3.6), r('Accélération', 'acceleration', 3, 35, 0.5, v => nb(v, 1) + ' m/s²'), r('Freinage', 'freinage', 4, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Adhérence', 'adherence', 5, 45, 0.5, v => nb(v, 1) + ' m/s²'), r('Rapidité du volant', 'volant', 1, 12, 0.5, v => nb(v, 1)), ...(E.sauts ? [r("Vitesse et adhérence dans l'herbe", 'herbe', 20, 100, 5, v => nb(v) + ' %', 100)] : []));
 }
 $('bOrigine').onclick = () => { E.auto = { ...S.AUTO }; reglagesVoiture(); changerMonde("Conduite d'origine"); };
 function reglagesIA() {
@@ -616,7 +616,7 @@ addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLow
 
 /* ---------- Départ ---------- */
 const observeur = new ResizeObserver(() => { const v = $('vue'); if (v.clientWidth && v.clientHeight) scene.taille(v.clientWidth, v.clientHeight); dessinerCourbe(); });
-refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); if (!E.champion) retrouver(); lancerGen(); reglagesCircuit(); reglagesVoiture(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); $('bAnnuler').disabled = true; $('bSuppr').disabled = true; observeur.observe($('vue'));
+refaireNuancier(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); if (!E.champion) retrouver(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); $('bAnnuler').disabled = true; $('bSuppr').disabled = true; observeur.observe($('vue'));
 document.fonts?.ready.then(() => { scene.piste(piste); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
 requestAnimationFrame(trame);

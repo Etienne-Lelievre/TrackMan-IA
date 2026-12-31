@@ -9,7 +9,7 @@ for (const s of [-1, 1]) assert(Math.abs(S.rayon(p0, p0.x[0], p0.z[0], a0 + s * 
 for (const c of SEUL ? [S.CIRCUITS[SEUL]] : S.CIRCUITS) {
   const p = S.creerPiste(c.points, c.largeur, c.sauts); assert(!p.tropSerre, c.nom + ' : virage trop serré');
   for (let g = 1; g <= GRAINES; g++) {
-    const r = hasard(g * 7919); let pop = Array.from({ length: POP }, () => S.cerveauNeuf(7, 8, r)), premier = 0, suivi = [], t0 = Date.now(), pas = 0;
+    const r = hasard(g * 7919); let pop = Array.from({ length: POP }, () => S.cerveauNeuf(7, 8, r, !!c.sauts)), premier = 0, suivi = [], t0 = Date.now(), pas = 0;
     for (let k = 1; k <= GENS; k++) {
       const m = new S.Monde(p, S.AUTO, pop, { duree: S.dureeAuto(p) });
       while (!m.fini) { m.pas(); pas++; }
