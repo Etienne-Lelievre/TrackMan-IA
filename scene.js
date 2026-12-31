@@ -130,7 +130,7 @@
       const so = this.soleil = new THREE.DirectionalLight('#ffe3b8', 1.85);
       so.castShadow = true; so.shadow.mapSize.set(2048, 2048); so.shadow.bias = -0.0001; so.shadow.normalBias = 0.06;
       s.add(so, so.target);
-      this.decor(); this.groupePiste = new THREE.Group(); this.groupeStade = new THREE.Group(); s.add(this.groupePiste, this.groupeStade);
+      this.decor(); this.groupePiste = new THREE.Group(); this.groupeStade = new THREE.Group(); this.groupeLibres = new THREE.Group(); s.add(this.groupePiste, this.groupeStade, this.groupeLibres);
       // Rayons de la voiture suivie
       this.lignes = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, toneMapped: false }));
       this.lignes.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 6), 3)); this.lignes.frustumCulled = false;
@@ -167,10 +167,12 @@
     vider(G) { G.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) if (m.map) m.map.dispose(); }); G.clear(); }
     piste(p, edite) { // edite : pendant l'édition, le stade ne bouge pas tant que le circuit y tient
       this.p = p; this.ySol = p.sol; this.vider(this.groupePiste); this.route(p, this.groupePiste);
-      const b = p.bornes, sol = p.sol; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]);
+      const b = this.bornes(p), sol = p.sol; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]);
       const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
       this.vue.pret = false;
     }
+    libres(l) { this.vider(this.groupeLibres); for (const p of l) this.route(p, this.groupeLibres, true); this.bLibres = l.length ? l.map(p => p.bornes) : null; } // les morceaux détachés de l'éditeur ; à appeler avant piste(), qui agrandit le stade pour eux
+    bornes(p) { return (this.bLibres || []).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
     route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
       const i0 = nu ? p.depart : 0, i1 = nu && p.ouvert ? p.arrivee : p.ouvert ? p.n - 1 : p.n, n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = p.sol;
       const pos = [], col = [], lisses = [], val = (q, i) => typeof q === 'function' ? q(i) : q; // lisses : [place, normale] des bandes à plat
@@ -220,7 +222,7 @@
       if (p.blocs.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => p.blocs.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
       if (!nu) { if (p.ouvert) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); this.arche(p, G, p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
-    rangerStade(force) { if (!force && !this.stadeVieux) return; this.stadeVieux = false; this.vider(this.groupeStade); this.bStade = { b: this.p.bornes, y: this.ySol }; this.groupeStade.position.y = 0; const b = this.p.bornes; this.centre.set((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.stade(b); }
+    rangerStade(force) { if (!force && !this.stadeVieux) return; this.stadeVieux = false; this.vider(this.groupeStade); this.bStade = { b: this.bornes(this.p), y: this.ySol }; this.groupeStade.position.y = 0; const b = this.bornes(this.p); this.centre.set((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.stade(b); }
     // Beaucoup de copies d'une même forme. liste : [x, y, z, angle, sx, sy, sz, couleur]
     semer(geo, couleur, liste, mat, G = this.groupePiste) {
       const M = new THREE.InstancedMesh(geo, mat || new THREE.MeshLambertMaterial({ color: couleur }), Math.max(1, liste.length)), q = new THREE.Quaternion(), haut = new V3(0, 1, 0);

@@ -67,6 +67,12 @@
     bosse: ({ hauteur, longueur }) => [[0, 0], [longueur / 2, hauteur], [longueur, 0]],
     vagues: ({ hauteur, nombre }) => Array.from({ length: nombre * 2 + 1 }, (_, i) => [i * 22, i & 1 ? hauteur : 0]),
     tremplin: ({ hauteur, trou }) => [[0, 0], [hauteur * 5, hauteur, 1], [hauteur * 5 + trou, Math.min(2, hauteur * 0.4)], [hauteur * 5 + trou + 30, 0]],
+    // plusieurs sauts à la suite ; saut vers un pont ; saut depuis une falaise ; pont ; bosses de plus en plus petites
+    sauts: ({ hauteur, trou, nombre }) => { const q = [[0, 0]]; let d = 0; for (let i = 0; i < nombre; i++) { q.push([d + hauteur * 5, hauteur, 1], [d + hauteur * 5 + trou, Math.min(2, hauteur * 0.4)], [d + hauteur * 5 + trou + 30, 0]); d += hauteur * 5 + trou + 45; } return q; },
+    perche: ({ hauteur, trou, longueur }) => { const d = hauteur * 5 + trou; return [[0, 0], [hauteur * 5, hauteur, 1], [d, hauteur * 0.8], [d + longueur, hauteur * 0.8], [d + longueur + hauteur * 6, 0]]; },
+    falaise: ({ hauteur, trou }) => { const d = hauteur * 6; return [[0, 0], [d, hauteur], [d + 25, hauteur + 1, 1], [d + 25 + trou, 2], [d + 60 + trou, 0]]; },
+    pont: ({ hauteur, longueur }) => [[0, 0], [hauteur * 6, hauteur], [hauteur * 6 + longueur, hauteur], [hauteur * 12 + longueur, 0]],
+    montagnes: ({ hauteur }) => [[0, 0], [40, hauteur], [75, hauteur * 0.25], [110, hauteur * 0.7], [140, hauteur * 0.15], [170, hauteur * 0.45], [200, 0]],
     chicane: ({ decalage, nombre }) => Array.from({ length: nombre + 2 }, (_, i) => [i * 34, 0, 0, i && i <= nombre ? (i & 1 ? decalage : -decalage) : 0])
   };
   const longueurPiece = (nom, o) => { const q = PROFILS[nom](o); return q[q.length - 1][0]; };
@@ -160,6 +166,74 @@
     return rend(R);
   }
 
+  /* ---------- Morceaux détachés ---------- */
+  // Un morceau de route posé dans l'herbe, pas encore lié : { points, c0, c1 }, avec les caps (radians) de son entrée et de sa sortie. Un circuit ouvert se décrit de la même façon.
+  const ACCROCHE = 18, tete = F => F.points[0], bout = F => F.points[F.points.length - 1], ecartXZ = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const milieu = Q => [0, 1].map(j => { const v = Q.map(q => q[j]); return (Math.min(...v) + Math.max(...v)) / 2; }), dedans = Q => { if (Q.some(q => Math.abs(q[0]) > LIMITE - 30 || Math.abs(q[1]) > LIMITE - 30)) throw new Error('cette pièce sort du terrain'); return Q; };
+  // La pièce f seule, son milieu en (x, z). tour : cap de son entrée, en degrés. Son point le plus bas est au sol.
+  function bloc(f, x = 0, z = 0, tour = 0) {
+    const a = tour * RAD, faire = h => { caps.set('0.01,0', a); const Q = f([[0.01 - Math.sin(a) * 20, -Math.cos(a) * 20, h], [0.01, 0, h]]).slice(1); return { Q, c: capFinal(Q), bas: Math.min(...Q.map(q => q[2] || 0)) }; };
+    let r; try { r = faire(40); if (r.bas > 39.9) r = null; } catch { r = null; } r ||= faire(0); // une pièce qui descend part d'en haut
+    const [mx, mz] = milieu(r.Q); return { points: dedans(r.Q.map(q => point(q[0] - mx + x, q[1] - mz + z, (q[2] || 0) - r.bas, q[3] || 0, q[4] || 0, q[5] || 0))), c0: a, c1: r.c };
+  }
+  function caler(F, q, cap, fin) { // déplace et tourne F d'un bloc pour que son entrée (ou sa sortie, avec fin) arrive en q, dans la direction cap
+    const t = cap - (fin ? F.c1 : F.c0), C = Math.cos(t), N = Math.sin(t), s = fin ? bout(F) : tete(F);
+    return { points: dedans(F.points.map(p => { const x = p[0] - s[0], z = p[1] - s[1]; return point(q[0] + x * C + z * N, q[1] + z * C - x * N, (p[2] || 0) + (q[2] || 0) - (s[2] || 0), p[3] || 0, p[4] || 0, p[5] || 0); })), c0: F.c0 + t, c1: F.c1 + t };
+  }
+  const copier = F => P => { const b = P[P.length - 1], n = point(b[0], b[1], b[2] || 0, tete(F)[3], b[4] || 0, b[5] || 0), G = caler(F, b, capFinal(P)); n[0] = b[0]; n[1] = b[1]; return ajouter([...P.slice(0, -1), n], G.points.slice(1), G.c1); }; // F comme une pièce ordinaire
+  const retourner = F => ({ points: inverser(F.points, null, true).points, c0: F.c1 + Math.PI, c1: F.c0 + Math.PI }), aTrou = F => F.points.some(q => q[3] === 1);
+  const coller = (F, G) => { if (F.points.length + G.points.length - 1 > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`); const j = bout(F).slice(); while (j.length < 4) j.push(0); j[3] = tete(G)[3] || 0; caps.set(bout(G)[0] + ',' + bout(G)[1], G.c1); return { points: [...F.points.slice(0, -1), j, ...G.points.slice(1)], c0: F.c0, c1: G.c1 }; };
+  // Comble le petit vide entre la sortie de F et l'entrée de G sans les bouger. Rend les points de F jusqu'à G, ou null si ça ferait un détour ou un virage trop serré.
+  function combler(F, G, o, boucle) {
+    const a = bout(F), b = tete(G), d = ecartXZ(a, b); if (d > 30) return null; caps.set(a[0] + ',' + a[1], F.c1);
+    const r = relier(F.points, b, G.c0, [], 30); if (!r) return null; const N = [...r.Q.slice(F.points.length - 1), b]; let l = 0; for (let i = 1; i < N.length; i++) l += ecartXZ(N[i], N[i - 1]);
+    if (l > d * 1.5 + 15 || Math.abs((a[2] || 0) - (b[2] || 0)) > l * 0.35) return null; const Q = d < 2 && r.Q.length === F.points.length ? r.Q.slice(0, -1) : r.Q, T = boucle ? Q : [...Q, ...G.points];
+    return T.length > MAX_POINTS || S.creerPiste(T, o.largeur, true, { ouvert: !boucle, doux: true, elements: [], trace: true }).tropSerre ? null : Q;
+  }
+  /* À quoi se lie le morceau F, tenu en (x, z) ? A : le circuit s'il est ouvert, sinon null ; p : sa piste ; libres : les autres morceaux.
+     { bout: [-1 pour le circuit, sinon numéro du morceau, 1 à sa sortie ou 0 à son entrée], inv: F se présente à l'envers }, { pres: true } posé sur le milieu d'une route, ou null : il reste détaché. */
+  function viser(F, A, p, libres, x, z) {
+    let m = null; const fixe = aTrou(F), essai = (q, G, n) => { for (const cote of [1, 0]) { const c = cote ? bout(G) : tete(G), voir = (e, inv) => { const d = ecartXZ(e, c) - (n < 0 ? 5 : 0); if (d < ACCROCHE - (n < 0 ? 5 : 0) && (!m || d < m.d)) m = { d, bout: [n, cote], inv }; };
+      voir(cote ? tete(F) : bout(F), false); if (!fixe) voir(cote ? bout(F) : tete(F), true); voir([x, z], false); } };
+    if (A) essai(F, A, -1); libres.forEach((G, n) => essai(F, G, n)); if (m) return { bout: m.bout, inv: m.inv };
+    const i = proche(p, x, z); return ecartXZ([x, z], [p.x[i], p.z[i]]) < p.demi[i] + 8 ? { pres: true } : null; // la portion serait remplacée : il faut vraiment poser le milieu de la pièce sur la route
+  }
+  /* Lie F au bout visé, puis à ce que son autre bout touche presque. Rend le morceau agrandi, avec libres (ceux qui restent), devant (points ajoutés avant l'ancien début), ferme (la boucle est bouclée), et de, a : les bouts de F. */
+  function lier(A, libres, F, vise, o) {
+    const [n, cote] = vise.bout, cible = n < 0 ? A : libres[n]; let reste = libres.filter((_, i) => i !== n), G = vise.inv ? retourner(F) : F, R, devant = 0, ferme = false;
+    if (cote) { G = caler(G, bout(cible), cible.c1); R = coller(cible, G); } else { G = caler(G, tete(cible), cible.c0, true); R = coller(G, cible); devant = G.points.length - 1; }
+    let de = cote ? cible.points.length - 1 : 0; const a0 = de + G.points.length - 1;
+    for (let encore = true, k = 0; encore && k < 40; k++) { encore = false;
+      for (const L of [...reste].sort((u, v) => { const e = cote ? bout(R) : tete(R), d = q => Math.min(ecartXZ(tete(q), e), ecartXZ(bout(q), e)); return d(u) - d(v); })) for (const V of aTrou(L) ? [L] : [L, retourner(L)]) {
+        const Q = !encore && (cote ? combler(R, V, o) : combler(V, R, o)); if (!Q) continue; encore = true; reste = reste.filter(q => q !== L);
+        if (cote) { R = { points: [...Q, ...V.points], c0: R.c0, c1: V.c1 }; caps.set(bout(V)[0] + ',' + bout(V)[1], V.c1); } else { R = { points: [...Q, ...R.points], c0: V.c0, c1: R.c1 }; devant += Q.length; de += Q.length; }
+      } }
+    if (n < 0 && R.points.length > 6) { const Q = combler(R, R, o, true); if (Q) { ferme = true; R = { ...R, points: Q }; } }
+    return { ...R, libres: reste, devant, ferme, de, a: Math.min(R.points.length - 1, de + a0 - (cote ? cible.points.length - 1 : 0)) };
+  }
+  // La piste d'un morceau, pour le dessiner : un bout de route droite invisible de chaque côté donne la bonne direction à ses extrémités.
+  function pisteLibre(F, largeur, sol = 0, herbe = sol) { // sol : la hauteur ajoutée au morceau ; herbe : jusqu'où descendent ses piliers
+    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0], P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)].map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; });
+    const p = S.creerPiste(P, largeur, true, { ouvert: true, doux: true, elements: [], trace: true }); p.depart = p.place(1); p.arrivee = p.place(P.length - 2); p.sol = herbe; return p;
+  }
+  function lireLibres(l) { // relecture : ce qui est illisible est laissé de côté
+    return (Array.isArray(l) ? l : []).slice(0, 60).map(F => { if (!F || !Array.isArray(F.points) || F.points.length < 2 || F.points.length > MAX_POINTS || ![F.c0, F.c1].every(Number.isFinite) || !F.points.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
+      return { points: F.points.map(q => point(q[0], q[1], q[2], q[3] === 1 || S.SOLS[q[3]] ? q[3] : 0, borne(q[4] || 0, -DEVERS, DEVERS), q[5] ? borne(q[5], 6, 40) : 0)), c0: F.c0, c1: F.c1, nom: typeof F.nom === 'string' ? F.nom : 'assemblage', o: F.o && typeof F.o === 'object' ? F.o : {} }; }).filter(Boolean);
+  }
+
+  /* ---------- Pièces composées ---------- */
+  const larges = (P, l, { longueur }) => { const n = P.length, Q = ligne(ligne(ligne(P, { longueur: 25, n: 1 }), { longueur, n: Math.max(1, Math.round(longueur / 35)) }), { longueur: 25, n: 1 }); for (let j = n; j < Q.length - 1; j++) Q[j][5] = l; return Q; }; // change de largeur puis revient
+  const composees = { // s : 1 à droite, -1 à gauche
+    vrille: (P, { angle, longueur }, s) => { const n = P.length, Q = ligne(P, { longueur, n: 4 }); [s * angle, 0, -s * angle, 0].forEach((d, j) => { Q[n + j][4] = d; }); return Q; },
+    escargot: (P, { rayon, tours, montee }, s) => { const n = Math.round(tours * 4), fin = Math.max(18, rayon - tours * 26); for (let k = 0; k < n; k++) P = virage(P, { angle: s * 90, rayon: rayon + (fin - rayon) * k / Math.max(1, n - 1), montee: montee / n, devers: 15 }); return ligne(P, { longueur: rayon + 40 }); },
+    serpentin: (P, { nombre, longueur, rayon }) => { for (let k = 0; k < nombre; k++) P = ligne(virage(P, { angle: k & 1 ? -180 : 180, rayon }), { longueur }); return P; },
+    resserre: (P, { rayon }, s) => virage(virage(virage(P, { angle: s * 45, rayon: rayon * 1.8 }), { angle: s * 45, rayon: rayon * 1.3 }), { angle: s * 60, rayon }),
+    decale: (P, { angle, rayon }, s) => virage(virage(P, { angle: s * angle, rayon }), { angle: -s * angle, rayon }),
+    escalier: (P, { nombre, montee }) => { for (let k = 0; k < nombre; k++) P = ligne(ligne(P, { longueur: 18, montee, n: 1 }), { longueur: 22, n: 1 }); return P; },
+    sautVirage: (P, { angle, rayon, trou, hauteur }, s) => { const Q = virage(P, { angle: s * angle, rayon, montee: hauteur }); Q[Q.length - 1][3] = 1; return virage(ligne(Q, { longueur: trou, montee: -hauteur * 0.6, n: 1 }), { angle: s * angle, rayon, montee: -hauteur * 0.4 }); },
+    retrecie: (P, o) => larges(P, o.largeur, o)
+  };
+
   /* ---------- Formes simples ---------- */
   // Les côtés d'une forme : [longueur, angle tourné au bout, en degrés], puis le cap du premier. longueur et largeur : la taille hors tout.
   const COTES = {
@@ -236,6 +310,6 @@
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, surRoute, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
+  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, PROFILS, lirePoints, lireElements, lieu, proche, surRoute, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, verifier };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);
