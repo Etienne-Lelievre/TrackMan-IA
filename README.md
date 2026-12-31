@@ -14,6 +14,7 @@ Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraîn
 | `sim.js` | La piste, la voiture, le cerveau et l'évolution, sans affichage |
 | `editeur.js` | Les pièces et les opérations de l'éditeur de circuit, sans affichage |
 | `circuits.js` | Les circuits tout faits, écrits pièce après pièce |
+| `circuits-reels.js` | Les 40 vrais circuits, à l'échelle 1. Tracés : [f1-circuits](https://github.com/bacinger/f1-circuits) de Tomislav Bacinger, licence MIT |
 | `scene.js` | La 3D : stade, circuit, voitures |
 | `app.js` | L'interface : apprentissage, éditeur, réglages, courses |
 | `sauvegarde.js` | Le fichier d'export et sa relecture |
@@ -26,7 +27,7 @@ Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Avec N
 ```
 node test-sauvegarde.js     # l'export se relit à l'identique
 node test-editeur.js        # pièces, dévers, sols, turbos, blocs, murs, circuits ouverts
-node test-circuits.js       # circuits tout faits : virages, sauts et croisements
+node test-circuits.js       # circuits tout faits et vrais circuits : virages, sauts et croisements
 node test-tours.js          # nombre de tours des IA
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers

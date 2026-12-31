@@ -152,10 +152,14 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
 #tuiles button:hover{outline:3px solid #ffc81e}#tuiles button[aria-pressed=true]{outline:4px solid var(--rouge);outline-offset:-1px}
 #dCircuits{width:min(980px,94vw);max-height:88vh;border:0;border-radius:4px;padding:16px 20px 22px;color:var(--ink)}
 #dCircuits::backdrop{background:#10222ecc}
+#ongletsC{display:flex;gap:8px;margin:8px 0 14px}
+#ongletsC button{flex:1;min-height:44px}
+#ongletsC button[aria-selected=true]{background:var(--ink);color:#fff}
 .grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin:8px 0 18px}
 .carteC{display:flex;flex-direction:column;gap:4px}
 .carteC>button:first-child{padding:0 0 8px;overflow:hidden;display:flex;flex-direction:column;gap:8px;flex:1;line-height:1.25}
 .carteC>button:first-child span{padding:0 8px}
+.carteC small{display:block;font-size:13px;opacity:.75}
 .carteC button[aria-pressed=true]{background:var(--ink);color:#fff}
 .carteC img{width:100%;display:block}
 .oter{min-height:36px;font-size:14px}

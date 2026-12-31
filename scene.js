@@ -454,7 +454,8 @@
     }
 
     /* ---------- Caméra ---------- */
-    optique(angle, pres, bord) { const c = this.cam; c.up.set(0, 1, 0); this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } }
+    optique(angle, pres, bord) { const c = this.cam; c.up.set(0, 1, 0); this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } this.brume(0); }
+    brume(d) { const f = this.s.fog; f.near = Math.max(800, d); f.far = Math.max(3300, d + 2500); } // d : distance de la caméra. Vu de loin, un très grand circuit ne disparaît pas dans la brume
     // Vue pilote : les yeux dans la voiture v (après voitures(), qui donne sa position). La tête subit l'accélération et regarde vers la sortie du virage.
     aBord(v, monde, dt, calme) {
       const V = this.vue, B = this.bord, p = this.p, g = this.poste, neuf = !V.pret || V.qui !== v, T = neuf ? V.tete = { tangue: B.tangue, roule: B.roule, regard: 0, x: 0, z: 0 } : V.tete, k = q => neuf ? 1 : 1 - Math.exp(-dt * q), vers = (c, but, q) => { T[c] += (but - T[c]) * k(q); };
@@ -492,7 +493,7 @@
     }
     // Caméra de l'éditeur et de la visite libre : tourne autour du point { x, y, z } du terrain
     libre(C) {
-      this.optique(50, 1, false);
+      this.optique(50, 1, false); this.brume(C.dist);
       const k = Math.cos(C.tangage) * C.dist, c = this.v.set(C.x, C.y, C.z); this.cam.position.set(C.x + Math.sin(C.lacet) * k, Math.max(this.ySol + 3, C.y + Math.sin(C.tangage) * C.dist), C.z + Math.cos(C.lacet) * k);
       this.ciel.position.copy(this.cam.position); this.cam.lookAt(c); this.cam.updateMatrixWorld(); this.ombre(c, Math.min(Math.max(60, C.dist * 0.9), 320));
     }

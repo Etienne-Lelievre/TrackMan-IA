@@ -6,7 +6,7 @@ let echecs = 0;
 // Rayon : au centre d'une ligne droite, 90 degrés à droite = demi-largeur.
 const p0 = S.creerPiste(S.CIRCUITS[0].points, 14), a0 = Math.atan2(p0.dx[0], p0.dz[0]);
 for (const s of [-1, 1]) assert(Math.abs(S.rayon(p0, p0.x[0], p0.z[0], a0 + s * Math.PI / 2) - 7) < 0.6);
-const TOUS = [...S.CIRCUITS, ...require('./circuits.js').tous()];
+const TOUS = [...S.CIRCUITS, ...require('./circuits.js').tous(), ...require('./circuits-reels.js').tous()];
 for (const c of SEUL ? [TOUS[SEUL]] : TOUS) {
   const p = S.creerPiste(c.points, c.largeur, c.sauts, c); assert(!p.tropSerre, c.nom + ' : virage trop serré');
   for (let g = 1; g <= GRAINES; g++) {
