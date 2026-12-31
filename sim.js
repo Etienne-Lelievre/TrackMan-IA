@@ -471,10 +471,10 @@
       if (v.herbe) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
       else if (q <= s.long && e <= p.demi[v.idx] + 3) d = Math.min(s.long * p.pas, q * p.pas + abscisse(p, v.idx, v.x, v.z) - v.idx * p.pas);
       v.dist = Math.max(v.dist, v.tours * p.L + (s.de - p.depart) * p.pas + d);
-      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 || v.roues && v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.2 ||  v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
+      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 || v.roues && v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < -0.2 || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
     }
     /* Le moteur physique. La voiture est un solide posé sur 4 roues : (x, y, z) est le point du sol sous son milieu, n le haut de la caisse, u sa vitesse, w sa rotation, N la pente du sol sous ses roues.
-       Au sol, la conduite (gaz, volant, dérapage) agit dans le plan de la route ; les ressorts, la gravité et les chocs font le reste. En l'air, elle ne fait que tomber et tourner. */
+       Au sol, la conduite (gaz, volant, dérapage) agit dans le plan de la route ; les ressorts, la gravité et les chocs font le reste. En l'air, elle ne fait que tomber. */
     // Repère de la caisse : f vers l'avant, r vers la droite. Vue du ciel, f suit exactement l'angle a.
     repere(v) {
       if (this.piste.ch3) { // sur un mur, l'angle vu du ciel ne dit plus si le nez monte : le sens de la caisse (fx, fy, fz) est gardé en entier. fa : l'angle qui lui correspond
@@ -549,9 +549,9 @@
     }
     bouger(v) {
       const p = this.piste, S = v.sol, C = CAISSE, enVol = v.vol, px = v.x, py = v.y, pz = v.z, R = this.repere(v);
-      if (enVol) { // elle tombe ; l'air la remet peu à peu à plat, le nez vers là où elle va
-        v.uy -= GRAVITE * DT; const l = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz) || 1, dy = 0.8 * v.uy / Math.max(l, 8), x = -v.ux / l * dy, y = 1 - dy * dy, z = -v.uz / l * dy, k = 25 * DT, f = 1 - 8 * DT;
-        v.wx = v.wx * f + (v.ny * z - v.nz * y) * k; v.wy = v.wy * f + (v.nz * x - v.nx * z) * k; v.wz = v.wz * f + (v.nx * y - v.ny * x) * k;
+      if (enVol) { // elle ne fait que tomber. En l'air rien ne la tourne, ni commande ni air : elle garde l'inclinaison du décollage, l'élan de rotation s'éteint en 5 degrés au plus. Couchée sur le sol, elle retombe sur ses roues.
+        v.uy -= GRAVITE * DT; const k = v.roues ? 80 * DT : 0, f = 1 - 20 * DT;
+        v.wx = v.wx * f + (v.ny * v.Nz - v.nz * v.Ny) * k; v.wy = v.wy * f + (v.nz * v.Nx - v.nx * v.Nz) * k; v.wz = v.wz * f + (v.nx * v.Ny - v.ny * v.Nx) * k;
       } else {
         this.leviers(R, v);
         for (let k = 0; k < 4; k++) if (S[k * 4] < C.course) { const f = C.raideur * (C.course - S[k * 4]) - C.frein * this.vers(k * 10, v.ux, v.uy, v.uz, v.wx, v.wy, v.wz); if (f > 0) this.pousser(v, k * 10, f * DT); }

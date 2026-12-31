@@ -23,6 +23,11 @@ const pont = piste(LIGNE(8)); for (const h of [9, 20, 60]) { const { m, v } = po
 const releve = piste(LIGNE(0, 40)); { const { m, v } = poser(releve, -16, 20, 0.5, 14); let pivot = 0; for (let k = 0; k < 110 && v.x < 2; k++) { const n = [v.nx, v.ny, v.nz]; m.pas([0, 1]); pivot = Math.max(pivot, Math.acos(Math.min(1, n[0] * v.nx + n[1] * v.ny + n[2] * v.nz))); }
   assert(!v.herbe && v.y > 3 && v.ny < 0.85, 'elle devrait monter sur la route relevée'); assert(pivot < 0.17, `elle s'incline d'un coup, de ${pivot * 57.3} degrés`); }
 
+// En l'air, rien ne tourne la voiture : ni les commandes, ni l'air. Penchée au décollage, elle le reste, élan compris ; couchée au sol, elle retombe sur ses roues.
+{ const vol = (c, w = 0) => { const { m, v } = poser(piste(LIGNE(0)), 60, 0, 0, 30, 25), i = 1.2; Object.assign(v, { nx: Math.sin(i), ny: Math.cos(i), wz: w, uy: 6, roues: 0 }); let d = 0; for (let k = 0; k < 60; k++) { m.pas(c); assert(v.vol); d = Math.max(d, Math.acos(Math.min(1, v.nx * Math.sin(i) + v.ny * Math.cos(i))) * 57.3); }
+    const vu = [v.x, v.y, v.z, v.a, v.nx, v.ny]; for (let k = 0; k < 250; k++) m.pas([0, 0]); return { d, vu, v }; }, rien = vol([0, 0]), tout = vol([1, -1]);
+  assert.deepStrictEqual(tout.vu, rien.vu, 'les commandes agissent en l\'air'); assert(rien.d < 0.01, `elle tourne en l'air de ${rien.d} degrés`); const elan = vol([0, 0], 2).d; assert(elan < 7, `élan : ${elan} degrés`); assert(!rien.v.mort && !rien.v.vol && rien.v.ny > 0.99, 'elle devrait retomber sur ses roues'); }
+
 // Le long du bord, deux roues dans le vide : elle bascule et tombe. Bien sur la route, non.
 for (const [e, tombe] of [[7.5, false], [9.2, true]]) { const { m, v } = poser(pont, -e, 0, 0, 10, 8); v.idx = 100; m.asseoir(v); for (let k = 0; k < 90; k++) m.pas([0, 0.1]); assert.strictEqual(v.y < 4, tombe, `à ${e} m du milieu`); }
 
