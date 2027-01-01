@@ -1316,6 +1316,9 @@ addEventListener('keydown', e => {
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('bPause').click(); }
 });
 addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t) touches.delete(t); }); addEventListener('blur', () => touches.clear());
+/* Avec ou sans stade : un choix d'affichage, gardé dans ce navigateur. Sans lui, la caméra Stade n'a plus rien à montrer. */
+function montrerStade(oui) { ecrireLocal('ia-stade', oui); $('cStade').checked = oui; scene.montrerStade(oui); const c = $('camera'); c.querySelector('[value=stade]').disabled = !oui; if (!oui && c.value === 'stade') { c.value = 'circuit'; c.onchange(); } }
+montrerStade(lireLocal('ia-stade', true)); $('cStade').onchange = e => montrerStade(e.target.checked);
 $('cPerf').checked = allege; $('cPerf').onchange = e => alleger(e.target.checked);
 // Petit écran : agrandir la vue cache les réglages. Téléphone couché, c'est le cas d'office.
 const couche = matchMedia('(orientation: landscape) and (max-height: 500px)');

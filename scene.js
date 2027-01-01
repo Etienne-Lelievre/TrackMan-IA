@@ -435,80 +435,94 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       M.count = liste.length; M.castShadow = !mat; M.frustumCulled = false; G.add(M);
     }
 
-    /* ---------- Le stade : un grand terrain plat, des tribunes géantes tout autour ---------- */
+    /* ---------- Le stade : un grand terrain plat, une arène en forme de coupe tout autour. Le bord monte et descend : haut sur les deux longs côtés, bas aux deux bouts ---------- */
+    montrerStade(oui) { this.sansStade = !oui; if (this.tribunes) { this.tribunes.visible = oui; this.ombreToit.w = oui ? 1 : 0; } } // sans : l'herbe seule, à perte de vue
     stade(b) {
-      const G = this.groupeStade, y0 = this.ySol, cx = this.centre.x, cz = this.centre.z, h = hasard(11);
-      const A = Math.max(260, (b[2] - b[0]) / 2 + 150), B = Math.max(230, (b[3] - b[1]) / 2 + 150), R = Math.min(A, B) * 0.7; // au moins 150 m d'herbe autour du circuit
+      const P = this.groupeStade, G = this.tribunes = new THREE.Group(), y0 = this.ySol, cx = this.centre.x, cz = this.centre.z; P.add(G);
+      const A = Math.max(260, (b[2] - b[0]) / 2 + 150), B = Math.max(230, (b[3] - b[1]) / 2 + 150), R = Math.min(A, B) * 0.7, sens = A >= B ? 1 : -1; // au moins 150 m d'herbe autour du circuit
       this.demiStade = B + 25;
       const motif = (l, H, dessin) => { const c = document.createElement('canvas'); c.width = l; c.height = H; dessin(c.getContext('2d')); const t = image(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
-      // Tour du terrain : rectangle aux coins arrondis, avec la direction vers l'extérieur
-      const tour = [];
-      for (const [sx, sz, a0] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let k = 0; k <= 24; k++) { const a = (a0 + k / 24) * Math.PI / 2; tour.push([cx + sx * (A - R) + Math.cos(a) * R, cz + sz * (B - R) + Math.sin(a) * R, Math.cos(a), Math.sin(a)]); }
+      // Tour du terrain : rectangle aux coins arrondis. x, z, la direction vers l'extérieur, et la vague du bord, de -1 (bas) à 1 (haut)
+      const tour = [], vague = (x, z) => { const u = ((x - cx) / A) ** 2, v = ((z - cz) / B) ** 2; return sens * (v - u) / (u + v); };
+      const point = (x, z, a) => tour.push([x, z, Math.cos(a), Math.sin(a), vague(x, z)]);
+      [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([sx, sz], c) => {
+        const X = cx + sx * (A - R), Z = cz + sz * (B - R); for (let k = 0; k <= 24; k++) { const a = (c + k / 24) * Math.PI / 2; point(X + Math.cos(a) * R, Z + Math.sin(a) * R, a); }
+        const a = (c + 1) * Math.PI / 2, L = 2 * (c % 2 ? B - R : A - R); for (let k = 1; k < 12; k++) point(X + Math.cos(a) * R - Math.sin(a) * L * k / 12, Z + Math.sin(a) * R + Math.cos(a) * L * k / 12, a); // le côté droit qui suit
+      });
       const N = tour.length, arc = [0]; for (let i = 0; i < N; i++) { const q = tour[(i + 1) % N]; arc.push(arc[i] + Math.hypot(q[0] - tour[i][0], q[1] - tour[i][1])); }
       const T = arc[N];
-      const disque = (d, y, mat) => { const s = new THREE.Shape(tour.map(p => new THREE.Vector2(p[0] + p[2] * d, -(p[1] + p[3] * d)))), m = new THREE.Mesh(new THREE.ShapeGeometry(s), mat); m.rotation.x = -Math.PI / 2; m.position.y = y0 + y; m.receiveShadow = true; G.add(m); };
-      // Pelouse, au même niveau que la route la plus basse : le décalage de profondeur (polygonOffset) laisse la route gagner sans la surélever. L'herbe, et l'ombre que le toit jette sur le terrain
-      const o = 82 / SOLEIL.y;
+      const disque = (d, y, mat) => { const s = new THREE.Shape(tour.map(p => new THREE.Vector2(p[0] + p[2] * d, -(p[1] + p[3] * d)))), m = new THREE.Mesh(new THREE.ShapeGeometry(s), mat); m.rotation.x = -Math.PI / 2; m.position.y = y0 + y; m.receiveShadow = true; P.add(m); };
+      // Pelouse, au même niveau que la route la plus basse : le décalage de profondeur (polygonOffset) laisse la route gagner sans la surélever. L'herbe, et l'ombre que le toit jette sur le terrain, plus loin là où le toit est plus haut
+      this.ombreToit = new THREE.Vector4(-SOLEIL.x / SOLEIL.y, -SOLEIL.z / SOLEIL.y, sens, this.sansStade ? 0 : 1);
       disque(0.5, 0, grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }), 'pelouse', TONTE + `
-        vec2 e=abs(q-toit.xy-ombre.xy)-(toit.zw-ombre.z);float sd=length(max(e,0.))+min(max(e.x,e.y),0.)-ombre.z;diffuseColor.rgb*=mix(vec3(1.),vec3(.3,.37,.5),smoothstep(-2.,2.,sd));`,
-        { toit: { value: new THREE.Vector4(cx, cz, A + 40, B + 40) }, ombre: { value: new THREE.Vector4(-SOLEIL.x * o, -SOLEIL.z * o, R + 40, 0) } }));
-      // Anneau entre deux points du profil [recul, hauteur, lumière] ; un motif de lu mètres sur lv mètres
-      const anneau = (a, z, mat, lu = 9, lv = 9) => {
-        const pos = [], uv = [], col = [], nu = Math.round(T / lu), H = Math.hypot(z[0] - a[0], z[1] - a[1]) / lv, la = a[2] === undefined ? 1 : a[2], lz = z[2] === undefined ? 1 : z[2];
-        for (let i = 0; i < N; i++) {
-          const p = tour[i], q = tour[(i + 1) % N], u = arc[i] / T * nu, v = arc[i + 1] / T * nu, f = (o, c) => [o[0] + o[2] * c[0], y0 + c[1], o[1] + o[3] * c[0]];
-          pos.push(...f(p, a), ...f(q, a), ...f(p, z), ...f(q, a), ...f(q, z), ...f(p, z)); uv.push(u, 0, v, 0, u, H, v, 0, v, H, u, H); for (const l of [la, la, lz, la, lz, lz]) col.push(l, l, l);
+        vec2 k=(q-toit.xy)/toit.zw;k*=k;vec2 e=abs(q-toit.xy-ombre.xy*(78.+13.*ombre.z*(k.y-k.x)/max(k.x+k.y,.001)))-(toit.zw+60.-rayon.x);float sd=length(max(e,0.))+min(max(e.x,e.y),0.)-rayon.x;diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.47,.58),smoothstep(-3.,3.,sd)*ombre.w);`,
+        { toit: { value: new THREE.Vector4(cx, cz, A, B) }, ombre: { value: this.ombreToit }, rayon: { value: new THREE.Vector4(R + 60, 0, 0, 0) } }));
+      // Bande qui suit un profil de points [recul, hauteur, lumière, hauteur en plus au sommet de la vague] ; un motif de lu mètres sur lv mètres, ou sur toute la bande si lv vaut 0
+      const bande = (pts, mat, lu = 9, lv = 9) => {
+        const pos = [], uv = [], col = [], nu = Math.round(T / lu), V = [0]; for (let k = 1; k < pts.length; k++) V.push(V[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+        for (let i = 0; i < N; i++) for (let k = 1; k < pts.length; k++) {
+          const p = tour[i], q = tour[(i + 1) % N], a = pts[k - 1], z = pts[k], u = arc[i] / T * nu, v = arc[i + 1] / T * nu, f = (o, c) => [o[0] + o[2] * c[0], y0 + c[1] + (c[3] || 0) * o[4], o[1] + o[3] * c[0]], [va, vz] = [V[k - 1], V[k]].map(x => x / (lv || V[V.length - 1])), la = a[2] ?? 1, lz = z[2] ?? 1;
+          pos.push(...f(p, a), ...f(q, a), ...f(p, z), ...f(q, a), ...f(q, z), ...f(p, z)); uv.push(u, va, v, va, u, vz, v, va, v, vz, u, vz); for (const l of [la, la, lz, la, lz, lz]) col.push(l, l, l);
         }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); G.add(m); return m;
+        maille(pos, mat, uv, col);
       };
-      const plein = (c, e = '#000000') => new THREE.MeshLambertMaterial({ color: c, emissive: e, side: THREE.DoubleSide, vertexColors: true });
+      const maille = (pos, mat, uv, col) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); G.add(new THREE.Mesh(g, mat)); };
+      const plein = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, vertexColors: true });
       const HABITS = ['#d42a22', '#ffc81e', '#1f6fd0', '#ffffff', '#f08a24', '#22303a', '#4fa03c', '#e2b199'];
-      const gradins = (sieges, graine) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(1024, 512, x => { // 32 m sur 16 m : 16 rangs, un escalier
-        const h = hasard(graine);
-        for (let r = 0; r < 16; r++) {
-          const Y = r * 32, g = x.createLinearGradient(0, Y, 0, Y + 32); g.addColorStop(0, '#737d84'); g.addColorStop(0.75, '#5a646b'); g.addColorStop(1, '#2b3237'); x.fillStyle = g; x.fillRect(0, Y, 1024, 32);
-          for (let k = 0; k < 60; k++) { const X = 48 + k * 16; x.fillStyle = sieges; x.fillRect(X + 2, Y + 15, 12, 12); if (h() < 0.9) { x.fillStyle = h() < 0.62 ? sieges : HABITS[h() * 8 | 0]; x.fillRect(X + 2, Y + 11, 12, 16); x.fillStyle = '#0000002e'; x.fillRect(X + 11, Y + 11, 3, 16); x.fillStyle = ['#e2b199', '#8a5a3c', '#f0cdb4', '#3a2a22'][h() * 4 | 0]; x.fillRect(X + 5, Y + 3, 7, 8); } }
+      // 64 m sur 16 m : 16 rangs, deux escaliers, et une vague de sièges blancs qui fait tout le tour
+      const gradins = (teintes, graine) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(2048, 512, x => {
+        const h = hasard(graine); x.fillStyle = '#56616a'; x.fillRect(0, 0, 2048, 512);
+        for (let r = 0; r < 16; r++) for (let k = 0; k < 124; k++) {
+          const X = 48 + k * 16 + (k > 61 ? 32 : 0), Y = r * 32, t = r - 7.5 - 4 * Math.sin(X / 1024 * Math.PI);
+          x.fillStyle = teintes[Math.abs(t) < 1.6 ? 2 : t > 0 ? 0 : 1]; x.fillRect(X + 1, Y + 6, 14, 24); x.fillStyle = '#00000030'; x.fillRect(X + 1, Y + 25, 14, 5);
+          if (h() < 0.3) { x.fillStyle = HABITS[h() * 8 | 0]; x.fillRect(X + 2, Y + 11, 12, 16); x.fillStyle = ['#e2b199', '#8a5a3c', '#f0cdb4', '#3a2a22'][h() * 4 | 0]; x.fillRect(X + 5, Y + 3, 7, 8); }
         }
-        x.fillStyle = '#b9c0c3'; x.fillRect(4, 0, 34, 512); x.fillStyle = '#7d868b'; for (let r = 0; r < 32; r++) x.fillRect(4, r * 16, 34, 4);
+        for (const X of [4, 1028]) { x.fillStyle = '#dfe4e6'; x.fillRect(X, 0, 36, 512); x.fillStyle = '#a3adb2'; for (let r = 0; r < 32; r++) x.fillRect(X, r * 16, 36, 4); }
       }) });
       const ruban = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, map: motif(2048, 64, x => { // panneaux lumineux, marques inventées
         [['IA CIRCUIT', '#c9261d', '#fff'], ['NEURONE', '#101a21', '#fff'], ['TURBO 300', '#f5bb12', '#17222a'], ['VIRAGE', '#155da8', '#fff']].forEach(([m, f, e], k) => { x.fillStyle = f; x.fillRect(k * 512, 0, 512, 64); x.fillStyle = e; x.font = '700 52px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(m, k * 512 + 256, 35); });
       }) });
-      // Façade : poteaux clairs, vitrages, étages ; 24 m sur 48 m
-      const facade = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.5, metalness: 0.1, envMapIntensity: 0.5, map: motif(512, 1024, x => {
-        x.fillStyle = '#e4e2dc'; x.fillRect(0, 0, 512, 1024);
-        for (let e = 0; e < 4; e++) for (let k = 0; k < 4; k++) { const X = 14 + k * 128, Y = 70 + e * 240, g = x.createLinearGradient(0, Y, 0, Y + 175); g.addColorStop(0, '#5f8aa6'); g.addColorStop(0.5, '#2c4a60'); g.addColorStop(1, '#1b2f3f'); x.fillStyle = g; x.fillRect(X, Y, 100, 175); x.fillStyle = '#c9cdcc'; x.fillRect(X + 48, Y, 4, 175); x.fillRect(X, Y + 84, 100, 4); if (h() < 0.3) { x.fillStyle = '#ffd98a90'; x.fillRect(X, Y + 88, 48, 87); } }
-        for (let e = 0; e < 4; e++) { x.fillStyle = '#b5b3ac'; x.fillRect(0, 252 + e * 240, 512, 10); }
+      // La coupe, vue de dehors : une mosaïque de triangles, bleue en bas et de plus en plus blanche vers le haut
+      const mosaique = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(1024, 512, x => {
+        const BLEUS = ['#123f7c', '#1f62b8', '#3d8fdc', '#9ccdf2', '#ffffff', '#ffffff'];
+        for (let r = 0; r < 6; r++) for (let k = -1; k < 17; k++) for (const haut of [0, 1]) {
+          const Y = r * 512 / 6, H = 512 / 6, X = k * 64 + (r % 2 ? 32 : 0);
+          const c = (k + 16) % 16, n = Math.sin((c * 7 + r * 31 + haut * 13) * 12.9898) * 43758.5453, a = n - Math.floor(n), clair = (5 - r + haut * 0.5) / 5 * 4.2 + a * 1.6;
+          x.fillStyle = a > 0.95 ? '#ffc81e' : a < 0.04 ? '#e2382e' : BLEUS[Math.min(5, clair | 0)]; x.strokeStyle = '#f4f7f8'; x.lineWidth = 3; x.beginPath();
+          if (haut) { x.moveTo(X, Y + H); x.lineTo(X + 64, Y + H); x.lineTo(X + 32, Y); } else { x.moveTo(X + 32, Y); x.lineTo(X + 96, Y); x.lineTo(X + 64, Y + H); } x.closePath(); x.fill(); x.stroke();
+        }
       }) });
-      // Bord du terrain, deux étages de tribunes, toit ; le troisième nombre assombrit ce qui est sous le toit
-      anneau([-9, 0.05], [0, 0.05], plein('#6d7274')); anneau([-9.5, 0.07], [-9, 0.07], plein('#ffffff'));
-      anneau([0, 0], [0, 3], ruban, 96, 3); anneau([0, 3], [5, 3], plein('#b9c0c3'));
-      anneau([5, 3, 1], [50, 27, 0.62], gradins('#1f62b8', 5), 32, 16);
-      anneau([50, 27, 0.5], [50, 33, 0.3], plein('#39444b')); anneau([43, 33, 0.5], [50, 33, 0.3], plein('#39444b')); anneau([43, 33], [43, 37], ruban, 128, 4);
-      anneau([43, 37, 1], [98, 74, 0.42], gradins('#c8281f', 9), 32, 16);
-      anneau([98, 74, 0.45], [98, 88, 0.25], plein('#8f999e'));
-      anneau([98, 88, 0.45], [40, 82, 0.95], plein('#e8ebea', '#1c2024'));
-      anneau([39.5, 81.5], [39.5, 85.5], plein('#c9261d')); 
-      const toit = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, roughness: 0.45, metalness: 0.25, envMapIntensity: 0.6, map: motif(256, 256, x => { x.fillStyle = '#eceeed'; x.fillRect(0, 0, 256, 256); x.fillStyle = '#c4cacc'; for (let k = 0; k < 4; k++) { x.fillRect(k * 64, 0, 4, 256); x.fillRect(0, k * 64, 256, 2); } x.fillStyle = '#8fb3c8'; x.fillRect(68, 0, 60, 256); }) });
-      anneau([39.5, 85.5], [104, 95], toit, 24, 24); anneau([104, 95], [106, 84], plein('#c9261d')); anneau([106, 84], [101, 80, 0.5], plein('#aeb3b4'));
-      anneau([101, 0, 0.75], [101, 80, 0.85], facade, 24, 48);
-      // Projecteurs, charpente du toit, grands poteaux de façade
-      const cote = (pas, faire) => { const nb = Math.round(T / pas); let i = 0; for (let k = 0; k < nb; k++) { const d = k * T / nb; while (arc[i + 1] < d) i++; const f = (d - arc[i]) / Math.max(1e-6, arc[i + 1] - arc[i]), p = tour[i], q = tour[(i + 1) % N], v = [0, 1, 2, 3].map(j => p[j] + (q[j] - p[j]) * f); faire((r, y) => [v[0] + v[2] * r, y0 + y, v[1] + v[3] * r], Math.atan2(v[2], v[3]), k); } };
-      const lampes = [], nerv = [], pot = [], cube = () => new THREE.BoxGeometry(1, 1, 1), clair = new THREE.MeshLambertMaterial({ color: '#dfe2e1' });
-      cote(24, (p, a) => { lampes.push([...p(38.6, 80.2), a, 10, 2, 1.2]); pot.push([...p(103.5, 40), a, 2, 82, 5]); }); cote(48, (p, a) => nerv.push([...p(70, 92.6), a, 1.4, 3, 66]));
-      this.semer(cube(), null, lampes, new THREE.MeshBasicMaterial({ color: '#fff6da', toneMapped: false }), G); this.semer(cube(), null, nerv, clair, G); this.semer(cube(), null, pot, clair, G);
-      // Écrans géants : génération et record
+      const vitres = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(256, 128, x => { const g = x.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, '#16303f'); g.addColorStop(1, '#ffd58a'); x.fillStyle = g; x.fillRect(0, 0, 256, 128); x.fillStyle = '#f4f7f8'; for (let k = 0; k < 4; k++) x.fillRect(k * 64, 0, 8, 128); }) });
+      // Bord du terrain, deux étages de tribunes, coupe et parvis ; le troisième nombre assombrit ce qui est sous le toit
+      bande([[-9, 0.05], [0, 0.05]], plein('#6d7274')); bande([[-9.5, 0.07], [-9, 0.07]], plein('#ffffff'));
+      bande([[0, 0], [0, 3]], ruban, 96, 3); bande([[0, 3], [5, 3]], plein('#e8ecee'));
+      bande([[5, 3], [50, 27, 0.72]], gradins(['#1f6fd0', '#123f8c', '#eef3f6'], 5), 64, 16);
+      bande([[50, 27, 0.5], [50, 33, 0.3], [43, 33, 0.5]], plein('#39444b')); bande([[43, 33], [43, 37]], ruban, 128, 4);
+      bande([[43, 37], [92, 62, 0.72, 13]], gradins(['#e2382e', '#f59a1c', '#eef3f6'], 9), 64, 16);
+      bande([[92, 62, 0.8, 13], [92, 66, 0.9, 13], [108, 66, 1, 13]], plein('#f4f7f8'));
+      bande([[80, 12, 0.6], [92, 24, 0.78, 2], [101, 41, 0.92, 6], [108, 66, 1, 13]], mosaique, 96, 0); bande([[80, -0.6], [80, 12]], vitres, 24, 12.6); bande([[78, -0.45], [118, -0.45]], plein('#737d82'));
+      // Le toit : une toile blanche tendue entre des mâts, creusée au milieu de chaque travée, son bord intérieur en arcs et son tour bleu
+      const au = d => { d = (d % T + T) % T; let i = 0, j = N; while (j - i > 1) { const m = i + j >> 1; if (arc[m] <= d) i = m; else j = m; } const f = (d - arc[i]) / (arc[j] - arc[i]), p = tour[i], q = tour[j % N], v = p.map((w, k) => w + (q[k] - w) * f); return Object.assign((r, y, a = 13) => [v[0] + v[2] * r, y0 + y + a * v[4], v[1] + v[3] * r], { cap: Math.atan2(v[2], v[3]) }); };
+      const nb = Math.round(T / 200) * 4, pas = T / nb, toile = [], clarte = [], lisere = [], tige = (a, z, r) => { const d = new V3(z[0] - a[0], z[1] - a[1], z[2] - a[2]), L = d.length(); return [(a[0] + z[0]) / 2, (a[1] + z[1]) / 2, (a[2] + z[2]) / 2, 0, r, L, r, null, d.normalize().toArray()]; };
+      const TR = 8, RA = 4, voile = (d, t) => { const c = Math.sin(t * Math.PI), p = au(d + t * pas); return Array.from({ length: RA + 1 }, (_, k) => { const u = k / RA, r0 = 56 + 13 * c; return p(r0 + (112 - r0) * u, 82 - 6 * u - c * (3 + 4 * u) - 9 * u * (1 - u)); }); };
+      for (let k = 0; k < nb; k++) { let a = voile(k * pas, 0); for (let t = 1; t <= TR; t++) { const z = voile(k * pas, t / TR), l = [t - 1, t].map(q => 1 - 0.2 * Math.sin(q / TR * Math.PI)); for (let j = 0; j < RA; j++) { toile.push(...a[j], ...z[j], ...a[j + 1], ...z[j], ...z[j + 1], ...a[j + 1]); for (const q of [l[0], l[1], l[0], l[1], l[1], l[0]]) clarte.push(...(j === RA - 1 ? [q * 0.05, q * 0.25, q * 0.75] : [q, q, q])); } const b = (q, h) => [q[0], q[1] + h, q[2]]; lisere.push(...b(a[0], -1), ...b(z[0], -1), ...b(a[0], 1), ...b(z[0], -1), ...b(z[0], 1), ...b(a[0], 1)); a = z; } }
+      maille(toile, new THREE.MeshLambertMaterial({ color: '#d5dbdf', emissive: '#454c54', side: THREE.DoubleSide, vertexColors: true }), null, clarte); maille(lisere, new THREE.MeshBasicMaterial({ color: '#ffc81e', side: THREE.DoubleSide, toneMapped: false }));
+      // Mâts, haubans, projecteurs et fanions
+      const mats = [], cables = [], lampes = [], fanions = []; for (let k = 0; k < nb; k++) { const p = au(k * pas), h = p(122, 112); mats.push(tige(p(112, -1, 0), h, 1.3)); cables.push(tige(h, p(56, 82), 0.45), tige(h, p(84, 76.5), 0.45)); lampes.push([...p(57, 80), p.cap, 12, 1.6, 2]); const f = p(122, 108.5), c = p.cap + 0.5; fanions.push([f[0] + Math.sin(c) * 6.5, f[1], f[2] + Math.cos(c) * 6.5, c, 0.3, 6, 12, ['#e2382e', '#ffc81e', '#1f6fd0', '#ffffff'][k % 4]]); }
+      const cube = () => new THREE.BoxGeometry(1, 1, 1), tube = n => new THREE.CylinderGeometry(1, 1, 1, n), clair = c => new THREE.MeshLambertMaterial({ color: c });
+      this.semer(tube(8), null, mats, clair('#f4f7f8'), G); this.semer(tube(4), null, cables, clair('#dfe5e8'), G); this.semer(cube(), null, lampes, new THREE.MeshBasicMaterial({ color: '#fff6da', toneMapped: false }), G); this.semer(cube(), null, fanions, clair('#ffffff'), G);
+      // Écrans géants : génération et record, accrochés sous le bord du toit
       this.ecranGeant();
-      const cadre = new THREE.MeshLambertMaterial({ color: '#222b31' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, toneMapped: false });
-      for (const [x, z, a] of [[cx, cz - B - 36, 0], [cx, cz + B + 36, Math.PI], [cx - A - 36, cz, Math.PI / 2], [cx + A + 36, cz, -Math.PI / 2]]) { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(92, 40, 3), cadre), d = new THREE.Mesh(new THREE.PlaneGeometry(89, 38), dalle); d.position.z = 1.6; g.add(f, d); g.position.set(x, y0 + 59, z); g.rotation.y = a; G.add(g); }
-      this.tableau(...(this.lignesEcran || ['IA CIRCUIT', '']));
+      const cadre = clair('#f4f7f8'), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, toneMapped: false });
+      for (const [x, z, a] of [[cx, cz - B - 41, 0], [cx, cz + B + 41, Math.PI], [cx - A - 41, cz, Math.PI / 2], [cx + A + 41, cz, -Math.PI / 2]]) { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(80, 36, 3), cadre), d = new THREE.Mesh(new THREE.PlaneGeometry(77, 33), dalle); d.position.z = 1.6; g.add(f, d); g.position.set(x, y0 + 61 + 7 * vague(x, z), z); g.rotation.y = a; G.add(g); }
+      this.tableau(...(this.lignesEcran || ['IA CIRCUIT', ''])); G.visible = !this.sansStade;
       // Dehors : la même herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
       // Deux morceaux : un disque autour du stade et une couronne jusqu'à 400 km, car un seul disque aussi grand manquerait de précision de près
       // Une légère brume fond l'herbe lointaine dans le ciel. Elle ne touche que cette herbe, loin du stade ET loin de la caméra : le stade et le circuit restent nets, même vus de très loin. loin : centre, début, épaisseur en mètres
       const pre = grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', TONTE,
         { loin: { value: new THREE.Vector4(cx, cz, this.demiStade + 1200, 7000) }, ciel: { value: new THREE.Vector4(...coul(HORIZON).convertLinearToSRGB().toArray(), 1) } },
         'float d=min(distance(oeil,vMonde),distance(vMonde.xz,loin.xy));gl_FragColor.rgb=mix(ciel.rgb,gl_FragColor.rgb,exp(-max(d-loin.z,0.)/loin.w));');
-      for (const g of [new THREE.CircleGeometry(6000, 64), new THREE.RingGeometry(6000, 4e5, 64)]) { const m = new THREE.Mesh(g, pre); m.rotation.x = -Math.PI / 2; m.position.set(cx, y0 - 0.6, cz); G.add(m); }
+      for (const g of [new THREE.CircleGeometry(6000, 64), new THREE.RingGeometry(6000, 4e5, 64)]) { const m = new THREE.Mesh(g, pre); m.rotation.x = -Math.PI / 2; m.position.set(cx, y0 - 0.6, cz); P.add(m); }
     }
     tableau(haut, bas) {
       this.lignesEcran = [haut, bas]; const x = this.cEcran.getContext('2d'); x.fillStyle = '#0d1a22'; x.fillRect(0, 0, 1024, 448); x.fillStyle = '#d42a22'; x.fillRect(0, 0, 1024, 26); x.fillRect(0, 422, 1024, 26);
