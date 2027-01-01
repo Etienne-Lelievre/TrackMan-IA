@@ -13,8 +13,8 @@
 
   // Le sol sous les pneus, numéro dans SOLS : celui de la route, d'une route à part, ou l'herbe du terrain.
   const solSous = (v, p) => { if (v.mou >= 0.5) return HERBE; const q = v.herbe ? v.annexe : p; return q && q.sols ? q.sols[v.herbe ? v.iAnnexe : v.idx] : 0; };
-  // À quel point ses pneus glissent, de 0 à 1 : en dérapage, ou, moins fort, quand le volant demande un virage bien plus serré que ce que les pneus tiennent. Les IA dérapent rarement, mais glissent ainsi dans leurs virages.
-  const derape = (v, tient) => Math.max(S.borne((Math.abs(v.glisse) - 0.06) / 0.2, 0, 1), 0.6 * S.borne((v.v * v.v / S.EMPATTEMENT * Math.tan(Math.abs(v.volant) * S.BRAQUAGE) / tient - 1.5) / 2, 0, 1));
+  // De 0 (elle roule droit, ou tourne sans glisser) à 1 (en plein dérapage) : l'angle entre son nez et là où elle va, de 3 à 9 degrés (un dérapage pris à 150 km/h monte à 8). Le volant ne compte pas : aux touches il est toujours à fond, même presque en ligne droite.
+  const derape = v => S.borne((Math.abs(v.glisse) - 0.05) / 0.1, 0, 1);
   // v.sale : couleur sur les pneus, déjà multipliée par sa part (4e nombre). Ainsi d'un sol à l'autre, ou vers la route, le fondu est direct.
   const salir = (v, but, dt) => { const s = v.sale ||= new Float32Array(4), k = 1 - Math.exp(-dt / FONDU); for (let i = 0; i < 4; i++) s[i] += ((but ? but[i] : 0) - s[i]) * k; };
 
@@ -57,8 +57,8 @@
       if (!dt) return; const un = 2 ** Math.max(0, Math.ceil(Math.log2(this.nb / SUIVIES))); this.nb = 0; // une voiture sur `un` laisse des traces
       ordre.forEach((v, rang) => {
         if (v.vol || v.mort) { v.traine = null; return; }
-        const sol = solSous(v, p), nuage = sol ? this.poussiere[sol] : this.fumee, but = !nuage || v.v < 4 ? 0 : sol ? Math.min(1, v.v / 30) : derape(v, monde.auto.adherence); salir(v, this.pneus[sol], dt);
-        v.patine = (v.patine || 0) + (but - (v.patine || 0)) * (1 - Math.exp(-dt / 0.12)); const force = nuage && v.patine > 0.04 ? v.patine : 0; // adouci : un volant qui tremble ne coupe pas la trace en morceaux
+        const sol = solSous(v, p), nuage = sol ? this.poussiere[sol] : this.fumee, but = !nuage || v.v < 4 ? 0 : sol ? Math.min(1, v.v / 30) : derape(v); salir(v, this.pneus[sol], dt);
+        v.patine = (v.patine || 0) + (but - (v.patine || 0)) * (1 - Math.exp(-dt / 0.12)); const force = nuage && v.patine > 0.04 ? v.patine : 0; // adouci : elles naissent et s'éteignent peu à peu
         if (!force || dt > 0.25) { v.traine = null; return; } this.nb++; if (rang && !v.humain && v.id % un) { v.traine = null; return; }
         this.rouler(vue, v, monde, f, dt, force, nuage, !sol);
       });
