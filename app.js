@@ -368,6 +368,7 @@ function afficher(t) {
   if (t - tAff < (allege ? 150 : 60)) return; tAff = t; montrerPouces();
   const ent = mode === 'entrainement', seul = mode === 'record', v0 = monde.voitures[0];
   $('nGen').textContent = ent ? E.gen : seul ? nb(E.champion.g) : (monde.o.tours > 1 ? Math.min(monde.o.tours, ordre[0].tours + 1) + ' sur ' + monde.o.tours : '1 tour');
+  $('lGen').parentNode.querySelector('.info').hidden = !ent && !seul; // en course, ce n'est plus une génération
   $('lPiste').textContent = ent && enFond() ? 'En piste, gén. ' + nb(monde.gen) : 'En piste'; // en Max+ et en Turbo, la génération montrée n'est pas celle qui se calcule
   $('nDuree').textContent = dureeT(E.temps); $('nPiste').textContent = monde.vivantes + ' sur ' + monde.voitures.length; $('nTemps').textContent = sec(!seul ? monde.t : v0.tours >= E.champion.tour ? v0.dernierTour : v0.tTour);
   const rec = ent ? E.record : seul ? E.champion.t : Math.min(...monde.voitures.map(v => v.meilleurTour || Infinity)); $('nTour').textContent = rec && rec < Infinity ? sec(rec) : 'aucun';
@@ -1177,7 +1178,7 @@ function dessinerDetail() {
 function reglage(nom, val, min, max, pas, texte, pendant, fin, avant, groupe = 'r') {
   const id = groupe + '-' + nom.normalize('NFD').replace(/[^a-zA-Z]/g, ''), o = el('output', { textContent: texte(val) }), i = el('input', { type: 'range', id, min, max, step: pas, value: val }); let commence = false;
   i.oninput = () => { if (!commence && avant) avant(); commence = true; o.textContent = texte(+i.value); pendant(+i.value); }; i.onchange = () => { commence = false; fin && fin(+i.value); };
-  return el('div', { className: 'reglage' }, el('label', { htmlFor: id, textContent: nom }), o, i);
+  return el('div', { className: 'reglage' }, el('span', {}, el('label', { htmlFor: id, textContent: nom }), ' ', Aide.bouton(nom)), o, i);
 }
 const reglagesCircuit = () => { reglagesVoiture(); accorder(); $('nomCircuit').value = E.nom;
   $('rTours').replaceChildren(reglage('Nombre de tours des IA', E.toursIA, 0, 10, 1, v => v ? nb(v) : 'sans limite', v => { E.toursIA = v; }, v => changerMonde('Tours par génération : ' + (v || 'sans limite')), () => empiler(photo())));

@@ -193,3 +193,10 @@ nav{overflow-x:auto}nav button{flex:none;padding:0 10px;min-height:44px}
 #conseil{display:none}#palette{padding:3px 10px}#ligneP{min-height:0}#vuesA{margin-bottom:4px}#tuiles{padding:3px 2px}
 #tuiles button{flex:none;flex-direction:row;align-items:center;max-width:none;width:auto;padding:0 8px 0 0}#tuiles canvas{width:65px;height:40px;margin:0}
 }
+/* Les points d'interrogation et leur explication (aide.js) */
+.info{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;min-height:0;padding:0;border-radius:50%;background:var(--doux);color:#fff;font:700 13px/1 Saira,"Segoe UI",sans-serif;vertical-align:2px;cursor:help;pointer-events:auto}
+.info::before{content:"";position:absolute;inset:-7px} /* plus facile à toucher au doigt */
+.info:hover,.info[aria-describedby]{background:var(--ink)}
+#barre .info{background:#fff;color:var(--ink)}#barre .info:hover,#barre .info[aria-describedby]{background:#8fd4ff}
+dt .info{width:16px;height:16px;margin:-3px 0;font-size:12px;vertical-align:0}span.coche{gap:0}
+#bulle{position:fixed;z-index:20;width:max-content;max-width:min(320px,calc(100vw - 16px));margin:0;padding:10px 14px;border-radius:4px;background:var(--ink);color:#fff;font-size:15px;line-height:1.4;box-shadow:0 0 0 2px #fff}
