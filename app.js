@@ -144,8 +144,11 @@ if (E.script !== SCRIPT) try { fonctions = compiler(E.script); } catch { E.scrip
 const PHOTOS = [1, 2, 3, 5, 8, 12, 18, 25, 35, 50, 70, 100, 140, 200, 300, 500];
 function noter(texte) { E.journal.unshift([E.gen, texte]); E.journal.length = Math.min(E.journal.length, 40); dessinerJournal(); }
 const essai = () => { const p = pisteIA(), tours = p.ouvert ? 1 : E.toursIA; return { tours, duree: S.dureeAuto(p, tours || 1) }; }; // ce que dure une génération
-function lancerGen() {
-  entrainement = new S.Monde(pisteIA(), E.auto, pop, { ...essai(), piloter: fonctions.piloter, zones: E.zones });
+function lancerGen() { // à chaque changement : circuit, voiture, cerveaux, script...
+  congedier(); montrerGen();
+}
+function montrerGen() {
+  entrainement = new S.Monde(pisteIA(), E.auto, pop, { ...essai(), piloter: fonctions.piloter, zones: E.zones }); entrainement.gen = E.gen;
   if (mode === 'entrainement') { monde = entrainement; ordre = null; suivie = null; ecranGen(); }
 }
 const PAS_FINI = 'Pose le départ et l\'arrivée dans l\'onglet Circuit', ecranGen = () => !Ed.pret(pisteIA()) ? scene.tableau('CIRCUIT PAS FINI', PAS_FINI) : scene.tableau('GÉNÉRATION ' + E.gen, E.record ? 'Record : ' + sec(E.record) : 'Aucun tour complet');
@@ -179,23 +182,44 @@ function compter(b) {
 }
 const total = d => d.reduce((s, q) => s + q[1], 0);
 let detail = null;
-function finGen() {
-  const m = entrainement, F = v => { let p; try { const b = m.bilan(v); b.points = total(compter(b)); p = +fonctions.recompense(b); } catch { p = NaN; } return Number.isFinite(p) ? p : -Infinity; };
-  const notes = m.voitures.map(v => [F(v), v]).sort((a, b) => b[0] - a[0]), cl = notes.map(n => n[1]);
-  const dist = m.voitures.map(v => v.dist).sort((a, b) => b - a), tour = Math.min(...m.voitures.map(v => v.meilleurTour || Infinity));
+function finGen(l = S.resumer(entrainement)) { // l : ce que chaque voiture a fait. La génération suivante reste à lancer
+  const F = v => { let p; try { const b = { ...v.bilan }; b.points = total(compter(b)); p = +fonctions.recompense(b); } catch { p = NaN; } return Number.isFinite(p) ? p : -Infinity; };
+  const notes = l.map(v => [F(v), v]).sort((a, b) => b[0] - a[0]), cl = notes.map(n => n[1]);
+  const dist = l.map(v => v.dist).sort((a, b) => b - a), tour = Math.min(...l.map(v => v.meilleurTour || Infinity));
   const avant = E.hist.reduce((s, h) => Math.max(s, h[1]), 0), L = piste.L;
   E.hist.push([E.gen, Math.round(dist[0]), Math.round(dist[dist.length >> 1]), tour < Infinity ? +tour.toFixed(4) : 0]); if (E.hist.length > 600) E.hist.shift();
   for (const [q, t] of [[0.25, "Un quart du circuit"], [0.5, 'La moitié du circuit']]) if (avant < q * L && dist[0] >= q * L && dist[0] < L) noter(t);
   if (tour < Infinity) {
     if (!E.record) { noter('Premier tour complet, en ' + sec(tour)); annoncer('Premier tour complet !'); }
     if (!E.record || tour < E.record - 0.0005) battre(E.gen, tour);
-    couronner(E.gen, m.voitures.find(v => v.meilleurTour === tour));
+    couronner(E.gen, l.find(v => v.meilleurTour === tour));
   }
   const r = cl[0]; if (r.raccourcis && r.tours && !E.raccourci) { E.raccourci = true; noter(`Raccourci trouvé : elle quitte la route et coupe ${nb(r.coupe / r.raccourcis)} m`); annoncer('Raccourci trouvé !'); }
   if (PHOTOS.includes(E.gen)) E.photos.push({ g: E.gen, c: emballer(cl[0].cerveau) });
-  const b0 = m.bilan(cl[0]); detail = { gen: E.gen, d: compter(b0), note: notes[0][0], vertes: b0.zonesVertes, rouges: b0.zonesRouges, dist: b0.distance / L };
+  const b0 = cl[0].bilan; detail = { gen: E.gen, d: compter(b0), note: notes[0][0], vertes: b0.zonesVertes, rouges: b0.zonesRouges, dist: b0.distance / L };
   pop = S.evoluer(cl.map(v => v.cerveau), E.pop, E.mutation); E.gen++;
-  sauver(); lancerGen(); dessinerCourbe(); dessinerDetail();
+  sauver(); dessinerCourbe(); dessinerDetail();
+}
+/* Turbo : les générations se calculent sur les autres cœurs du processeur (ouvrier.js), même onglet caché. L'écran, lui, montre en vitesse normale la dernière génération prête, puis saute à la plus récente.
+   Chaque génération est coupée en petits lots de voitures. Un ouvrier en a toujours un d'avance : ni un cœur lent ni l'affichage ne font attendre les autres. */
+const TURBO = -1, turbo = { equipe: null, recus: 0, lots: 0, suivant: 0, res: null, t: 0 };
+const enTurbo = () => vitesse === TURBO && !enPause && mode === 'entrainement' && !enEdition() && !peint && Ed.pret(pisteIA());
+function congedier() { if (turbo.equipe) turbo.equipe.forEach(o => o.terminate()); turbo.equipe = turbo.res = null; }
+function embaucher() {
+  const reglages = { piste: pisteIA(), auto: E.auto, options: { ...essai(), zones: E.zones }, script: fonctions.piloter ? E.script : '' };
+  const equipe = turbo.equipe = []; for (let n = S.borne((navigator.hardwareConcurrency || 4) - 1, 1, 12); n--;) {
+    const o = new Worker('ouvrier.js'); equipe.push(o); o.postMessage({ reglages });
+    o.onmessage = e => { if (equipe !== turbo.equipe) return; const { lot, l } = e.data; l.forEach((v, j) => { const i = lot + j * turbo.lots; v.cerveau = pop[i]; turbo.res[i] = v; }); turbo.recus++; donner(o); tourner(); };
+    o.onerror = e => { e.preventDefault(); if (equipe === turbo.equipe) panne(); };
+  }
+}
+function donner(o) { if (turbo.suivant >= turbo.lots) return; const lot = turbo.suivant++; o.postMessage({ lot, cerveaux: pop.filter((_, i) => i % turbo.lots === lot) }); }
+function panne() { choisirVitesse(0); annoncer('Turbo impossible ici : vitesse Max à la place', 5); }
+function tourner() { // à chaque image et à chaque lot reçu. En pause, en course ou dans l'éditeur, une génération finie attend son tour
+  if (!enTurbo() || turbo.res && turbo.recus < turbo.lots) return;
+  if (turbo.res) { if (document.hidden) E.temps += (performance.now() - turbo.t) / 1000; const l = turbo.res; turbo.res = null; finGen(l); } // onglet visible : avancer compte déjà le temps
+  try { if (!turbo.equipe) embaucher(); } catch { return panne(); } // page ouverte sans serveur, ou navigateur trop ancien
+  Object.assign(turbo, { res: Array(pop.length), recus: 0, suivant: 0, lots: Math.min(pop.length, turbo.equipe.length * 4), t: performance.now() }); for (let k = 0; k < 2; k++) turbo.equipe.forEach(donner);
 }
 function changerMonde(raison, pisteChange) { // le circuit ou la voiture change : la génération recommence, les cerveaux restent
   if (pisteChange) { piste = batirTout(); voirLibres(); scene.piste(piste, enEdition()); scene.zones(E.zones); E.hist = []; if (E.sauts) pop = pop.map(S.ouvrirHerbe); }
@@ -269,16 +293,16 @@ function avancer(dt) {
   if (tourFait()) return finRecord();
   if (monde.fini) {
     if (mode !== 'entrainement') { if (mode !== 'fini') finCourse(); return; }
-    repos += dt; if (vitesse > 2 || repos > 0.7) { repos = 0; finGen(); } else { monde.t += dt; } // laisse les dernières finir leur glissade
+    repos += dt; if (vitesse > 2 || repos > 0.7) { repos = 0; if (vitesse !== TURBO) { finGen(); lancerGen(); } else montrerGen(); } else { monde.t += dt; } // laisse les dernières finir leur glissade
     return;
   }
   const t0 = performance.now();
   if (vitesse === 0) { // Max : tout le temps que l'affichage laisse libre, sans faire rater une image à l'écran
     const libre = ecran < Infinity ? S.borne(ecran * 0.85 - dessin, 2, 13) : 3;
-    while (performance.now() - t0 < libre) { monde.pas(clavier()); if (tourFait()) break; if (monde.fini) { if (mode !== 'entrainement') break; finGen(); } }
+    while (performance.now() - t0 < libre) { monde.pas(clavier()); if (tourFait()) break; if (monde.fini) { if (mode !== 'entrainement') break; finGen(); lancerGen(); } }
     acc = 0; return;
   }
-  acc = Math.min(acc + dt * vitesse, 0.5);
+  acc = Math.min(acc + dt * (vitesse === TURBO ? 1 : vitesse), 0.5);
   while (acc >= S.DT && !monde.fini && !tourFait() && performance.now() - t0 < 22) { monde.pas(clavier()); acc -= S.DT; }
   if (acc > S.DT) acc = 0;
 }
@@ -311,7 +335,7 @@ function trame(t) {
   images++; if (t - tFps >= 500) { if (images > 5) ecran = Math.min(ecran, (t - tFps) / images); $('nFps').textContent = Math.round(images * 1000 / (t - tFps)); images = 0; tFps = t; }
   if (enEdition() || peint) return trameEdition(dt); // pendant l'édition, l'apprentissage attend
   if (!Ed.pret(piste)) { scene.sansVoitures(); scene.camera('circuit', scene.centre, 0, dt); return scene.dessiner(); } // un circuit pas fini attend, sans voitures
-  avancer(dt); const t0 = performance.now();
+  avancer(dt); tourner(); const t0 = performance.now();
   ordre = monde.classement(); choisirSuivie();
   const f = monde.fini ? 1 : S.borne(acc / S.DT, 0, 1), P = scene.place(suivie, f, monde, {}), cam = $('camera').value;
   let cible = P, cap = suivie.pa + (suivie.a - suivie.pa) * f + suivie.glisse; // la caméra suit la route de la voiture, pas son nez : on la voit déraper
@@ -335,6 +359,7 @@ function afficher(t) {
   if (t - tAff < 60) return; tAff = t;
   const ent = mode === 'entrainement', seul = mode === 'record', v0 = monde.voitures[0];
   $('nGen').textContent = ent ? E.gen : seul ? nb(E.champion.g) : (monde.o.tours > 1 ? Math.min(monde.o.tours, ordre[0].tours + 1) + ' sur ' + monde.o.tours : '1 tour');
+  $('lPiste').textContent = ent && vitesse === TURBO ? 'En piste, gén. ' + nb(monde.gen) : 'En piste'; // en Turbo, la génération montrée n'est pas celle qui se calcule
   $('nDuree').textContent = dureeT(E.temps); $('nPiste').textContent = monde.vivantes + ' sur ' + monde.voitures.length; $('nTemps').textContent = sec(!seul ? monde.t : v0.tours >= E.champion.tour ? v0.dernierTour : v0.tTour);
   const rec = ent ? E.record : seul ? E.champion.t : Math.min(...monde.voitures.map(v => v.meilleurTour || Infinity)); $('nTour').textContent = rec && rec < Infinity ? sec(rec) : 'aucun';
   if (!ent && !seul) $('podium').replaceChildren(...ordre.map((v, i) => { const p = el('i'); p.style.background = v.css; p.style.boxShadow = 'inset 0 0 0 1px #0004'; return el('li', {}, el('b', { textContent: i + 1 }), p, el('span', { textContent: v.nom }), document.createTextNode(v.arrivee ? (i ? ecartT(v.arrivee - ordre[0].arrivee) : sec(v.arrivee)) : v.mort ? (v.sorti ? 'sortie' : 'arrêtée') : nb(Math.max(0, v.dist)) + ' m')); }));
@@ -1254,9 +1279,13 @@ function onglet(k) { // null : quitte seulement le plan
   const edite = k === 'circuit' || peint; scene.zones(E.zones, peint); if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('touches').hidden = $('chiffres').hidden = edite || !Ed.pret(piste); $('barre').hidden = edite; montrerEdition();
   if (!edite && !Ed.pret(piste)) annoncer('Circuit pas fini. ' + PAS_FINI, 8); if (edite) { cadrer(); Object.assign(C, Cb); } else if (avant === 'circuit') scene.vue.pret = false; if (k === 'progres') dessinerCourbe(); if (k === 'points') { compterZones(); dessinerDetail(); }
 }
-const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max']];
-$('vitesses').append(...VIT.map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: 'vitesse', id: 'v' + v, checked: v === 1, onchange: () => { vitesse = v; } }), t)));
-function choisirVitesse(v) { vitesse = v; $('v' + v).checked = true; }
+const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max'], [TURBO, 'Turbo']];
+$('vitesses').append(...VIT.map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: 'vitesse', id: 'v' + v, checked: v === 1, onchange: () => choisirVitesse(v) }), t)));
+function choisirVitesse(v) {
+  const avant = vitesse; vitesse = v; $('v' + v).checked = true; if (avant === v) return;
+  if (avant === TURBO) lancerGen(); // l'écran avait du retard : on reprend à la dernière génération
+  if (v === TURBO) annoncer('Turbo : les IA s\'entraînent en arrière-plan', 6);
+}
 $('bPause').onclick = () => pause(!enPause); $('camera').onchange = () => { const m = $('camera').value; if (m === 'libre') { Object.assign(Cv, scene.pose()); $('camera').blur(); annoncer(matchMedia('(pointer: coarse)').matches ? 'Glisse à deux doigts pour te déplacer' : 'ZQSD ou clic droit : se déplacer. E : monter. A : descendre.', 6); } Object.assign(scene.vue, { lacet: 0, dist: m === 'foule' ? 50 : m === 'tete' || m === 'pilote' ? 19 : 24, tangage: m === 'tete' || m === 'pilote' ? 0.27 : m === 'foule' ? 0.27 : m === 'stade' ? 0.26 : 0.85, pret: false }); $('podium').title = m === 'pilote' ? 'Clique un pilote pour monter à bord' : ''; };
 $('podium').onpointerdown = e => { const v = ordre[[...$('podium').children].indexOf(e.target.closest('li'))]; if (v && aBord() && !suivie.humain) suivie = v; }; // vue pilote : cliquer un nom fait monter dans sa voiture
 $('bConduire').addEventListener('click', () => { if (aBord()) setTimeout(() => { $('camera').value = 'pilote'; $('camera').onchange(); }); }, true); // Conduire passe derrière la voiture, sauf si la vue pilote était choisie
