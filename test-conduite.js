@@ -1,4 +1,4 @@
-// node test-conduite.js : dérapage, routes posées à plat sur l'herbe et marches trop hautes.
+// node test-conduite.js : dérapage, marche arrière, routes posées à plat sur l'herbe et marches trop hautes.
 const S = require('./sim.js'), assert = require('assert');
 const DROITE = [[0, -300, 0], [0, -100, 0], [0, 100, 0], [0, 300, 0]];
 const lancer = (points, options, auto, conduire, depart) => { // une voiture seule, conduite par conduire(v)
@@ -33,4 +33,19 @@ const monter = (h, biais = Math.PI / 2) => { const r = lancer([[0, -400, 0], [0,
 assert(monter(0).x > 10 && monter(0.2).x > 10, 'une route au ras de l\'herbe se franchit');
 for (const h of [0.5, 1, 2.5]) { const v = monter(h), w = monter(h, 0.5); assert(v.herbe && v.x < -8 && w.herbe && w.x < -8, `une route à ${h} m doit l'arrêter`); assert(w.z > 75, 'en biais, elle glisse le long du mur'); assert(v.z !== 60 && Number.isFinite(v.v), 'elle ne reste pas collée'); }
 const pont = monter(4); assert(pont.herbe && pont.x > 10, 'sous un pont, elle passe');
+// Marche arrière : à l'arrêt, garder le frein fait reculer, 60 km/h au plus ; l'accélérateur freine puis fait repartir. Le volant à droite emmène l'arrière à droite, et le nez ne se retourne jamais.
+const avancer = (v, p, z, vitesse) => { v.z = v.pz = z; v.v = vitesse; v.idx = S.morceau(p, v); };
+for (const sauts of [true, false]) for (const sol of [0, 2, 3]) {
+  const t = [], r = lancer(DROITE.map(q => [...q, sol, 0, 120]), { sauts, elements: [] }, {}, (v, m) => { t.push({ v: v.v, z: v.z, a: v.a }); return [0, m.t < 4 ? -1 : 1]; }, (v, p) => avancer(v, p, 0, 10)), quoi = ` (sol ${sol}, sauts ${sauts})`;
+  const arret = t.findIndex(q => q.v <= 0); assert(arret > 5 && t[arret].v === 0, 'elle s\'arrête avant de reculer' + quoi); const bas = Math.min(...t.map(q => q.v)); assert(bas < -3 && bas >= -60 / 3.6 - 1e-9, 'vitesse en reculant : ' + bas + quoi);
+  assert(t[200].z < t[arret].z - 5, 'elle part en arrière' + quoi); assert(r.v.v > t[200].v + 5 && !r.v.mort, 'l\'accélérateur la ramène' + quoi); assert(t.every(q => Math.abs(q.a) < 1e-3), 'le nez garde son sens' + quoi);
+}
+{ let x, a; lancer(DROITE.map(q => [...q, 0, 0, 120]), PLAINE, {}, (v, m) => { if (m.t < 1.6) ({ x, a } = v); return [m.t < 1 ? 0 : 1, -1]; }, (v, p) => avancer(v, p, 0, 0)); assert(x < -0.3 && a > 0.2, `volant à droite, l'arrière part à droite (x ${x}, nez ${a})`); } // vue du ciel, la droite est vers les x négatifs
+{ // le nez contre un mur, elle se dégage ; l'arrière contre un mur, elle s'arrête sans se retourner
+  const mur = { sauts: true, elements: [{ t: 'mur', u: 1.6, e: 0, l: 40, a: 90 }] }; let z0 = 0;
+  const r = lancer(DROITE.map(q => [...q, 0, 0, 60]), mur, {}, (v, m) => { if (m.t < 1.4) z0 = v.z; return [0, m.t < 1.4 ? 1 : -1]; }, (v, p) => { const q = p.murs[0]; avancer(v, p, (q.z + q.z2) / 2 - 15, 0); });
+  assert(r.v.z < z0 - 10, `elle se dégage du mur en reculant (${z0} puis ${r.v.z})`);
+  const d = []; const s = lancer(DROITE.map(q => [...q, 0, 0, 60]), mur, {}, v => { d.push(v.a); return [0, -1]; }, (v, p) => { const q = p.murs[0]; z0 = (q.z + q.z2) / 2; avancer(v, p, z0 + 15, 0); });
+  assert(s.v.z > z0 && Math.abs(s.v.x) < 0.1 && s.v.v > -1, `le mur l'arrête (${s.v.x}, ${s.v.z})`); assert(d.every(a => Math.abs(a) < 0.01), 'le nez garde son sens contre le mur');
+}
 console.log('OK');

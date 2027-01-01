@@ -422,7 +422,7 @@ function dessinerCerveau() {
   const vx = l * 0.92, r = Math.min(22, l * 0.065), vy = P[3][0][1], gy = P[3][1][1];
   if (c.touches) { dessinerTouches(x, vx, (vy + gy) / 2, r * 1.9, commandes(v), '#d3e0e7'); x.fillStyle = '#10222e'; x.fillText('Touches', vx, (vy + gy) / 2 + r + 19); x.textAlign = 'left'; return; }
   x.save(); x.translate(vx, vy); x.rotate(v.volant * 1.6); x.lineWidth = 4; x.strokeStyle = '#10222e'; x.beginPath(); x.arc(0, 0, r, 0, 7); x.moveTo(-r, 0); x.lineTo(r, 0); x.moveTo(0, 0); x.lineTo(0, r); x.stroke(); x.restore(); x.fillText('Volant', vx, vy + r + 19);
-  x.fillStyle = '#e6eef2'; x.fillRect(vx - r, gy - 8, r * 2, 16); x.fillStyle = v.gaz > 0 ? '#1769c2' : '#d93a17'; x.fillRect(vx, gy - 8, v.gaz * r, 16); x.fillStyle = '#10222e'; x.fillRect(vx - 1, gy - 10, 2, 20); x.fillText(v.gaz >= 0 ? 'Gaz' : 'Frein', vx, gy + 27); x.textAlign = 'left';
+  x.fillStyle = '#e6eef2'; x.fillRect(vx - r, gy - 8, r * 2, 16); x.fillStyle = v.gaz > 0 ? '#1769c2' : '#d93a17'; x.fillRect(vx, gy - 8, v.gaz * r, 16); x.fillStyle = '#10222e'; x.fillRect(vx - 1, gy - 10, 2, 20); x.fillText(v.v < 0 ? v.gaz > 0 ? 'Frein' : 'Recul' : v.gaz >= 0 ? 'Gaz' : 'Frein', vx, gy + 27); x.textAlign = 'left';
 }
 let survol = null, survolT = null;
 function dessinerChronos() {
