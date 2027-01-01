@@ -422,7 +422,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       if (de.fleche) for (const sens of [-1, 1]) { const l = de.fleche.filter(q => q.sens === sens); if (!l.length) continue; semer(l, boite(1, 1, 1, 0, 0.5, 0), q => [q.l + 0.3, q.h + 0.1, 0.4], '#22303a', plat()); ombre(); const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0.5); semer(l.map(q => ({ ...q, y: q.y + 0.1 + q.h * 0.25 })), g, q => [q.l, q.h * 0.72, 0.44], null, (this._fleche ||= {})[sens] ||= this.matFleche(sens)); }
     }
     matFleche(sens) { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 512; c.height = 192; x.fillStyle = '#d42a22'; x.fillRect(0, 0, 512, 192); if (sens < 0) { x.translate(512, 0); x.scale(-1, 1); } x.fillStyle = '#fff'; for (const a of [40, 200, 360]) { x.beginPath(); for (const [u, v] of [[0, 20], [50, 20], [112, 96], [50, 172], [0, 172], [62, 96]]) x.lineTo(a + u, v); x.fill(); } return new THREE.MeshBasicMaterial({ map: image(c), toneMapped: false }); }
-    ecranGeant() { if (!this.tEcran) { const c = this.cEcran = document.createElement('canvas'); c.width = 1024; c.height = 448; this.tEcran = image(c); this.tableau('IA CIRCUIT', ''); } return this.tEcran; }
+    ecranGeant() { if (!this.tEcran) { const c = this.cEcran = document.createElement('canvas'); c.width = 1024; c.height = 448; this.tEcran = image(c); this.tableau(...(this.lignesEcran || ['IA CIRCUIT', ''])); } return this.tEcran; }
     bouger(t, G = this.groupePiste) { // les obstacles mobiles, à l'instant t de la course
       if (G === this.groupePiste) for (const L of this.groupeLibres.children) this.bouger(t, L);
       for (const { q, g } of G.userData.mobiles || []) { S.placerMobile(q, t); g.position.set((q.x + q.x2) / 2, (q.y + q.y2) / 2, (q.z + q.z2) / 2); g.lookAt(q.x2, q.y2, q.z2); }
@@ -512,10 +512,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       });
       for (const [tas, mat] of [[dur, M.dur ||= new THREE.MeshLambertMaterial(deux)], [lames, M.lames ||= new THREE.MeshLambertMaterial({ color: '#eaeff3', emissive: '#333d47', side: THREE.DoubleSide })], [lueur, M.lueur ||= new THREE.MeshBasicMaterial({ ...deux, toneMapped: false })],
         [parvis, M.parvis ||= grain(new THREE.MeshLambertMaterial({ color: '#59646d', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 }), 'parvis', OMBRAGE, uniOmbre)], [ruban, M.ruban], [coque, M.coque ||= verre(1)], [dome, M.dome ||= verre(0.28)]]) { const m = new THREE.Mesh(tas.forme(), mat); if (tas === parvis) m.renderOrder = 0.5; G.add(m); }
-      // Écrans géants : génération et record, accrochés sous l'anneau
-      this.ecranGeant(); M.cadre ||= new THREE.MeshLambertMaterial({ color: '#1a242d' }); M.dalle ||= new THREE.MeshBasicMaterial({ map: this.tEcran, toneMapped: false });
-      for (const [geo, mat, recul] of [[() => new THREE.BoxGeometry(83, 38, 3), M.cadre, 0], [() => new THREE.PlaneGeometry(80, 35), M.dalle, 1.6]]) { const l = [[cx, cz - B - 41, 0], [cx, cz + B + 41, Math.PI], [cx - A - 41, cz, Math.PI / 2], [cx + A + 41, cz, -Math.PI / 2]].map(([x, z, a]) => [x + Math.sin(a) * recul, y0 + 73 + 9 * vague(x, z), z + Math.cos(a) * recul, a, 1, 1, 1]); this.semer(geo(), null, l, mat, G); }
-      this.tableau(...(this.lignesEcran || ['IA CIRCUIT', ''])); G.visible = !this.sansStade;
+      G.visible = !this.sansStade;
       // Dehors : la même herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
       // Deux morceaux : un disque autour du stade, troué là où est la pelouse, et une couronne jusqu'à 400 km, car un seul disque aussi grand manquerait de précision de près
       // Une légère brume fond l'herbe lointaine dans le ciel. Elle ne touche que cette herbe, loin du stade ET loin de la caméra : le stade et le circuit restent nets, même vus de très loin. loin : centre, début, épaisseur en mètres
@@ -525,8 +522,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const disque = new THREE.Shape().absarc(cx, -cz, 6000, 0, Math.PI * 2); disque.holes.push(new THREE.Path(bord(-3))); const couronne = new THREE.RingGeometry(6000, 4e5, 64); couronne.translate(cx, -cz, 0);
       for (const g of [new THREE.ShapeGeometry(disque, 32), couronne]) sol(g, -0.6, pre, 0.6);
     }
-    tableau(haut, bas) {
-      this.lignesEcran = [haut, bas]; const x = this.cEcran.getContext('2d'); x.fillStyle = '#0d1a22'; x.fillRect(0, 0, 1024, 448); x.fillStyle = '#d42a22'; x.fillRect(0, 0, 1024, 26); x.fillRect(0, 422, 1024, 26);
+    tableau(haut, bas) { // ce qu'affichent les écrans géants posés sur le circuit ; sans aucun écran, le texte est juste retenu
+      this.lignesEcran = [haut, bas]; if (!this.cEcran) return; const x = this.cEcran.getContext('2d'); x.fillStyle = '#0d1a22'; x.fillRect(0, 0, 1024, 448); x.fillStyle = '#d42a22'; x.fillRect(0, 0, 1024, 26); x.fillRect(0, 422, 1024, 26);
       x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.font = '700 150px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.fillText(haut, 512, bas ? 160 : 232, 980); x.fillStyle = '#ffc81e'; x.font = '700 110px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.fillText(bas, 512, 315, 980); this.tEcran.needsUpdate = true;
     }
     // Zones de points, posées à plat sur la route : vertes si elles récompensent, rouges si elles punissent.
