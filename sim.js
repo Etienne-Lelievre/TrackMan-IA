@@ -859,7 +859,7 @@
       if (p.ch && l) this.cognerRaide(v, R, px, py, pz, p, l);
       if (l) for (const k of l) {
         if (v.y >= p.haut[k] - MARCHE || p.ch && p.ch[k] < 1) continue; const e = ecart(p, k, v.x, v.z), long = (v.x - p.x[k]) * p.dx[k] + (v.z - p.z[k]) * p.dz[k]; const D = p.demi[k] + BORDURE, n = p.n, q = p.trou[k] ? 0 : p.trou[(k + 1) % n] ? 1 : p.trou[(k + n - 1) % n] ? -1 : 0;
-        if (q && Math.abs(e) < D) { // le bout de la route, avant ou après un saut
+        if (q && Math.abs(e) < D && ((px - p.x[k]) * p.dx[k] + (pz - p.z[k]) * p.dz[k]) * q > 0) { // le bout de la route, avant ou après un saut. Seulement en venant du vide : une voiture qui monte un tremplin raide est aussi plus bas que son bord, mais dessus
           const fond = Math.abs(R.fx * p.dx[k] + R.fz * p.dz[k]) * C.nez + Math.abs(R.rx * p.dx[k] + R.rz * p.dz[k]) * C.flanc - long * q; if (fond > 0 && fond < 4 && v.y < p.h[k] - (p.dev ? e * p.dev[k] : 0) - MARCHE && v.y + CARROSSERIE > p.h[k] - (p.dev ? e * p.dev[k] : 0) - DALLE) { this.buter(v, p.dx[k] * q, p.dz[k] * q, Math.min(0.3, fond)); break; }
         }
         if (Math.abs(long) > p.pas * 0.75) continue;
