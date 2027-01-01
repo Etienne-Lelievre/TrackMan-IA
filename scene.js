@@ -32,12 +32,12 @@
   const COUL_CUBES = ['#17804a', '#e9edee', '#262c32', '#d42a22', '#1769c2', '#f0ae10', '#d8bd85']; // la couleur c d'un bloc
 
   /* ---------- Outils de géométrie ---------- */
-  function fusion(liste) { // liste de géométries -> une seule, positions et normales seulement
+  function fusion(liste) { // liste de géométries -> une seule : positions, normales, et pneu (1 sur les pneus, 0 ailleurs)
     const g = liste.map(q => q.index ? q.toNonIndexed() : q), nb = g.reduce((s, q) => s + q.attributes.position.count, 0);
-    const pos = new Float32Array(nb * 3), nor = new Float32Array(nb * 3); let k = 0;
-    for (const q of g) { if (!q.attributes.normal) q.computeVertexNormals(); pos.set(q.attributes.position.array, k); nor.set(q.attributes.normal.array, k); k += q.attributes.position.count * 3; }
+    const pos = new Float32Array(nb * 3), nor = new Float32Array(nb * 3), pneu = new Float32Array(nb); let k = 0;
+    for (const q of g) { if (!q.attributes.normal) q.computeVertexNormals(); pos.set(q.attributes.position.array, k); nor.set(q.attributes.normal.array, k); if (q.attributes.pneu) pneu.fill(1, k / 3, k / 3 + q.attributes.position.count); k += q.attributes.position.count * 3; }
     const r = new THREE.BufferGeometry();
-    r.setAttribute('position', new THREE.BufferAttribute(pos, 3)); r.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    r.setAttribute('position', new THREE.BufferAttribute(pos, 3)); r.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); r.setAttribute('pneu', new THREE.BufferAttribute(pneu, 1));
     return r;
   }
   // Boîte dont l'avant (z+) peut être rétréci (av) et le dessus aussi (ht).
@@ -49,7 +49,7 @@
     }
     g.computeVertexNormals(); g.translate(x, y, z); return g;
   }
-  const roue = (r, l, x, z) => { const g = new THREE.CylinderGeometry(r, r, l, 14); g.rotateZ(Math.PI / 2); g.translate(x, r * Math.cos(Math.PI / 14), z); return g; }; // 14 côtés : c'est un plat, et non une arête, qui touche le sol
+  const roue = (r, l, x, z) => { const g = new THREE.CylinderGeometry(r, r, l, 14); g.rotateZ(Math.PI / 2); g.translate(x, r * Math.cos(Math.PI / 14), z); g.setAttribute('pneu', g.attributes.uv); return g; }; // 14 côtés : c'est un plat, et non une arête, qui touche le sol
   const casque = (x, y, z) => { const g = new THREE.SphereGeometry(0.24, 10, 8); g.translate(x, y, z); return g; };
 
   /* ---------- Modèles fournis : l'avant est vers z+, longueur d'environ 5 m ---------- */
@@ -148,7 +148,7 @@
       s.add(this.lignes, this.chocs);
       this.vue = { cible: new V3(), cap: 0, lacet: 0, tangage: 0.27, dist: 50, pret: false };
       this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new V3(); this.haut = new V3(); this.nez = new V3(); this.rot = new THREE.Matrix4(); this.un = new V3(1, 1, 1); this.c = new THREE.Color();
-      this.modele(MODELES.formule());
+      this.effets = new Effets.Effets(s, BRUIT); this.modele(MODELES.formule());
     }
 
     decor() { // le ciel (dégradé, soleil, nuages) et ses reflets sur les voitures
@@ -175,7 +175,7 @@
     // Les matières ne sont pas libérées exprès : three.js jetterait leur programme et le recompilerait à chaque retouche du circuit.
     vider(G) { G.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) if (m.map) m.map.dispose(); }); G.clear(); }
     piste(p, edite) { // edite : pendant l'édition, le stade ne bouge pas tant que le circuit y tient
-      this.p = p; this.ySol = p.sol; this.vider(this.groupePiste); this.route(p, this.groupePiste); this.cubes(p, this.groupePiste);
+      this.p = p; this.ySol = p.sol; this.effets.vider(); this.vider(this.groupePiste); this.route(p, this.groupePiste); this.cubes(p, this.groupePiste);
       const b = this.bornes(p), sol = p.sol; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]);
       const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
       this.vue.pret = false;
@@ -527,11 +527,18 @@
         if (!geo[k]) continue;
         const m = this[k] = new THREE.InstancedMesh(geo[k], new THREE.MeshStandardMaterial({ color: k === 'sombre' ? '#15191d' : '#ffffff', roughness: k === 'sombre' ? 0.6 : 0.34, metalness: 0, envMapIntensity: k === 'sombre' ? 0.6 : 0.4 }), MAX);
         m.castShadow = true; m.receiveShadow = false; m.frustumCulled = false; this.s.add(m);
+        if (k === 'sombre') { geo[k].setAttribute('sale', this.sale = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4)); this.salir(m.material); }
         if (k === 'peinture') m.setColorAt(0, coul('#fff')); // avant count = 0 : la place des couleurs est réservée ici
         m.count = 0;
       }
       if (this.poste) { this.s.remove(this.poste.g); this.vider(this.poste.g); } this.poste = new Poste(geo.poste || 'gt'); this.poste.g.visible = false; this.s.add(this.poste.g);
       if (this.peinture && this.sombre) this.sombre.instanceMatrix = this.peinture.instanceMatrix; // mêmes positions : calculées et envoyées une seule fois
+    }
+    salir(mat) { // les pneus prennent la couleur du sol, par taches ; sale : voir v.sale dans effets.js
+      mat.customProgramCacheKey = () => 'pneus'; mat.onBeforeCompile = s => {
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float pneu;attribute vec4 sale;varying vec4 vSale;varying vec3 vPneu;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSale=sale*pneu;vPneu=position;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSale;varying vec3 vPneu;' + BRUIT).replace('#include <color_fragment>', '#include <color_fragment>\n{vec4 q=vSale*(.7+.6*bruit(vPneu.yz*9.+vPneu.x*5.));diffuseColor.rgb=diffuseColor.rgb*(1.-q.a)+q.rgb;}');
+      };
     }
     // Position affichée d'une voiture ; une voiture sortie part en tête-à-queue et, si la route est haute, tombe sur l'herbe.
     place(v, f, monde, sortie) {
@@ -551,21 +558,21 @@
     }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
     voitures(monde, ordre, f, couleur, bord) {
-      this.bouger(Math.max(0, monde.t - (1 - f) * S.DT));
+      this.bouger(Math.max(0, monde.t - (1 - f) * S.DT)); this.effets.avancer(this, monde, ordre, f);
       const P = {}, O = bord && this.place(bord, f, monde, {}), oa = bord && bord.pa + (bord.a - bord.pa) * f, n = Math.min(MAX, ordre.length); let k = 0;
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P);
         if (O && v !== bord) { const x = P.x - O.x, z = P.z - O.z, s = Math.sin(oa), c = Math.cos(oa); if (Math.abs(x * c - z * s) < 2.1 && Math.abs(x * s + z * c) < 5.5 && Math.abs(P.y - O.y) < 3) continue; } // les voitures se traversent : celles qui sont dans la nôtre boucheraient la vue
         const a = v.pa + (v.a - v.pa) * f + P.tour; this.orienter(v, a, f);
-        if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); continue; }
+        if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); if (v.sale) for (const m of this.poste.roues) { const c = m.material.color, s = v.sale; c.set('#15191d').multiplyScalar(1 - s[3]); c.r += s[0]; c.g += s[1]; c.b += s[2]; } continue; }
         this.m.compose(this.v.set(P.x, P.y + 0.04 * (Math.exp(-r / 270) - 1), P.z), this.q, this.un); // la première a les roues pile sur la route ; les autres s'enfoncent un peu, de 4 cm au plus, pour que des voitures superposées ne scintillent pas
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
-        if (this.peinture) this.peinture.setColorAt(k, couleur(v, r));
+        if (this.peinture) this.peinture.setColorAt(k, couleur(v, r)); if (this.sombre) { if (v.sale) this.sale.array.set(v.sale, k * 4); else this.sale.array.fill(0, k * 4, k * 4 + 4); }
         k++;
       }
-      for (const g of [this.peinture, this.sombre]) if (g) { g.count = k; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true; }
+      for (const g of [this.peinture, this.sombre]) if (g) { g.count = k; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true; } if (this.sombre) this.sale.needsUpdate = true;
     }
-    sansVoitures() { for (const g of [this.peinture, this.sombre]) if (g) g.count = 0; this.lignes.visible = this.chocs.visible = false; }
+    sansVoitures() { for (const g of [this.peinture, this.sombre]) if (g) g.count = 0; this.effets.montrer(false); this.lignes.visible = this.chocs.visible = false; }
     rayons(v, f, monde, visible) {
       this.lignes.visible = this.chocs.visible = visible; if (!visible) return;
       const P = this.place(v, f, monde, {}), a = v.pa + (v.a - v.pa) * f, L = this.lignes.geometry.attributes.position, C = this.chocs.geometry.attributes.position, an = v.cerveau.angles;
@@ -683,6 +690,7 @@
     const b = new THREE.Box3(); tous.forEach(g => { g.computeBoundingBox(); b.union(g.boundingBox); });
     const t = b.getSize(new V3()), c = b.getCenter(new V3()), k = 5 / Math.max(t.x, t.z, 1e-6);
     tous.forEach(g => { g.translate(-c.x, -b.min.y, -c.z); g.scale(k, k, k); });
+    if (r.sombre) { const q = r.sombre.attributes; for (let i = 0; i < q.pneu.count; i++) q.pneu.setX(i, q.position.getY(i) < 0.75 && Math.abs(q.position.getX(i)) > 0.5 ? 1 : 0); } // ses pneus : ce qui est noir, en bas et sur les côtés
     r.triangles = tous.reduce((s, g) => s + g.attributes.position.count / 3, 0); return r;
   }
   window.Vue3D = { COUL_CUBES, PLAQUES, SOLS, JAUNE, BLEU, Scene3D, MODELES, lireGLB, ajuster };
