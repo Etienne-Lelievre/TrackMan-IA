@@ -1312,6 +1312,7 @@ addEventListener('keydown', e => {
   }
   if (e.target.closest('input,textarea,select,aside,#plan') && !(/^[a-z]$/i.test(e.key) && e.target.matches('#barre input')) || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key.toLowerCase() === 'r' && suivie && suivie.humain) { e.preventDefault(); if (!e.repeat) { braque = 0; courir(partants, 'course', monde.o.tours, 1); } return; } // recommencer la même course, avec un compte à rebours court
+  if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && suivie && suivie.humain) { e.preventDefault(); if (!e.repeat && monde.piste.sauts && compte <= 0 && !enPause && !(suivie.bloque > 0)) { braque = 0; monde.repecher(suivie); } return; } // retour au dernier checkpoint : dans l'herbe, rien d'autre ne l'y ramène tant qu'elle roule
   const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t && suivie && suivie.humain) { touches.add(t); e.preventDefault(); return; }
   if (t && !enEdition() && !peint) { touches.add(t); if (t !== 'vite') { e.preventDefault(); if (!enVisite()) visiter(); } return; } // se déplacer fait passer en visite libre
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('bPause').click(); }

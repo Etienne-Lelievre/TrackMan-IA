@@ -567,7 +567,7 @@
             const i = this.libre(mi); let d = i * p.pas - abscisse(p, mi, v.x, v.z); if (d < -p.L / 2) d += p.L; v.dist += d; // la distance suit la voiture : sinon l'arrivée se déplacerait
             v.idx = i; v.x = v.px = p.x[i]; v.z = v.pz = p.z[i]; v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); v.v = v.volant = v.glisse = 0; this.asseoir(v); v.bloque = 1.5;
           } else this.eliminer(v, true);
-        } else if (v.humain && v.v < 0) v.tRepere = this.t; // la personne recule exprès : elle n'est pas bloquée
+        } else if (v.humain && Math.abs(v.v) > 1) { v.tRepere = this.t; v.repere = v.dist; } // la personne roule, où elle veut et dans n'importe quel sens : elle n'est pas bloquée
         else if (this.t - v.tRepere > (v.herbe || (v.humain && p.sauts) ? 10 : 4)) { // presque à l'arrêt depuis 4 s, ou n'avance plus vers le checkpoint
           if (o.repeche && p.sauts && v.dist - v.repere < 6) this.repecher(v);
           if (!o.repeche && v.dist - v.repere < 6) this.eliminer(v, false);
@@ -625,7 +625,7 @@
       Object.assign(v, { x: p.x[i], px: p.x[i], z: p.z[i], pz: p.z[i], y: lieu(p, i, 0)[1], py: lieu(p, i, 0)[1], vol: false, herbe: false, idx: i, dist: q.dist, v: q.v, volant: 0, glisse: 0, bloque: 1.5, repere: q.dist, tRepere: this.t });
       v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); this.asseoir(v);
     }
-    // Circuit avec sauts et raccourcis : hauteur, vol, herbe et checkpoints. Rend true si la voiture est perdue : trop loin du circuit, ou dans l'herbe sans aucun moyen de remonter.
+    // Circuit avec sauts et raccourcis : hauteur, vol, herbe et checkpoints. Rend true si la voiture est perdue : trop loin du circuit, ou dans l'herbe sans aucun moyen de remonter. La personne, elle, y va librement, sauf si tomber élimine.
     voler(v, i, e) {
       const p = this.piste; let s = p.etapes[v.etape];
       // Checkpoint : une porte, à passer dans l'ordre mais dans n'importe quel sens, d'où qu'on vienne
@@ -642,7 +642,7 @@
       if (v.herbe || s.lien && q > s.long) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
       else if (q <= s.long && e <= p.demi[v.idx] + 3) d = Math.min(s.long * p.pas, q * p.pas + abscisse(p, v.idx, v.x, v.z) - v.idx * p.pas);
       v.dist = Math.max(v.dist, v.tours * p.L + (s.de - p.depart) * p.pas + d);
-      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 || this.surLeToit(v) || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
+      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 && (!v.humain || p.strict) || this.surLeToit(v) || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
     }
     surLeToit(v) { // le toit, ou une roue retournée, touche le sol
       if (v.roues) return v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < -0.2;
