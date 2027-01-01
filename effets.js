@@ -1,0 +1,87 @@
+/* Ce que les pneus laissent derrière eux : fumée et traces en dérapage, poussière sur les sols meubles, et leur couleur qui change avec le sol.
+   Que de l'affichage : rien ici ne change la course. */
+'use strict';
+(function (G) {
+  const S = G.Sim || require('./sim.js'), HERBE = 5;
+  // Par sol, dans l'ordre de SOLS (sim.js). PNEUS : [couleur, part de cette couleur sur le pneu] ; sur la route (0), le pneu reste noir. POUSSIERE : couleur du nuage soulevé en roulant.
+  const PNEUS = [null, null, ['#a06a3c', 0.34], ['#6fc0f5', 0.2], ['#4f3820', 0.7], ['#5d8a3c', 0.2], ['#dcc08a', 0.24], ['#f0f6fa', 0.28], ['#2f9fd0', 0.12], ['#c79a5e', 0.16]];
+  const POUSSIERE = [null, null, '#d3ae86', null, null, null, '#cfae74', '#d5e0e8', null, null], FUMEE = '#e4e6e8';
+  const FONDU = 0.5; // secondes : les deux tiers du changement de couleur se font dans ce temps
+  const TRACES = 12000, GRAINS = 3000, SUIVIES = 24; // morceaux de trace et bouffées gardés ; SUIVIES : combien de voitures en laissent à la fois, à peu près. Toute une foule ferait un mur de fumée et une route noire
+  const LARGE = 0.17, PAS = 1, TROU = 8; // demi-largeur d'une trace, longueur d'un morceau, et saut au-delà duquel elle s'interrompt (m)
+  const DUREE = 25; // secondes avant qu'une trace s'efface
+
+  // Le sol sous les pneus, numéro dans SOLS : celui de la route, d'une route à part, ou l'herbe du terrain.
+  const solSous = (v, p) => { if (v.mou >= 0.5) return HERBE; const q = v.herbe ? v.annexe : p; return q && q.sols ? q.sols[v.herbe ? v.iAnnexe : v.idx] : 0; };
+  // À quel point ses pneus glissent, de 0 à 1 : en dérapage, ou, moins fort, quand le volant demande un virage bien plus serré que ce que les pneus tiennent. Les IA dérapent rarement, mais glissent ainsi dans leurs virages.
+  const derape = (v, tient) => Math.max(S.borne((Math.abs(v.glisse) - 0.06) / 0.2, 0, 1), 0.6 * S.borne((v.v * v.v / S.EMPATTEMENT * Math.tan(Math.abs(v.volant) * S.BRAQUAGE) / tient - 1.5) / 2, 0, 1));
+  // v.sale : couleur sur les pneus, déjà multipliée par sa part (4e nombre). Ainsi d'un sol à l'autre, ou vers la route, le fondu est direct.
+  const salir = (v, but, dt) => { const s = v.sale ||= new Float32Array(4), k = 1 - Math.exp(-dt / FONDU); for (let i = 0; i < 4; i++) s[i] += ((but ? but[i] : 0) - s[i]) * k; };
+
+  // Une liste qui tourne en rond dans la mémoire de la carte graphique : le plus récent remplace le plus ancien, et seul ce qui a changé est envoyé.
+  class Anneau {
+    constructor(geo, taille, sommets, champs) { this.taille = taille; this.sommets = sommets; this.i = 0; this.a = {}; for (const [k, n] of Object.entries(champs)) { const a = this.a[k] = new THREE.BufferAttribute(new Float32Array(taille * sommets * n), n); a.usage = THREE.DynamicDrawUsage; geo.setAttribute(k, a); } this.vider(); }
+    vider() { this.a.ne.array.fill(-1e9); this.de = 0; this.nb = this.taille; }
+    suivant() { const i = this.i; if (!this.nb) this.de = i; this.nb++; this.i = (i + 1) % this.taille; return i * this.sommets; }
+    envoyer() { if (!this.nb) return; const tout = this.de + this.nb > this.taille; for (const a of Object.values(this.a)) { const n = a.itemSize * this.sommets; a.updateRange.offset = tout ? 0 : this.de * n; a.updateRange.count = tout ? -1 : this.nb * n; a.needsUpdate = true; } } // nb revient à 0 une fois l'image dessinée
+  }
+
+  class Effets {
+    constructor(scene, bruit) {
+      const lin = (c, a = 1) => { const q = new THREE.Color(c); return [q.r * a, q.g * a, q.b * a, a]; };
+      this.pneus = PNEUS.map(q => q && lin(...q)); this.poussiere = POUSSIERE.map(c => c && lin(c)); this.fumee = lin(FUMEE); this.h = { value: 0 }; this.haut = { value: 1 }; this.t = 0; this.nb = 0; this.q = new THREE.Vector3(); this.P = {};
+      const gt = new THREE.BufferGeometry(), index = new Uint32Array(TRACES * 6), bord = new Float32Array(TRACES * 4); for (let i = 0; i < TRACES; i++) { index.set([0, 1, 2, 1, 3, 2].map(k => i * 4 + k), i * 6); bord.set([-1, 1, -1, 1], i * 4); }
+      gt.setIndex(new THREE.BufferAttribute(index, 1)); gt.setAttribute('bord', new THREE.BufferAttribute(bord, 1)); this.traces = new Anneau(gt, TRACES, 4, { position: 3, force: 1, ne: 1 });
+      const mt = new THREE.Mesh(gt, new THREE.ShaderMaterial({ uniforms: { h: this.h }, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+        vertexShader: `attribute float bord,force,ne;uniform float h;varying float b,f;void main(){vec4 m=viewMatrix*vec4(position,1.);b=bord;f=force*(1.-smoothstep(${(DUREE * 0.6).toFixed(1)},${DUREE.toFixed(1)},h-ne))*(1.-smoothstep(250.,600.,-m.z));gl_Position=projectionMatrix*m;}`,
+        fragmentShader: 'varying float b,f;void main(){float a=.5*f*(1.-smoothstep(.55,1.,abs(b)));if(a<.004)discard;gl_FragColor=vec4(.012,.012,.014,a);}' }));
+      const gg = new THREE.BufferGeometry(); this.grains = new Anneau(gg, GRAINS, 1, { position: 3, vitesse: 3, teinte: 4, ne: 1, vie: 1 });
+      const mg = new THREE.Points(gg, new THREE.ShaderMaterial({ uniforms: { h: this.h, haut: this.haut }, transparent: true, depthWrite: false,
+        // Une bouffée grossit, ralentit et s'efface. Sa profondeur est avancée de son rayon : elle ne se coupe pas net sur le sol.
+        vertexShader: `attribute vec3 vitesse;attribute vec4 teinte;attribute float ne,vie;uniform float h,haut;varying vec4 c;varying float g;
+          void main(){float a=(h-ne)/vie;g=fract(ne*7.31+position.x);if(a>=1.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=0.;return;}
+            vec4 m=viewMatrix*vec4(position+vitesse*vie*(1.-exp(-2.*a))*.5,1.);float r=mix(.4,1.5,sqrt(a));
+            c=vec4(teinte.rgb,teinte.a*smoothstep(0.,.06,a)*(1.-a)*(1.-a)*smoothstep(2.,6.,-m.z));
+            gl_Position=projectionMatrix*m;gl_PointSize=min(r*haut*projectionMatrix[1][1]/-m.z,600.);vec4 q=projectionMatrix*vec4(m.xy,min(m.z+r,-1.1),1.);gl_Position.z=q.z/q.w*gl_Position.w;}`,
+        fragmentShader: `varying vec4 c;varying float g;${bruit}
+          void main(){vec2 p=gl_PointCoord*2.-1.;float a=c.a*(1.-smoothstep(.1,1.,length(p)+.5*(bruit(p*2.2+g*40.)-.5)));if(a<.004)discard;gl_FragColor=vec4(c.rgb*mix(1.1,.75,gl_PointCoord.y),a);
+            #include <tonemapping_fragment>
+            #include <encodings_fragment>
+          }` }));
+      mt.onAfterRender = () => { this.traces.nb = 0; }; mg.onAfterRender = () => { this.grains.nb = 0; }; this.objets = [mt, mg]; this.objets.forEach((o, i) => { o.frustumCulled = false; o.renderOrder = 2 + i; scene.add(o); });
+    }
+    montrer(oui) { for (const o of this.objets) o.visible = oui; }
+    vider() { this.traces.vider(); this.grains.vider(); this.monde = null; }
+    avancer(vue, monde, ordre, f) { // vue : la Scene3D, qui sait où une voiture est affichée
+      const t = monde.t - (1 - f) * S.DT, dt = monde === this.monde ? Math.max(0, t - this.t) : 0, p = monde.piste; this.monde = monde; this.t = t; this.h.value += dt; this.haut.value = vue.r.domElement.height; this.montrer(true);
+      if (!dt) return; const un = 2 ** Math.max(0, Math.ceil(Math.log2(this.nb / SUIVIES))); this.nb = 0; // une voiture sur `un` laisse des traces
+      ordre.forEach((v, rang) => {
+        if (v.vol || v.mort) { v.traine = null; return; }
+        const sol = solSous(v, p), nuage = sol ? this.poussiere[sol] : this.fumee, but = !nuage || v.v < 4 ? 0 : sol ? Math.min(1, v.v / 30) : derape(v, monde.auto.adherence); salir(v, this.pneus[sol], dt);
+        v.patine = (v.patine || 0) + (but - (v.patine || 0)) * (1 - Math.exp(-dt / 0.12)); const force = nuage && v.patine > 0.04 ? v.patine : 0; // adouci : un volant qui tremble ne coupe pas la trace en morceaux
+        if (!force || dt > 0.25) { v.traine = null; return; } this.nb++; if (rang && !v.humain && v.id % un) { v.traine = null; return; }
+        this.rouler(vue, v, monde, f, dt, force, nuage, !sol);
+      });
+      this.traces.envoyer(); this.grains.envoyer();
+    }
+    rouler(vue, v, monde, f, dt, force, nuage, gomme) { // les deux roues arrière d'une voiture ; gomme : elle marque la route
+      const P = vue.place(v, f, monde, this.P), q = this.q; vue.orienter(v, v.pa + (v.a - v.pa) * f, f); const n = vue.haut, T = v.traine ||= [null, null];
+      v.bouffees = (v.bouffees || 0) + dt * (gomme ? 26 : 40) * force;
+      for (const c of [0, 1]) {
+        const [u, w] = S.ROUES[2 + c], vide = v.sol[8 + c * 4]; if (vide > 0.3) { T[c] = null; continue; }
+        q.set(-u, 0, w).applyQuaternion(vue.q); const x = P.x + q.x - n.x * vide, y = P.y + q.y - n.y * vide, z = P.z + q.z - n.z * vide; q.set(LARGE, 0, 0).applyQuaternion(vue.q);
+        if (v.bouffees >= 1 - c * 0.5) { v.bouffees -= 1 - c * 0.5; this.bouffee(v, x, y, z, n, dt, force, nuage, gomme); }
+        if (!gomme) continue;
+        const ici = [x - q.x + n.x * 0.03, y - q.y + n.y * 0.03, z - q.z + n.z * 0.03, x + q.x + n.x * 0.03, y + q.y + n.y * 0.03, z + q.z + n.z * 0.03, force], la = T[c], d = la ? Math.hypot(ici[0] - la[0], ici[1] - la[1], ici[2] - la[2]) : Infinity;
+        if (d < PAS) continue; if (d > TROU) { ici[6] = 0; T[c] = ici; continue; } // une trace commence et finit en douceur
+        const k = this.traces.suivant(), A = this.traces.a; A.position.array.set(la.slice(0, 6), k * 3); A.position.array.set(ici.slice(0, 6), k * 3 + 6); A.force.array.set([la[6], la[6], force, force], k); A.ne.array.fill(this.h.value, k, k + 4); T[c] = ici;
+      }
+    }
+    bouffee(v, x, y, z, n, dt, force, nuage, gomme) {
+      const A = this.grains.a, k = this.grains.suivant(), h = () => Math.random() - 0.5, r = Math.random() * dt, haut = gomme ? 0.9 : 1.3; // r : semées le long du chemin parcouru depuis l'image d'avant
+      A.position.array.set([x - v.ux * r + h() * 0.3 + n.x * 0.25, y - v.uy * r + n.y * 0.25, z - v.uz * r + h() * 0.3 + n.z * 0.25], k * 3); A.vitesse.array.set([v.ux * 0.12 + n.x * haut + h(), v.uy * 0.12 + n.y * haut + h() * 0.4, v.uz * 0.12 + n.z * haut + h()], k * 3);
+      A.teinte.array.set([nuage[0], nuage[1], nuage[2], (gomme ? 0.42 : 0.4) * force], k * 4); A.ne.array[k] = this.h.value; A.vie.array[k] = (gomme ? 0.9 : 1.2) * (0.8 + Math.random() * 0.5);
+    }
+  }
+  G.Effets = { Effets, solSous, derape, salir, PNEUS, POUSSIERE, FONDU }; if (typeof module !== 'undefined') module.exports = G.Effets;
+})(typeof window !== 'undefined' ? window : globalThis);
