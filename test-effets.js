@@ -11,4 +11,7 @@ const d = glisse => F.derape({ glisse, volant: 1, v: 50 }); assert.strictEqual(d
 // Petits coups de volant à fond en ligne droite, comme une IA aux touches : rien. Un coup de frein en tournant : elle dérape.
 const essai = f => { const m = new S.Monde(S.creerPiste(Array.from({ length: 14 }, (_, k) => [0, k * 30, 0]), 40, true, { ouvert: true, doux: true, sol: -1, elements: [] }), S.AUTO, [{ angles: [0], humain: true }], { duree: 99 }), v = m.voitures[0]; v.v = 40; let haut = 0; for (let k = 0; k < 75; k++) { m.pas(f(k)); haut = Math.max(haut, F.derape(v)); } assert(!v.mou && !v.mort, 'sortie de la route'); return haut; };
 assert.strictEqual(essai(k => [(k + 5) % 20 < 10 ? 1 : -1, 1]), 0, 'fumée en ligne droite'); assert(essai(k => k < 20 ? [0, 1] : [1, -1]) > 0.5, 'pas de fumée en dérapage');
+// Les deux roues arrière soufflent autant l'une que l'autre, à 30 comme à 240 images par seconde.
+for (const ips of [30, 60, 240]) { const n = [0, 0], q = { set(x) { this.x = x; this.y = this.z = 0; return this; }, applyQuaternion() { return this; } }, vue = { place: () => ({ x: 0, y: 0, z: 0 }), orienter() {}, haut: { x: 0, y: 1, z: 0 } }, v = { sol: new Float64Array(16), pa: 0, a: 0 }, moi = { q, P: {}, bouffee: (v, x) => { n[x > 0 ? 1 : 0]++; } };
+  for (let k = 0; k < 2 * ips; k++) F.Effets.prototype.rouler.call(moi, vue, v, {}, 1, 1 / ips, 1, [1, 1, 1], false); assert(n[0] > 70 && n[0] === n[1], `poussière à ${ips} images par seconde, droite et gauche : ${n}`); }
 console.log('Fumée, traces et couleur des pneus : tout va bien.');
