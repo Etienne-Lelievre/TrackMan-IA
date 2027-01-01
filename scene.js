@@ -10,6 +10,11 @@
 
   const image = c => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t; };
   const BITUME = 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);'; // le grain de la route
+  // L'herbe, la même dans le stade et dehors : damier de tonte de 16 m, fondu au loin quand une case fait moins d'un pixel (sinon il scintille), et brins de près.
+  const HERBE = '#5f8f3c', TONTE = `
+        vec2 c=q/16.,t=step(.5,fract(c*.5)),w=fwidth(c);float damier=mix(abs(t.x-t.y),.5,smoothstep(.5,1.2,max(w.x,w.y)));
+        diffuseColor.rgb*=mix(.84,1.08,damier)*(.8+.28*bruit(q*.021)+.16*bruit(q*.11)+pres*.5*(bruit(q*vec2(5.,2.2))*.6+bruit(q*13.)*.4-.5));
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.22,1.06,.72),smoothstep(.45,.9,bruit(q*.013+4.))*.5);`;
   const BRUIT = `float hach(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
     float bruit(vec2 p){
 #ifdef LEGER
@@ -19,12 +24,13 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
   let leger = false; // le mode performance, voir alleger()
   const PROFIL = [[0.3, 0], [0.42, S.BARRIERE.haut - 0.12], [0.55, S.BARRIERE.haut], [1.48, S.BARRIERE.haut], [1.6, S.BARRIERE.haut - 0.12], [1.6, 0]]; // coupe d'une barrière : distance au bord de la route, hauteur
   // Ajoute du grain à une matière d'après la position dans le monde ; code : GLSL qui modifie diffuseColor.
+  // oeil : la caméra, tirée de viewMatrix, car three.js ne remplit pas cameraPosition pour les matières Lambert et Basic.
   function grain(mat, cle, code, uni = {}) {
     mat.customProgramCacheKey = () => cle + (leger ? '-leger' : '');
     mat.onBeforeCompile = s => {
       Object.assign(s.uniforms, uni);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde=(modelMatrix*vec4(transformed,1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (leger ? '#define LEGER\n' : '') + 'varying vec3 vMonde;\n' + Object.keys(uni).map(k => `uniform vec4 ${k};`).join('') + BRUIT).replace('#include <color_fragment>', `#include <color_fragment>\n{vec2 q=vMonde.xz;float pres=1.-smoothstep(40.,220.,distance(cameraPosition,vMonde));${code}}`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (leger ? '#define LEGER\n' : '') + 'varying vec3 vMonde;\n' + Object.keys(uni).map(k => `uniform vec4 ${k};`).join('') + BRUIT).replace('#include <color_fragment>', `#include <color_fragment>\n{vec2 q=vMonde.xz;vec3 oeil=-viewMatrix[3].xyz*mat3(viewMatrix);float pres=1.-smoothstep(40.,220.,distance(oeil,vMonde));${code}}`);
     };
     return mat;
   }
@@ -33,7 +39,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
   const PLAQUES = { turbo: '#f25500', super: '#c4101e', reacteur: '#0b7f93', moteur: '#2b343c', freins: '#a8326b', volant: '#5d3a9b', regule: '#1d5fb8', ralenti: '#8a6410', reinit: '#1f7d3c' }, GENRES = Object.keys(PLAQUES), JAUNE = '#f0ae10', BETON = '#c2c5c3', BLEU = '#1769c2';
   const SOLS = [null, null, '#9c6a3c', '#c4e9f7', '#4a3a26', '#4f8a3a', '#d8bd85', '#eef3f6', '#2f86b5', '#b98a54'];
 
-  const TROUEE = 'if(vise.w>0.){vec3 d=vise.xyz-cameraPosition,r=vMonde-cameraPosition;float L=length(d),t=dot(r,d)/L;if(t<L-2.&&length(r-d/L*t)<vise.w*(.97+.06*hach(gl_FragCoord.xy)))discard;}'; // ce qui se met entre la caméra et la voiture suivie s'efface, voir vise
+  const TROUEE = 'if(vise.w>0.){vec3 d=vise.xyz-oeil,r=vMonde-oeil;float L=length(d),t=dot(r,d)/L;if(t<L-2.&&length(r-d/L*t)<vise.w*(.97+.06*hach(gl_FragCoord.xy)))discard;}'; // ce qui se met entre la caméra et la voiture suivie s'efface, voir vise
   const COUL_CUBES = ['#17804a', '#e9edee', '#262c32', '#d42a22', '#1769c2', '#f0ae10', '#d8bd85']; // la couleur c d'un bloc
 
   /* ---------- Outils de géométrie ---------- */
@@ -434,12 +440,9 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const N = tour.length, arc = [0]; for (let i = 0; i < N; i++) { const q = tour[(i + 1) % N]; arc.push(arc[i] + Math.hypot(q[0] - tour[i][0], q[1] - tour[i][1])); }
       const T = arc[N];
       const disque = (d, y, mat) => { const s = new THREE.Shape(tour.map(p => new THREE.Vector2(p[0] + p[2] * d, -(p[1] + p[3] * d)))), m = new THREE.Mesh(new THREE.ShapeGeometry(s), mat); m.rotation.x = -Math.PI / 2; m.position.y = y0 + y; m.receiveShadow = true; G.add(m); };
-      // Pelouse, au même niveau que la route la plus basse : le décalage de profondeur (polygonOffset) laisse la route gagner sans la surélever. Damier de tonte de 16 m, brins de près, et l'ombre que le toit jette sur le terrain
+      // Pelouse, au même niveau que la route la plus basse : le décalage de profondeur (polygonOffset) laisse la route gagner sans la surélever. L'herbe, et l'ombre que le toit jette sur le terrain
       const o = 82 / SOLEIL.y;
-      disque(0.5, 0, grain(new THREE.MeshLambertMaterial({ color: '#5f8f3c', polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }), 'pelouse', `
-        vec2 c=q/16.;vec2 w=fwidth(c)+.02;vec2 t=smoothstep(vec2(0.),w,abs(fract(c)-.5)*2.)*.0+step(.5,fract(c*.5));float damier=abs(t.x-t.y);
-        diffuseColor.rgb*=mix(.84,1.08,damier)*(.8+.28*bruit(q*.021)+.16*bruit(q*.11)+pres*.5*(bruit(q*vec2(5.,2.2))*.6+bruit(q*13.)*.4-.5));
-        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.22,1.06,.72),smoothstep(.45,.9,bruit(q*.013+4.))*.5);
+      disque(0.5, 0, grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }), 'pelouse', TONTE + `
         vec2 e=abs(q-toit.xy-ombre.xy)-(toit.zw-ombre.z);float sd=length(max(e,0.))+min(max(e.x,e.y),0.)-ombre.z;diffuseColor.rgb*=mix(vec3(1.),vec3(.3,.37,.5),smoothstep(-2.,2.,sd));`,
         { toit: { value: new THREE.Vector4(cx, cz, A + 40, B + 40) }, ombre: { value: new THREE.Vector4(-SOLEIL.x * o, -SOLEIL.z * o, R + 40, 0) } }));
       // Anneau entre deux points du profil [recul, hauteur, lumière] ; un motif de lu mètres sur lv mètres
@@ -492,8 +495,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const cadre = new THREE.MeshLambertMaterial({ color: '#222b31' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, fog: false, toneMapped: false });
       for (const [x, z, a] of [[cx, cz - B - 36, 0], [cx, cz + B + 36, Math.PI], [cx - A - 36, cz, Math.PI / 2], [cx + A + 36, cz, -Math.PI / 2]]) { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(92, 40, 3), cadre), d = new THREE.Mesh(new THREE.PlaneGeometry(89, 38), dalle); d.position.z = 1.6; g.add(f, d); g.position.set(x, y0 + 59, z); g.rotation.y = a; G.add(g); }
       this.tableau(...(this.lignesEcran || ['IA CIRCUIT', '']));
-      // Dehors : de l'herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
-      const pre = new THREE.Mesh(new THREE.CircleGeometry(4500, 64), grain(new THREE.MeshLambertMaterial({ color: '#7d9455', polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', 'diffuseColor.rgb*=.62+.42*bruit(q*.006)+.3*bruit(q*.03)+.14*bruit(q*.2);diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.35,1.12,.7),smoothstep(.5,.8,bruit(q*.004+9.)));'));
+      // Dehors : la même herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
+      const pre = new THREE.Mesh(new THREE.CircleGeometry(4500, 64), grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', TONTE));
       pre.rotation.x = -Math.PI / 2; pre.position.set(cx, y0 - 0.6, cz); G.add(pre);
     }
     tableau(haut, bas) {
