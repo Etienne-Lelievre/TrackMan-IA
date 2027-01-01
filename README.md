@@ -43,3 +43,5 @@ node test-sim.js 20 300 0.35 1 0 touches     # le même, conduit aux touches
 ## Modifier le site
 
 Chaque changement passe par une pull request. Une fois fusionnée dans `main`, le site se met à jour tout seul en quelques minutes.
+
+La version affichée au-dessus du titre (`#version` dans `index.html`) s'écrit `v.1.N`, où N est le numéro de la pull request : chaque pull request la met à jour.
