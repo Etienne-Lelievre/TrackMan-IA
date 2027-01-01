@@ -172,9 +172,9 @@ function verifierRecord() {
   const vieux = E.record; oublierTemps(); E.record = vieux; E.records = null; retrouver([c]);
   noter(`L'ancien record, ${sec(vieux)}, n'est plus possible avec les règles actuelles du site.` + (E.record ? ' Nouveau record : ' + sec(E.record) : '')); sauver();
 }
-// La conduite a changé (3 : dérapage au frein, 4 : dérapage progressif, 5 : nouveau moteur physique) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
-const PHYSIQUE = 5;
-function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; if (E.gen < 2) return; noter('Nouveau moteur physique : les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
+// La conduite a changé (3 : dérapage au frein, 4 : dérapage progressif, 5 : nouveau moteur physique, 6 : la voiture décolle aussi sans les sauts) : les temps d'avant ne se comparent plus. Les cerveaux restent, et l'ancien record est noté au journal.
+const PHYSIQUE = 6;
+function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; if (E.gen < 2) return; noter('La conduite a changé : les voitures décollent quand elles vont trop vite. Les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
 const oublierTemps = () => { E.record = 0; E.raccourci = false; E.records = []; E.champion = null; E.hist.forEach(h => { h[3] = 0; }); };
 // « Percuter un obstacle » à fond : le premier choc élimine la voiture. Elle ne perd en plus que 50 points : essayé avec 500, les IA apprennent surtout à s'arrêter avant l'obstacle.
 const FATAL = 500, fatal = () => E.regles.choc >= FATAL;
@@ -488,7 +488,7 @@ const PLAQUES = Vue3D.PLAQUES, OBJETS = {
   depart: ['Départ', '#0f7a35', 11, 'Glisse-le le long de la route. Les voitures partent d\'ici, vers l\'arrivée.'], arrivee: ['Arrivée', '#d42a22', 11, 'Glisse-la le long de la route. Posée avant le départ, elle change le sens de la course.'],
   cp: ['Checkpoint', '#1769c2', 11], bloc: ['Bloc', '#d42a22', 4, 'Le toucher fait perdre la voiture. En mode sauts, on peut passer par-dessus.'],
   turbo: ['Turbo', PLAQUES.turbo, 0.6, 'Il pousse la voiture là où il pointe.'], super: ['Super turbo', PLAQUES.super, 0.6, 'Comme le turbo, en beaucoup plus fort.'],
-  reacteur: ['Réacteur', PLAQUES.reacteur, 0.6, 'Pendant 4 s la voiture pèse trois fois moins lourd en l\'air : ses sauts vont bien plus loin. Pris à contresens, il l\'écrase au sol. Il ne sert que si « Sauts et raccourcis » est coché.'],
+  reacteur: ['Réacteur', PLAQUES.reacteur, 0.6, 'Pendant 4 s la voiture pèse trois fois moins lourd en l\'air : ses sauts vont bien plus loin. Pris à contresens, il l\'écrase au sol.'],
   moteur: ['Moteur coupé', PLAQUES.moteur, 0.6, 'Plus d\'accélérateur pendant 2,5 s : la voiture roule sur son élan.'], freins: ['Plus de freins', PLAQUES.freins, 0.6, 'Impossible de freiner pendant 5 s.'],
   volant: ['Plus de direction', PLAQUES.volant, 0.6, 'La voiture va tout droit pendant 1 s.'], regule: ['Vitesse bloquée', PLAQUES.regule, 0.6, 'La voiture garde la vitesse qu\'elle a pendant 3 s, même si elle freine.'],
   ralenti: ['Ralenti', PLAQUES.ralenti, 0.6, 'La vitesse maximale est divisée par deux pendant 2 s.'], reinit: ['Remise à zéro', PLAQUES.reinit, 0.6, 'Elle annule l\'effet des autres plaques, sauf celui des turbos.'],
