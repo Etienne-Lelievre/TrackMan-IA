@@ -6,7 +6,7 @@
   // Par sol, dans l'ordre de SOLS (sim.js). PNEUS : [couleur, part de cette couleur sur le pneu] ; sur la route (0), le pneu reste noir. POUSSIERE : couleur du nuage soulevé en roulant.
   const PNEUS = [null, null, ['#a06a3c', 0.34], ['#6fc0f5', 0.2], ['#4f3820', 0.7], ['#5d8a3c', 0.2], ['#dcc08a', 0.24], ['#f0f6fa', 0.28], ['#2f9fd0', 0.12], ['#c79a5e', 0.16]];
   const POUSSIERE = [null, null, '#d3ae86', null, null, null, '#cfae74', '#d5e0e8', null, null], FUMEE = '#e4e6e8';
-  const FONDU = 0.5; // secondes : les deux tiers du changement de couleur se font dans ce temps
+  const FONDU = 0.5, FONDU_AIR = 1.25; // secondes : les deux tiers du changement de couleur se font dans ce temps. En l'air, les pneus redeviennent noirs plus lentement que sur la route
   const TRACES = 12000, GRAINS = 3000, SUIVIES = 24; // morceaux de trace et bouffées gardés ; SUIVIES : combien de voitures en laissent à la fois, à peu près. Toute une foule ferait un mur de fumée et une route noire
   const LARGE = 0.17, PAS = 1, TROU = 8; // demi-largeur d'une trace, longueur d'un morceau, et saut au-delà duquel elle s'interrompt (m)
   const DUREE = 25; // secondes avant qu'une trace s'efface
@@ -16,7 +16,7 @@
   // De 0 (elle roule droit, ou tourne sans glisser) à 1 (en plein dérapage) : l'angle entre son nez et là où elle va, de 3 à 9 degrés (un dérapage pris à 150 km/h monte à 8). Le volant ne compte pas : aux touches il est toujours à fond, même presque en ligne droite.
   const derape = v => S.borne((Math.abs(v.glisse) - 0.05) / 0.1, 0, 1);
   // v.sale : couleur sur les pneus, déjà multipliée par sa part (4e nombre). Ainsi d'un sol à l'autre, ou vers la route, le fondu est direct.
-  const salir = (v, but, dt) => { const s = v.sale ||= new Float32Array(4), k = 1 - Math.exp(-dt / FONDU); for (let i = 0; i < 4; i++) s[i] += ((but ? but[i] : 0) - s[i]) * k; };
+  const salir = (v, but, dt, fondu = FONDU) => { const s = v.sale ||= new Float32Array(4), k = 1 - Math.exp(-dt / fondu); for (let i = 0; i < 4; i++) s[i] += ((but ? but[i] : 0) - s[i]) * k; };
 
   // Une liste qui tourne en rond dans la mémoire de la carte graphique : le plus récent remplace le plus ancien, et seul ce qui a changé est envoyé.
   class Anneau {
@@ -56,7 +56,7 @@
       const t = monde.t - (1 - f) * S.DT, dt = monde === this.monde ? Math.max(0, t - this.t) : 0, p = monde.piste; this.monde = monde; this.t = t; this.h.value += dt; this.haut.value = vue.r.domElement.height; this.montrer(true);
       if (!dt) return; const un = 2 ** Math.max(0, Math.ceil(Math.log2(this.nb / SUIVIES))); this.nb = 0; // une voiture sur `un` laisse des traces
       ordre.forEach((v, rang) => {
-        if (v.vol || v.mort) { v.traine = null; return; }
+        if (v.vol || v.mort) { if (!v.mort) salir(v, null, dt, FONDU_AIR); v.traine = null; return; }
         const sol = solSous(v, p), nuage = sol ? this.poussiere[sol] : this.fumee, but = !nuage || v.v < 4 ? 0 : sol ? Math.min(1, v.v / 30) : derape(v); salir(v, this.pneus[sol], dt);
         v.patine = (v.patine || 0) + (but - (v.patine || 0)) * (1 - Math.exp(-dt / 0.12)); const force = nuage && v.patine > 0.04 ? v.patine : 0; // adouci : elles naissent et s'éteignent peu à peu
         if (!force || dt > 0.25) { v.traine = null; return; } this.nb++; if (rang && !v.humain && v.id % un) { v.traine = null; return; }
