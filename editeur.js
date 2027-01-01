@@ -4,7 +4,7 @@
 'use strict';
 (function (G) {
   const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 1500, HAUT = 80, DEVERS = 90, BOSSE = 2.5;
-  const r1 = x => Math.round(x * 10) / 10;
+  const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100; // r2 : un lot avance par quarts de mètre, ses routes ne doivent pas se décaler de ses blocs
   const point = (x, z, h = 0, sol = 0, devers = 0, largeur = 0, genre) => [r1(borne(x, -LIMITE, LIMITE)), r1(borne(z, -LIMITE, LIMITE)), r1(borne(h, 0, HAUT)), sol, devers, largeur, ...(genre || [])];
   // Le genre d'une route : [barrières, bosse au milieu], ou rien pour une route simple.
   const genre = q => q[6] || q[7] ? [q[6] ? 1 : 0, borne(q[7] || 0, 0, BOSSE)] : [], avecGenre = (q, g) => { const n = q.slice(0, 6); while (n.length < 6) n.push(0); return [...n, ...genre([...n, ...g])]; };
@@ -26,13 +26,14 @@
     .map(q => ({ t: q.t, u: q.u, ...(TOURNE[q.t] && +q.a ? { a: angle180(+q.a) } : {}), ...(HAUTS[q.t] ? { h: nombre(q.h, HAUTS[q.t]) } : {}), ...(VITESSES[q.t] ? { v: nombre(q.v, VITESSES[q.t]) } : {}), e: LIGNES[q.t] ? 0 : borne(+q.e || 0, ...(S.DEHORS[q.t] ? [-ECART, ECART] : [-20, 20])), l: LIGNES[q.t] ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
 
   /* ---------- Blocs cubiques ---------- */
-  // Leur taille d'origine : [selon x, selon z, hauteur, couleur]. Ils s'alignent tous les PAS mètres ; les hauteurs, tous les mètres.
-  const CUBES = { tour: [24, 24, 24, 0], treillis: [8, 8, 24, 2], dalle: [32, 16, 4, 2], plateau: [40, 40, 4, 0], ile: [40, 40, 4, 0], bassin: [40, 40, 1, 1], cube: [8, 8, 8, 4] }, PAS = 4, MAX_CUBES = 300, COULEURS = 7, COTE = 200;
-  const surPas = v => Math.round(v / PAS) * PAS;
+  // Leur taille d'origine : [selon x, selon z, hauteur, couleur]. Leur taille va de PAS en PAS mètres, leur place de FIN en FIN (un quart de mètre : les sommes tombent juste, deux bords collés sont égaux) ; les hauteurs, tous les mètres.
+  const CUBES = { tour: [24, 24, 24, 0], treillis: [8, 8, 24, 2], dalle: [32, 16, 4, 2], plateau: [40, 40, 4, 0], ile: [40, 40, 4, 0], bassin: [40, 40, 1, 1], cube: [8, 8, 8, 4] }, PAS = 4, FIN = 0.25, MAX_CUBES = 300, COULEURS = 7, COTE = 200;
+  const surPas = (v, pas = PAS) => Math.round(v / pas) * pas;
   const lireCubes = l => (Array.isArray(l) ? l : []).filter(q => q && Object.hasOwn(CUBES, q.t) && Number.isFinite(q.x) && Number.isFinite(q.z)).slice(0, MAX_CUBES).map(q => { const [l, p, h, c] = CUBES[q.t], n = (v, d, a, b) => nombre(v, [d, a, b]), L = Math.max(PAS, surPas(n(q.l, l, PAS, COTE))), W = Math.max(PAS, surPas(n(q.p, p, PAS, COTE)));
-    return { t: q.t, x: borne(surPas(q.x), -LIMITE, LIMITE - L), z: borne(surPas(q.z), -LIMITE, LIMITE - W), y: Math.round(n(q.y, 0, 0, HAUT)), l: L, p: W, h: q.t === 'bassin' ? 1 : Math.round(n(q.h, h, 1, HAUT)), c: Math.round(n(q.c, c, 0, COULEURS - 1)) }; });
+    return { t: q.t, x: borne(surPas(q.x, FIN), -LIMITE, LIMITE - L), z: borne(surPas(q.z, FIN), -LIMITE, LIMITE - W), y: Math.round(n(q.y, 0, 0, HAUT)), l: L, p: W, h: q.t === 'bassin' ? 1 : Math.round(n(q.h, h, 1, HAUT)), c: Math.round(n(q.c, c, 0, COULEURS - 1)) }; });
   /* Où va le bloc q quand on le vise ? oeil et dir : le regard ; autres : les blocs déjà là ; y : sa hauteur s'il n'en touche aucun.
-     Sur le dessus d'un bloc, il se pose dessus ; contre un côté, il se colle à côté, au même niveau. S'il en chevauche un de même dessus, il se range contre lui. */
+     Sur le dessus d'un bloc, il se pose dessus ; contre un côté, il se colle à côté, au même niveau. S'il en chevauche un de même dessus, il se range contre lui.
+     pas : sa place va de pas en pas ; colle : à moins de colle mètres d'un bord voisin il s'y colle, 0 : jamais ; vus : les blocs où le regard s'arrête. */
   function viserCube(cubes, oeil, dir) { // le premier bloc sur le regard : { n, d (distance), axe (0 x, 1 y, 2 z), sens }
     let m = null; cubes.forEach((q, n) => {
       const a = [q.x, q.y, q.z], b = [q.x + q.l, q.y + (S.CUBES[q.t].bas ?? q.h), q.z + q.p]; let t0 = 0, t1 = Infinity, axe = 1;
@@ -40,15 +41,23 @@
       if (t0 > 0 && t0 <= t1 && (!m || t0 < m.d)) m = { n, d: t0, axe, sens: dir[axe] < 0 ? 1 : -1 };
     }); return m;
   }
-  function ranger(r, cubes) { // contre le bloc de même dessus le plus proche, aligné sur lui s'il l'est presque ; r lui-même s'il ne gêne personne ou si tout est pris alentour. Un bassin se colle aussi à celui qu'il touche presque
-    const eau = q => q.t === 'bassin', jeu = Math.min(8, r.l / 4, r.p / 4), l = cubes.filter(c => eau(c) === eau(r) && c.y + c.h === r.y + r.h), sur = (q, m) => l.some(c => q.x < c.x + c.l + m && c.x < q.x + q.l + m && q.z < c.z + c.p + m && c.z < q.z + q.p + m), libre = q => q.x >= -LIMITE && q.z >= -LIMITE && q.x + q.l <= LIMITE && q.z + q.p <= LIMITE && !sur(q, 0);
-    if (!sur(r, eau(r) ? jeu + 1 : 0)) return r;
+  const porte = (q, cubes) => cubes.some(c => c.y + c.h === q.y && c.x < q.x + q.l && c.x + c.l > q.x && c.z < q.z + q.p && c.z + c.p > q.z); // q est-il posé sur l'un d'eux ?
+  function aimanter(l, cubes, m) { // le petit déplacement qui colle ou aligne un des blocs l sur un voisin à moins de m mètres : { x, z }
+    const r = { x: 0, z: 0 }; if (!m) return r; const d = { x: Infinity, z: Infinity };
+    for (const q of l) for (const c of cubes) if (q.x <= c.x + c.l + m && c.x <= q.x + q.l + m && q.z <= c.z + c.p + m && c.z <= q.z + q.p + m && q.y <= c.y + c.h && c.y <= q.y + q.h) for (const [k, t] of [['x', 'l'], ['z', 'p']]) for (const v of [c[k] - q[k], c[k] + c[t] - q[k], c[k] - q[k] - q[t], c[k] + c[t] - q[k] - q[t]]) if (Math.abs(v) <= m && Math.abs(v) < d[k]) { d[k] = Math.abs(v); r[k] = v; }
+    return r;
+  }
+  function ranger(r, cubes, colle) { // contre le bloc de même dessus le plus proche, aligné sur lui s'il l'est presque ; r lui-même s'il ne gêne personne ou si tout est pris alentour. Un bassin se colle aussi à celui qu'il touche presque
+    const eau = q => q.t === 'bassin', jeu = eau(r) && colle ? Math.min(8, r.l / 4, r.p / 4) : colle, l = cubes.filter(c => eau(c) === eau(r) && c.y + c.h === r.y + r.h), sur = (q, m) => l.some(c => q.x < c.x + c.l + m && c.x < q.x + q.l + m && q.z < c.z + c.p + m && c.z < q.z + q.p + m), libre = q => q.x >= -LIMITE && q.z >= -LIMITE && q.x + q.l <= LIMITE && q.z + q.p <= LIMITE && !sur(q, 0);
+    if (!sur(r, eau(r) && colle ? jeu + 1 : 0)) return r;
     const cale = (v, t, a, u) => [a, a + u - t].find(w => Math.abs(w - v) <= jeu) ?? v, loin = q => Math.hypot(q.x - r.x, q.z - r.z);
     return l.flatMap(c => [...[c.x - r.l, c.x + c.l].map(x => ({ ...r, x, z: cale(r.z, r.p, c.z, c.p) })), ...[c.z - r.p, c.z + c.p].map(z => ({ ...r, z, x: cale(r.x, r.l, c.x, c.l) }))].filter(q => (q.x < c.x + c.l && c.x < q.x + q.l) !== (q.z < c.z + c.p && c.z < q.z + q.p))).filter(q => loin(q) <= 2 * Math.max(r.l, r.p) && libre(q)).sort((a, b) => loin(a) - loin(b))[0] || r;
   }
-  const placerCube = (q, cubes, ...vue) => ranger(viserPlace(q, cubes, ...vue), cubes);
-  function viserPlace(q, cubes, oeil, dir, y = 0) {
-    const v = viserCube(cubes, oeil, dir), au = d => oeil.map((o, j) => o + dir[j] * d), pose = (x, z, y) => ({ ...q, x: borne(surPas(x - q.l / 2), -LIMITE, LIMITE - q.l), z: borne(surPas(z - q.p / 2), -LIMITE, LIMITE - q.p), y: borne(y, 0, HAUT) });
+  function placerCube(q, cubes, oeil, dir, y = 0, { pas = FIN, colle = 0.5, vus = cubes } = {}) {
+    const r = viserPlace(q, vus, oeil, dir, y, pas), d = aimanter([r], cubes, colle); return ranger({ ...r, x: borne(r.x + d.x, -LIMITE, LIMITE - r.l), z: borne(r.z + d.z, -LIMITE, LIMITE - r.p) }, cubes, colle);
+  }
+  function viserPlace(q, cubes, oeil, dir, y, pas) {
+    const v = viserCube(cubes, oeil, dir), au = d => oeil.map((o, j) => o + dir[j] * d), pose = (x, z, y) => ({ ...q, x: borne(surPas(x - q.l / 2, pas), -LIMITE, LIMITE - q.l), z: borne(surPas(z - q.p / 2, pas), -LIMITE, LIMITE - q.p), y: borne(y, 0, HAUT) });
     if (!v) { const d = (y - oeil[1]) / Math.min(-0.02, dir[1]), [x, , z] = au(d); return pose(x, z, y); }
     const c = cubes[v.n], [x, , z] = au(v.d); if (v.axe === 1) return pose(x, z, v.sens > 0 ? c.y + (c.t === 'bassin' ? 0 : c.h) : Math.max(0, c.y - q.h));
     const r = pose(x, z, c.y); if (v.axe) r.z = v.sens > 0 ? c.z + c.p : c.z - q.p; else r.x = v.sens > 0 ? c.x + c.l : c.x - q.l; return r;
@@ -468,11 +477,11 @@
     const entieres = new Set(lot.routes.map(n => routeDe(c, n))), C = new Set(lot.cubes), Z = new Set(lot.zones), K = new Set(lot.points), t = (tour % 4 + 4) % 4, co = [1, 0, -1, 0][t], si = [0, 1, 0, -1][t];
     const [x0, z0, x1, z1] = etendueLot(c, lot), cx = surPas((x0 + x1) / 2), cz = surPas((z0 + z1) / 2), f = (a, b) => [cx + x + (a - cx) * co - (b - cz) * si, cz + z + (a - cx) * si + (b - cz) * co]; // autour d'un coin de la grille : les blocs y restent
     const H = [...[...entieres].flatMap(F => F.points), ...lot.points.map(i => c.points[i])].map(q => q[2] || 0).concat(lot.cubes.map(i => c.cubes[i].y)); if (H.length) h = borne(h, -Math.min(...H), HAUT - Math.max(...H));
-    const dehors = (a, b) => { if (Math.abs(a) > LIMITE || Math.abs(b) > LIMITE) throw new Error('ces pièces sortiraient du terrain'); }, pt = q => { const n = q.slice(), [a, b] = f(q[0], q[1]); dehors(a, b); n[0] = r1(a); n[1] = r1(b); if (h) n[2] = r1((q[2] || 0) + h); return n; };
+    const dehors = (a, b) => { if (Math.abs(a) > LIMITE || Math.abs(b) > LIMITE) throw new Error('ces pièces sortiraient du terrain'); }, pt = q => { const n = q.slice(), [a, b] = f(q[0], q[1]); dehors(a, b); n[0] = r2(a); n[1] = r2(b); if (h) n[2] = r1((q[2] || 0) + h); return n; };
     const route = P => { const Q = P.map(pt), z = Q[Q.length - 1]; caps.set(z[0] + ',' + z[1], capFinal(P) - t * Math.PI / 2); return Q; };
     const r = { points: entieres.has(c) ? route(c.points) : K.size ? c.points.map((q, i) => K.has(i) ? pt(q) : q) : c.points, libres: c.libres.map(F => entieres.has(F) ? { ...F, points: route(F.points), c0: F.c0 - t * Math.PI / 2, c1: F.c1 - t * Math.PI / 2 } : F) };
     const monte = h - (h ? auSol({ ...c, ...r }) - auSol(c) : 0); // l'herbe suit la route la plus basse, et la hauteur d'un bloc part de l'herbe
-    r.cubes = c.cubes.map((q, i) => { if (!C.has(i)) return q; const [a, b] = f(q.x + q.l / 2, q.z + q.p / 2), [l, p] = t & 1 ? [q.p, q.l] : [q.l, q.p]; dehors(a - l / 2, b - p / 2); dehors(a + l / 2, b + p / 2); return { ...q, x: surPas(a - l / 2), z: surPas(b - p / 2), l, p, y: Math.round(borne(q.y + monte, 0, HAUT)) }; });
+    r.cubes = c.cubes.map((q, i) => { if (!C.has(i)) return q; const [a, b] = f(q.x + q.l / 2, q.z + q.p / 2), [l, p] = t & 1 ? [q.p, q.l] : [q.l, q.p]; dehors(a - l / 2, b - p / 2); dehors(a + l / 2, b + p / 2); return { ...q, x: surPas(a - l / 2, FIN), z: surPas(b - p / 2, FIN), l, p, y: Math.round(borne(q.y + monte, 0, HAUT)) }; });
     r.zones = (c.zones || []).map((q, i) => { if (!Z.has(i)) return q; const [a, b] = f(q.x, q.z); return { ...q, x: a, z: b, ...(q.y === undefined ? {} : { y: q.y + h }) }; }); r.objets = (lot.objets || []).map(q => f(q.x, q.z)); return r;
   }
   /* Le bout de la route F entre les points de, a (compris), comme un morceau à part, avec ce qui est posé dessus. Sur une boucle, de peut être après a. p : la piste de F ; l : ses objets. */
@@ -570,6 +579,6 @@
     return m;
   }
 
-  G.Editeur = { routeActive, etendueLot, bougerLot, extraireLot, poserLot, CUBES, PAS, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
+  G.Editeur = { routeActive, etendueLot, bougerLot, extraireLot, poserLot, CUBES, PAS, FIN, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, porte, aimanter, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);
