@@ -232,13 +232,13 @@ function zero() { pop = neufs(E.pop); Object.assign(E, { gen: 1, temps: 0, hist:
 
 /* ---------- Courses ---------- */
 const TEINTES = ['#f0431e', '#1769c2', '#ffc81e', '#1fa84b', '#8b3fc0', '#ff8fb0', '#0aa6a6', '#ffffff', '#10222e', '#ff8a1f'];
-function courir(liste, quoi, n = E.tours) {
+function courir(liste, quoi, n = E.tours, attente = 3) {
   const piste = pisteIA(); if (!Ed.pret(piste)) return annoncer('Circuit pas fini. ' + PAS_FINI, 5);
   mode = quoi; partants = liste; const tours = piste.ouvert ? 1 : n; // d'un départ à une arrivée : une seule fois
   const dMax = Math.max(60, piste.L / 5 * tours);
   monde = new S.Monde(piste, E.auto, liste.map(p => p.cerveau), quoi === 'course' ? { course: true, tours, repeche: true, duree: dMax * 1.5, piloter: null } : { course: true, tours: 1, duree: S.dureeAuto(piste) });
   monde.voitures.forEach((v, i) => { v.nom = liste[i].nom; v.teinte = new THREE.Color(TEINTES[i % 10]); v.css = TEINTES[i % 10]; });
-  ordre = null; suivie = monde.voitures.find(v => v.humain) || null; if (suivie && enVisite()) { $('camera').value = 'tete'; $('camera').onchange(); } acc = 0; compte = quoi === 'course' ? 3 : 1; pause(false); choisirVitesse(1); onglet(null);
+  ordre = null; suivie = monde.voitures.find(v => v.humain) || null; if (suivie && enVisite()) { $('camera').value = 'tete'; $('camera').onchange(); } acc = 0; compte = quoi === 'course' ? attente : 1; pause(false); choisirVitesse(1); onglet(null);
   $('bRetour').hidden = false; $('podium').hidden = false; $('etiquettes').replaceChildren(...monde.voitures.map(v => { const b = el('b', { textContent: v.nom }); v.tag = b; return b; }));
   $('lGen').textContent = quoi === 'course' ? 'Course' : 'Progrès'; scene.vue.pret = false; scene.tableau(quoi === 'course' ? 'COURSE' : 'LES PROGRÈS', quoi === 'course' ? tours + (tours > 1 ? ' tours' : ' tour') : 'Génération par génération');
 }
@@ -1311,6 +1311,7 @@ addEventListener('keydown', e => {
     const t = e.key.toLowerCase(), refait = t === 'y' || t === 'z' && e.shiftKey; if (refait || t === 'z') { e.preventDefault(); return $(peint ? 'bZAnnuler' : refait ? 'bRefaire' : 'bAnnuler').click(); }
   }
   if (e.target.closest('input,textarea,select,aside,#plan') && !(/^[a-z]$/i.test(e.key) && e.target.matches('#barre input')) || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key.toLowerCase() === 'r' && suivie && suivie.humain) { e.preventDefault(); if (!e.repeat) { braque = 0; courir(partants, 'course', monde.o.tours, 1); } return; } // recommencer la même course, avec un compte à rebours court
   const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t && suivie && suivie.humain) { touches.add(t); e.preventDefault(); return; }
   if (t && !enEdition() && !peint) { touches.add(t); if (t !== 'vite') { e.preventDefault(); if (!enVisite()) visiter(); } return; } // se déplacer fait passer en visite libre
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('bPause').click(); }
