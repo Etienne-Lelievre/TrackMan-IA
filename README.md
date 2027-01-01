@@ -20,13 +20,13 @@ Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraîn
 | `scene.js` | La 3D : stade, circuit, voitures |
 | `effets.js` | Fumée, traces de pneus, poussière et couleur des pneus selon le sol |
 | `app.js` | L'interface : apprentissage, éditeur, réglages, courses |
-| `ouvrier.js` | La vitesse Turbo : les générations calculées sur les autres cœurs du processeur |
+| `ouvrier.js` | Les vitesses Max+ et Turbo, à cocher dans l'onglet IA : les générations calculées sur les autres cœurs du processeur |
 | `sauvegarde.js` | Le fichier d'export et sa relecture |
 | `three.min.js`, `GLTFLoader.js` | [three.js](https://threejs.org), licence MIT |
 
 ## Essayer et vérifier
 
-Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. La vitesse Turbo demande en plus un petit serveur local, par exemple `python3 -m http.server`. Avec Node :
+Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Les vitesses Max+ et Turbo demandent en plus un petit serveur local, par exemple `python3 -m http.server`. Avec Node :
 
 ```
 node test-sauvegarde.js     # l'export se relit à l'identique
