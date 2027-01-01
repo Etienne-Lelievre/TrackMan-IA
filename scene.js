@@ -163,28 +163,33 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new V3(); this.haut = new V3(); this.nez = new V3(); this.rot = new THREE.Matrix4(); this.un = new V3(1, 1, 1); this.c = new THREE.Color();
       this.effets = new Effets.Effets(s, BRUIT); this.alleger(!!perf); this.modele(MODELES.formule());
     }
-    /* Mode performance, pour les PC peu puissants et les téléphones : sans ombres portées, sans grain sur les sols, sans nuages, sans fumée ni traces, moins de points calculés, et les voitures hors de l'image ne sont pas dessinées.
+    /* Mode performance, pour les PC peu puissants et les téléphones : sans ombres portées, sans grain sur les sols, avec une photo du ciel plus petite, sans fumée ni traces, moins de points calculés, et les voitures hors de l'image ne sont pas dessinées.
        Rien ne change pour la course. Après alleger(), rappeler taille() et modele(). Les matières éclairées se refont seules : three.js voit qu'il y a une ombre de plus ou de moins. */
-    alleger(oui) { leger = oui; this.finesse = 1; this.soleil.castShadow = !oui; this.ciel.material.defines = oui ? { LEGER: 1 } : {}; this.ciel.material.needsUpdate = true; this.effets.vider(); this.effets.montrer(!oui); }
+    alleger(oui) { leger = oui; this.finesse = 1; this.soleil.castShadow = !oui; this.photoCiel(oui ? 'ciel-leger.jpg' : 'ciel.jpg'); this.effets.vider(); this.effets.montrer(!oui); }
 
-    decor() { // le ciel (dégradé, soleil, nuages) et ses reflets sur les voitures
-      const ciel = new THREE.Mesh(new THREE.SphereGeometry(2400, 48, 24), new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, uniforms: { soleil: { value: SOLEIL }, horizon: { value: coul(HORIZON) } },
-        vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}',
-        fragmentShader: `varying vec3 d;uniform vec3 soleil,horizon;${BRUIT}
-          float nuee(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*bruit(p);p=p*2.03+7.1;a*=.5;}return s;}
-          void main(){vec3 v=normalize(d);float h=max(v.y,0.),k=max(dot(v,soleil),0.);
-            vec3 c=mix(horizon,vec3(.045,.17,.46),pow(smoothstep(0.,.75,h),.62));
-            c+=vec3(1.,.62,.3)*(.28*pow(k,6.)+.5*pow(k,60.))+vec3(6.,5.,3.5)*smoothstep(.9994,.9998,k);
-            if(v.y>.015){vec2 p=v.xz/(v.y+.12)*1.5;float n=nuee(p),o=nuee(p+soleil.xz*.16);float m=smoothstep(.5,.74,n)*smoothstep(.015,.2,v.y);
-              vec3 b=mix(vec3(.93,.93,.95),vec3(.5,.56,.66),clamp((o-.42)*2.2,0.,1.))+vec3(.5,.3,.12)*pow(k,5.);c=mix(c,b,m*.92);}
-            gl_FragColor=vec4(c,1.);
-            #include <encodings_fragment>
+    /* Le ciel : une photo à 360° collée sur une demi-sphère (un peu plus, pour couvrir le bord de l'herbe), donc une simple lecture d'image, sans rien calculer. Vue de dedans, elle se lit dans l'autre sens. Le soleil de la photo est à la place de SOLEIL et son bord bas a la couleur HORIZON, où la brume se fond.
+       Un dégradé la remplace tant qu'elle n'est pas arrivée, ou si index.html est ouvert sans serveur : le navigateur refuse alors de la donner à la carte graphique. */
+    decor() {
+      const c = document.createElement('canvas'), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256); c.width = 4; c.height = 256; g.addColorStop(0, '#3b72b0'); g.addColorStop(0.6, '#7fabd3'); g.addColorStop(1, HORIZON); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+      const ciel = this.ciel = new THREE.Mesh(new THREE.SphereGeometry(2400, 64, 33, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.ShaderMaterial({
+        side: THREE.BackSide, depthWrite: false, uniforms: { photo: { value: new THREE.CanvasTexture(c) } },
+        vertexShader: 'varying vec2 w;void main(){w=vec2(.5-uv.x,1.-(1.-uv.y)*1.1);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}',
+        fragmentShader: `varying vec2 w;uniform sampler2D photo;void main(){gl_FragColor=sRGBToLinear(texture2D(photo,w));
+          #include <encodings_fragment>
           }` }));
-      ciel.frustumCulled = false; ciel.renderOrder = 1; // au fond et dessiné en dernier : les nuages ne sont calculés que là où on les voit
-      this.s.add(ciel); this.ciel = ciel;
-      const s = new THREE.Scene(), sol = new THREE.Mesh(new THREE.CircleGeometry(500, 24), new THREE.MeshBasicMaterial({ color: '#4d6b3c' })), petit = ciel.clone(); petit.scale.setScalar(0.03); sol.rotation.x = -Math.PI / 2; sol.position.y = -4; s.add(petit, sol);
-      const g = new THREE.PMREMGenerator(this.r); this.s.environment = g.fromScene(s, 0.01, 0.1, 1000).texture; g.dispose();
+      ciel.frustumCulled = false; ciel.renderOrder = 1; // au fond et dessiné en dernier : rien n'est dessiné là où quelque chose le cache
+      this.s.add(ciel); this.reflets();
+    }
+    reflets() { // les reflets du ciel sur les voitures
+      const s = new THREE.Scene(), sol = new THREE.Mesh(new THREE.CircleGeometry(500, 24), new THREE.MeshBasicMaterial({ color: '#4d6b3c' })), petit = this.ciel.clone(); petit.position.set(0, 0, 0); petit.scale.setScalar(0.03); sol.rotation.x = -Math.PI / 2; sol.position.y = -4; s.add(petit, sol);
+      const g = new THREE.PMREMGenerator(this.r), vieux = this.s.environment; this.s.environment = g.fromScene(s, 0.01, 0.1, 1000).texture; g.dispose(); if (this.vitrine) this.vitrine.environment = this.s.environment; if (vieux) vieux.dispose();
+    }
+    photoCiel(nom) { // la grande photo, ou la petite en mode performance
+      if (this.nomCiel === nom) return; this.nomCiel = nom;
+      new THREE.TextureLoader().load(nom, t => {
+        if (this.nomCiel !== nom) return t.dispose();
+        t.wrapS = THREE.RepeatWrapping; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; const u = this.ciel.material.uniforms.photo; u.value.dispose(); u.value = t; this.reflets();
+      });
     }
 
     /* ---------- Piste ---------- */
