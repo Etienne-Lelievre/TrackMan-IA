@@ -30,7 +30,7 @@ node test-editeur.js        # pièces, dévers, sols, turbos, blocs, murs, circu
 node test-circuits.js       # circuits tout faits et vrais circuits : virages, sauts et croisements
 node test-tours.js          # nombre de tours des IA
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
-node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers
+node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers, tunnels et décors
 node test-herbe.js          # rouler dans l'herbe, checkpoints, anciennes IA
 node test-portes.js         # les arches : passage compté dessous, poteaux et bandeau solides
 node test-zones.js          # zones de points sur des routes superposées

@@ -135,7 +135,7 @@
       const so = this.soleil = new THREE.DirectionalLight('#ffe3b8', 1.85);
       so.castShadow = true; so.shadow.mapSize.set(2048, 2048); so.shadow.bias = -0.0001; so.shadow.normalBias = 0.06;
       s.add(so, so.target);
-      this.decor(); this.groupePiste = new THREE.Group(); this.groupeStade = new THREE.Group(); this.groupeLibres = new THREE.Group(); s.add(this.groupePiste, this.groupeStade, this.groupeLibres);
+      this.vise = { value: new THREE.Vector4() }; this.decor(); this.groupePiste = new THREE.Group(); this.groupeStade = new THREE.Group(); this.groupeLibres = new THREE.Group(); s.add(this.groupePiste, this.groupeStade, this.groupeLibres);
       // Rayons de la voiture suivie
       this.lignes = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, toneMapped: false }));
       this.lignes.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 6), 3)); this.lignes.frustumCulled = false;
@@ -180,7 +180,7 @@
       for (const G of [...this.groupeLibres.children]) if (!l.includes(G.userData.p)) { this.vider(G); this.groupeLibres.remove(G); } const la = new Set(this.groupeLibres.children.map(G => G.userData.p));
       l.forEach((p, k) => { if (la.has(p)) return; const G = new THREE.Group(); G.userData.p = p; this.route(p, G, p.entiere ? false : 'cp'); G.traverse(o => { if (o.material && !o.material.polygonOffset) Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 + k % 6 }); }); this.groupeLibres.add(G); }); // un peu en arrière : là où elle croise une autre route à la même hauteur, l'image ne scintille pas
       this.bLibres = l.length ? l.map(p => p.bornes) : null; }
-    bornes(p) { return [...(this.bLibres || []), ...p.murs.map(q => [Math.min(q.x, q.x2), Math.min(q.z, q.z2), Math.max(q.x, q.x2), Math.max(q.z, q.z2)])].reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
+    bornes(p) { return [...(this.bLibres || []), ...[...p.murs, ...p.ronds].map(q => [Math.min(q.x, q.x2), Math.min(q.z, q.z2), Math.max(q.x, q.x2), Math.max(q.z, q.z2)])].reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
     route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. Rien tant que le terrain est vide. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
       if (p.vide) return;
       const i0 = nu ? p.debut : 0, i1 = nu && p.ouvert ? p.fin : p.ouvert ? p.n - 1 : p.n, n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = p.sol;
@@ -220,9 +220,9 @@
         for (const [j, autre, c] of [[i, (i + n - 1) % n, -1], [s, (s + 1) % n, 1]]) if (p.trou[autre]) { const N = [p.dx[j] * c, 0, p.dz[j] * c]; facette(pt(j, -B(j), 0), pt(j, -B(j), -1.6), pt(j, B(j), 0), pt(j, B(j), -1.6), flanc, [N, N, N, N]); } // le bout, au bord d'un saut
       }
       // Les murs posés : du béton, avec un bandeau bleu en haut. Même maillage et même matière que la route.
-      const bleu = coul(BLEU), cotes = p.murs.map(q => { const x = q.x2 - q.x, z = q.z2 - q.z, l = Math.hypot(x, z) || 1; return [-z / l, x / l]; }), coin = (a, b) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
-      p.murs.forEach((q, k) => {
-        const N = cotes[k], suit = (a, b) => a && b && a.x2 === b.x && a.z2 === b.z, A = suit(p.murs[k - 1], q) ? coin(cotes[k - 1], N) : N, B = suit(q, p.murs[k + 1]) ? coin(N, cotes[k + 1]) : N, e = S.MUR.epais / 2, P = (b, c, y) => { const M = b ? B : A; return [(b ? q.x2 : q.x) + M[0] * e * c, (b ? q.y2 : q.y) + y, (b ? q.z2 : q.z) + M[1] * e * c]; }, H = q.haut, h = H - Math.min(0.5, H * 0.3);
+      const murs = p.murs.filter(q => !q.cache), bleu = coul(BLEU), cotes = murs.map(q => { const x = q.x2 - q.x, z = q.z2 - q.z, l = Math.hypot(x, z) || 1; return [-z / l, x / l]; }), coin = (a, b) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+      murs.forEach((q, k) => {
+        const N = cotes[k], suit = (a, b) => a && b && a.x2 === b.x && a.z2 === b.z, A = suit(murs[k - 1], q) ? coin(cotes[k - 1], N) : N, B = suit(q, murs[k + 1]) ? coin(N, cotes[k + 1]) : N, e = S.MUR.epais / 2, P = (b, c, y) => { const M = b ? B : A; return [(b ? q.x2 : q.x) + M[0] * e * c, (b ? q.y2 : q.y) + y, (b ? q.z2 : q.z) + M[1] * e * c]; }, H = q.haut, h = H - Math.min(0.5, H * 0.3);
         for (const c of [-1, 1]) { const n0 = [A[0] * c, 0, A[1] * c], n1 = [B[0] * c, 0, B[1] * c]; for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(0, c, u), P(0, c, v), P(1, c, u), P(1, c, v), q, [n0, n0, n1, n1]); }
         const haut = [0, 1, 0]; facette(P(0, -1, H), P(0, 1, H), P(1, -1, H), P(1, 1, H), bleu, [haut, haut, haut, haut]);
         for (const [b, fin] of [[0, A === N], [1, B === N]]) if (fin) { const l = b ? 1 : -1, M = [N[1] * l, 0, -N[0] * l]; for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(b, -1, u), P(b, 1, u), P(b, -1, v), P(b, 1, v), q, [M, M, M, M]); }
@@ -253,9 +253,77 @@
         if (q.tour) { bloc(JAUNE, 0.65, 0.6, S.MUR.epais); bloc('#ffffff', 0.65, 0.2, S.MUR.epais * 1.04); } else { const b = Math.min(0.5, q.haut * 0.3); bloc(BETON, (q.haut - b - 0.3) / 2, q.haut - b + 0.3, S.MUR.epais); bloc(JAUNE, q.haut - b / 2, b, S.MUR.epais * 1.02); }
         G.add(g); return { q: { ...q }, g };
       });
-      this.bouger(0, G);
+      this.bouger(0, G); this.tunnels(p, G); this.decors(p, G);
       { const la = t => nu ? nu === 'cp' && p.poses.includes(t) : !p.manque.includes(t); if (p.ouvert && la('depart')) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); if (la(p.ouvert || p.poses.includes('arrivee') ? 'arrivee' : 'depart')) this.arche(p, G, p.ligneA ?? p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
+    /* Les tunnels, tels que sim.js les a coupés. Une coupe : deux murs, deux coins à 45°, un plafond. La matière s'efface entre la caméra et la voiture suivie (voir vise). */
+    tunnels(p, G) {
+      const M = {}, L = (nom, a, b, d, f, c) => { const m = M[nom] ||= { pos: [], col: [] }; m.pos.push(...a, ...b, ...d, ...b, ...f, ...d); for (let k = 0; k < 6; k++) m.col.push(c.r, c.g, c.b); };
+      const lieu = (s, e, y) => [s.x - s.dz * e * s.ch, s.y - e * s.dev + y, s.z + s.dx * e * s.ch], avance = (s, d) => ({ ...s, x: s.x + s.dx * d, z: s.z + s.dz * d });
+      const coupe = (T, s, x, bas = -S.DALLE) => [[-s.B - x, bas], [-s.B - x, T.H - T.c + x * 0.4], [-s.B + T.c - x * 0.4, T.H + x], [s.B - T.c + x * 0.4, T.H + x], [s.B + x, T.H - T.c + x * 0.4], [s.B + x, bas]]; // x : à quelle distance du milieu du mur
+      const gaine = (nom, A, B, s, v, teinte) => { for (let k = 0; k < A.length - 1; k++) { const c = teinte(k); if (c) L(nom, lieu(s, ...A[k]), lieu(s, ...A[k + 1]), lieu(v, ...B[k]), lieu(v, ...B[k + 1]), c); } };
+      const cadre = (nom, T, s, x0, x1, long, c, pied) => { const a = avance(s, -long / 2), b = avance(s, long / 2), I = coupe(T, s, x0, pied), O = coupe(T, s, x1, pied); gaine(nom, I, I, a, b, () => c); gaine(nom, O, O, a, b, () => c); gaine(nom, I, O, a, a, () => c); gaine(nom, I, O, b, b, () => c); }; // un cadre autour de la route
+      const e = S.MUR.epais / 2, teinte = Object.fromEntries(Object.entries({ beton: BETON, sombre: '#7b858b', blanc: '#ffffff', bleu: BLEU, lampe: '#fff3cf', acier: '#dfe5e8', verre: '#a9dcf2', cyan: '#19e3ff', rose: '#ff2fb0', roche: '#7d7468', roche2: '#918675', herbe: '#5f8f3c' }).map(([k, c]) => [k, coul(c)])), t = teinte;
+      for (const T of p.tunnels) for (const l of T.suites) {
+        if (T.t === 'anneaux') { const k = T.suites.indexOf(l); cadre('dur', T, l[0], 0.1, 0.35, 0.9, t.sombre, -0.4); cadre('neon', T, l[0], -0.12, 0.1, 0.6, k & 1 ? t.rose : t.cyan, -0.4); continue; }
+        const h = hasard(7 + T.k * 31), fin = l.length - 1;
+        if (T.t === 'verre') {
+          for (let j = 0; j < fin; j++) { const s = l[j], v = l[j + 1], g = (x, k) => coupe(T, x, 0)[k]; gaine('verre', coupe(T, s, 0, 1), coupe(T, v, 0, 1), s, v, () => t.verre); // un muret, du verre, et des rails d'acier aux angles
+            for (const c of [-1, 1]) { const P = (s, x, y) => lieu(s, c * (s.B + x), y); for (const x of [-e, e]) L('dur', P(s, x, -S.DALLE), P(s, x, 1), P(v, x, -S.DALLE), P(v, x, 1), t.beton); L('dur', P(s, -e, 1), P(s, e, 1), P(v, -e, 1), P(v, e, 1), t.bleu); }
+            for (const k of [1, 2, 3, 4]) { const [a, b] = g(s, k), [u, w] = g(v, k), r = 0.14; for (const [x, y] of [[r, 0], [0, r]]) L('dur', lieu(s, a - x, b - y), lieu(s, a + x, b + y), lieu(v, u - x, w - y), lieu(v, u + x, w + y), t.acier); } }
+          for (let j = 0; j <= fin; j += 2) cadre('dur', T, l[j], -0.15, 0.2, 0.35, t.acier, 0); if (fin & 1) cadre('dur', T, l[fin], -0.15, 0.2, 0.35, t.acier, 0);
+        } else {
+          const clair = [t.beton, t.sombre, t.sombre, t.sombre, t.beton], D = j => coupe(T, l[j], -e, -0.05);
+          for (let j = 0; j < fin; j++) { const s = l[j], v = l[j + 1], R = T.t === 'roche';
+            gaine('dedans', D(j), D(j + 1), s, v, k => R ? (k + j) & 1 ? t.roche : t.roche2 : clair[k]);
+            for (const c of [-1, 1]) { // une bande bleue le long des murs, et des lampes dans les coins, une travée sur deux
+              const P = (s, x, y) => lieu(s, c * (s.B - e - x), y); if (!R) L('dedans', P(s, 0.03, 1), P(s, 0.03, 1.7), P(v, 0.03, 1), P(v, 0.03, 1.7), t.bleu);
+              if (!(j & 1)) { const u = T.c * 0.3 + 0.1, w = T.c * 0.7 - 0.1, y = T.H - T.c; L('neon', P(s, u, y + u - 0.2), P(s, w, y + w - 0.2), P(v, u, y + u - 0.2), P(v, w, y + w - 0.2), t.lampe); } }
+            if (!R) gaine('dehors', coupe(T, s, e), coupe(T, v, e), s, v, () => t.beton); }
+          if (T.t === 'tunnel') { for (let j = 2; j < fin - 1; j += 3) cadre('dehors', T, l[j], e, e + 0.35, 0.8, t.sombre); for (const j of [0, fin]) { cadre('dehors', T, l[j], -e, e + 0.7, 1.4, t.beton); cadre('dehors', T, avance(l[j], j ? 0.75 : -0.75), 0, e + 0.45, 0.12, t.bleu); } } // des nervures, et un portail à chaque bout
+          else { // la roche : chaque coupe est bosselée au hasard, l'herbe pousse là où c'est plat
+            const O = l.map((s, j) => { const [a, b] = s.roc, B = s.B, H = T.H, g = k => (h() - 0.3) * k, y = l.pied[j] - 0.3; return [[-B - a - h() * 0.4, y], [-B - a * 0.95 + g(0.5), H * 0.45 + g(1)], [-B - a * 0.6 + g(0.8), H * 0.95 + g(1.4)], [-B * 0.5 + g(2), H + 2.4 + g(1.6)], [B * 0.1 + g(3), H + 3.2 + g(2)], [B * 0.6 + g(1.5), H + 2.2 + g(1.6)], [B + b * 0.6 + g(0.8), H * 0.95 + g(1.4)], [B + b * 0.95 + g(0.5), H * 0.45 + g(1)], [B + b + h() * 0.4, y]]; });
+            for (let j = 0; j < fin; j++) gaine('roche', O[j], O[j + 1], l[j], l[j + 1], k => k > 1 && k < 6 ? t.herbe : (k + j) % 3 ? t.roche : t.roche2);
+            for (const j of [0, fin]) { const c = coupe(T, l[j], -e, l.pied[j] - 0.3), I = [c[0], [c[0][0], T.H * 0.45], c[1], c[2], [0, T.H], c[3], c[4], [c[5][0], T.H * 0.45], c[5]]; gaine('roche', I, O[j], l[j], l[j], k => k & 1 ? t.roche : t.roche2); cadre('dur', T, l[j], -e - 0.05, e + 0.3, 1.1, t.beton); }
+          }
+        }
+      }
+      for (const nom in M) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M[nom].pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(M[nom].col, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.matTunnel(nom)); m.castShadow = nom !== 'verre' && nom !== 'neon'; m.receiveShadow = nom !== 'neon'; G.add(m); }
+    }
+    matTunnel(nom) {
+      const l = this._tunnel ||= {}; if (l[nom]) return l[nom]; const o = { vertexColors: true, side: THREE.DoubleSide };
+      const m = nom === 'neon' ? new THREE.MeshBasicMaterial({ ...o, toneMapped: false }) : nom === 'verre' ? new THREE.MeshStandardMaterial({ ...o, transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.08, envMapIntensity: 1.1 }) : new THREE.MeshStandardMaterial({ ...o, roughness: 0.85, envMapIntensity: nom === 'dedans' ? 0.55 : 0.35, flatShading: nom === 'roche' });
+      // vise : xyz, ce que la caméra suit ; w, le rayon de la trouée en mètres (0 : aucune ; négatif : les tunnels disparaissent, pour peindre la route)
+      return l[nom] = grain(m, 'tunnel-' + nom, `if(vise.w<0.)discard;if(vise.w>0.){vec3 d=vise.xyz-cameraPosition,r=vMonde-cameraPosition;float L=length(d),t=dot(r,d)/L;if(t<L-2.&&length(r-d/L*t)<vise.w*(.97+.06*hach(gl_FragCoord.xy)))discard;}` + (nom === 'neon' || nom === 'verre' ? '' : 'diffuseColor.rgb*=.9+.16*bruit(vMonde.xz*.5+vMonde.y*.7);'), { vise: this.vise });
+    }
+    /* Les décors : chaque sorte est une seule forme, copiée partout où il en faut. Au repos elle mesure 1 m de haut (ou de large pour un rocher). */
+    decors(p, G) {
+      if (p.decors.length) { const b = G.userData.boite = new THREE.Box3(); for (const q of p.decors) { const r = q.t === 'rocher' ? q.l / 2 : q.l ? Math.max(q.l, S.TRIBUNE.fond) / 2 * 0.8 : q.h * 0.25, h = q.t === 'rocher' ? q.l / 2 : q.h; b.expandByPoint(new V3(q.x - r, q.y, q.z - r)); b.expandByPoint(new V3(q.x + r, q.y + h, q.z + r)); } } // pour cadrer sa tuile : three.js ne sait pas mesurer des copies
+      const de = {}; p.decors.forEach((q, i) => { const h = hasard(1 + Math.abs(Math.round(q.x * 31 + q.z * 17)) % 99991); h(); (de[q.t] ||= []).push({ ...q, tour: h() * 6.28, r: h() }); });
+      const cyl = (a, b, h, n, x = 0, y = 0, z = 0) => { const g = new THREE.CylinderGeometry(a, b, h, n); g.translate(x, y + h / 2, z); return g; }, boule = (r, x, y, z, k = 1) => { const g = new THREE.IcosahedronGeometry(r, 1); g.scale(1, k, 1); g.translate(x, y, z); return g; };
+      const semer = (l, geo, f, c, mat) => this.semer(geo, '#ffffff', l.map(q => { const [x, y, z] = f ? f(q) : [q.h, q.h, q.h]; return [q.x, q.y - 0.1, q.z, q.fixe ? q.a : q.tour, x, y, z, typeof c === 'function' ? c(q) : c]; }), mat, G), parmi = (...l) => q => l[q.r * l.length | 0];
+      const plat = () => this._decor ||= new THREE.MeshStandardMaterial({ color: '#ffffff', flatShading: true, roughness: 0.95, envMapIntensity: 0.5 }), ombre = () => { G.children[G.children.length - 1].castShadow = true; };
+      const pousse = (l, tronc, c1, feuilles, c2) => { semer(l, tronc, null, c1, plat()); ombre(); semer(l, feuilles, null, c2, plat()); ombre(); };
+      if (de.arbre) pousse(de.arbre, cyl(0.025, 0.04, 0.5, 7), '#6b4a30', fusion([boule(0.24, 0, 0.62, 0, 0.9), boule(0.17, 0.16, 0.5, 0.06), boule(0.17, -0.13, 0.52, 0.1), boule(0.16, 0, 0.48, -0.16), boule(0.16, 0.03, 0.84, 0.02)]), parmi('#4f8f34', '#5fa03a', '#3f7d33', '#7aa83a'));
+      if (de.sapin) pousse(de.sapin, cyl(0.02, 0.03, 0.25, 7), '#5b4030', fusion([[0.24, 0.4, 0.15], [0.19, 0.36, 0.38], [0.13, 0.36, 0.64]].map(([r, h, y]) => cyl(0, r, h, 8, 0, y))), parmi('#2f6b3a', '#37784a', '#28603a'));
+      if (de.palmier) { const palme = k => { const a = k * Math.PI / 4.5, g = new THREE.PlaneGeometry(0.2, 0.5, 2, 5), v = g.attributes.position; for (let i = 0; i < v.count; i++) { const x = v.getX(i), d = v.getY(i) + 0.25, f = d / 0.5, w = x * Math.sin(Math.PI * Math.min(1, f * 0.9 + 0.1)) ; v.setXYZ(i, w, 0.93 + 0.1 * Math.sin(f * 2.2) - 0.2 * f * f - Math.abs(w) * 0.5, d); } g.rotateY(a); g.computeVertexNormals(); return g; };
+        pousse(de.palmier, fusion(Array.from({ length: 7 }, (_, k) => cyl(0.021 - k * 0.0008, 0.029 - k * 0.0008, 0.14, 7, 0.006 * Math.sin(k), k * 0.133))), '#8a6a48', fusion([...Array.from({ length: 9 }, (_, k) => palme(k)), boule(0.03, 0, 0.92, 0)]), parmi('#4c9a3c', '#5cab40', '#3f8a3a')); }
+      if (de.cactus) { const bras = (s, y, h) => [cyl(0.055, 0.055, 0.2, 9).rotateZ(Math.PI / 2 * -s).translate(s * 0.06, y, 0), cyl(0.05, 0.055, h, 9, s * 0.25, y - 0.05), boule(0.05, s * 0.25, y - 0.05 + h, 0)]; semer(de.cactus, fusion([cyl(0.09, 0.1, 0.92, 11), boule(0.09, 0, 0.92, 0), ...bras(1, 0.36, 0.32), ...bras(-1, 0.52, 0.28)]), null, parmi('#3c8f4c', '#469a52'), plat()); ombre(); }
+      if (de.rocher) { const g = new THREE.IcosahedronGeometry(0.5, 1), v = g.attributes.position; for (let i = 0; i < v.count; i++) { const x = v.getX(i), y = v.getY(i), z = v.getZ(i), k = 0.94 + 0.16 * Math.sin(x * 9 + 1) * Math.sin(y * 11 + z * 8); v.setXYZ(i, x * k, Math.max(-0.1, y * k) * 0.95 + 0.05, z * k); } g.computeVertexNormals(); semer(de.rocher, g, q => [q.l, q.l, q.l], parmi('#8d8678', '#9a9385', '#7d7a72'), plat()); ombre(); }
+      if (de.drapeau) { semer(de.drapeau, fusion([cyl(0.008, 0.012, 1, 8), boule(0.016, 0, 1, 0)]), null, '#e4e8ea', plat()); ombre(); const g = new THREE.PlaneGeometry(0.34, 0.2, 10, 1), v = g.attributes.position; for (let i = 0; i < v.count; i++) { const x = v.getX(i) + 0.17; v.setXYZ(i, x, v.getY(i) + 0.88 - x * 0.05, Math.sin(x * 20) * 0.1 * x); } g.computeVertexNormals(); semer(de.drapeau, g, null, parmi('#d42a22', '#1769c2', '#ffc81e', '#0f7a35'), this._toile ||= new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide })); ombre(); }
+      for (const q of ['projecteur', 'ecran', 'tribune', 'fleche'].flatMap(t => de[t] || [])) q.fixe = true;
+      if (de.projecteur) { const l = de.projecteur, u = q => [q.h / 18, q.h / 18, q.h / 18], spots = [-1.5, -0.5, 0.5, 1.5].flatMap(x => [0, 1].map(y => boite(0.8, 0.8, 0.15, x, 17 + y, 0.45)));
+        for (const q of l) { let m = 0, d = Infinity; for (let i = 0; i < p.n; i++) { const c = (p.x[i] - q.x) ** 2 + (p.z[i] - q.z) ** 2; if (c < d) { d = c; m = i; } } q.a = d > 1 ? Math.atan2(p.x[m] - q.x, p.z[m] - q.z) : 0; } // il éclaire la route la plus proche
+        semer(l, fusion([cyl(0.22, 0.36, 16.5, 10), boite(4.4, 2.3, 0.5, 0, 17.5, 0.1)]), u, '#8d989e', plat()); ombre(); semer(l, fusion(spots), u, null, this._spot ||= new THREE.MeshBasicMaterial({ color: '#fff6da', toneMapped: false })); }
+      if (de.ecran) { semer(de.ecran, fusion([boite(1, 1, 1, 0, 0.5, 0)]), q => [q.l + 0.8, q.h + 0.1, 0.5], '#222b31', plat()); ombre(); const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0.5); semer(de.ecran.map(q => ({ ...q, y: q.y + 0.1 + q.h * 0.14 })), g, q => [q.l, q.h * 0.82, 0.54], null, this._dalle ||= new THREE.MeshBasicMaterial({ map: this.ecranGeant(), toneMapped: false })); }
+      if (de.tribune) { const { fond, haut, devant } = S.TRIBUNE, N = 6, marches = [], gens = [], HABITS = ['#d42a22', '#ffc81e', '#1f6fd0', '#ffffff', '#f08a24', '#22303a', '#4fa03c']; for (let k = 0; k < N; k++) { const h = devant + (haut - 1 - devant) * k / (N - 1), d = fond / N; marches.push(boite(1, h, d, 0, h / 2, fond / 2 - d * (k + 0.5))); }
+        semer(de.tribune, fusion([...marches, boite(1, haut, 0.3, 0, haut / 2, -fond / 2 + 0.15)]), q => [q.l, 1, 1], '#aeb6ba', plat()); ombre();
+        for (const q of de.tribune) { const h = hasard(5 + q.k), C = Math.cos(q.a), I = Math.sin(q.a), nb = Math.floor(q.l / 1.1); for (let k = 0; k < N; k++) for (let j = 0; j < nb; j++) { if (h() < 0.2) continue; const u = (j + 0.5 - nb / 2) * 1.1, v = fond / 2 - fond / N * (k + 0.6), y = devant + (haut - 1 - devant) * k / (N - 1); gens.push({ x: q.x + C * u + I * v, y: q.y + y + 0.1, z: q.z - I * u + C * v, fixe: true, a: q.a, habit: HABITS[h() * 7 | 0], g: 0.9 + h() * 0.25 }); } }
+        semer(gens, boite(0.5, 0.75, 0.35, 0, 0.375, 0), q => [1, q.g, 1], q => q.habit, plat()); semer(gens, boite(0.26, 0.28, 0.26, 0, 0.92, 0), q => [1, q.g, 1], '#d9a98c', plat()); }
+      if (de.fleche) for (const sens of [-1, 1]) { const l = de.fleche.filter(q => q.sens === sens); if (!l.length) continue; semer(l, boite(1, 1, 1, 0, 0.5, 0), q => [q.l + 0.3, q.h + 0.1, 0.4], '#22303a', plat()); ombre(); const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0.5); semer(l.map(q => ({ ...q, y: q.y + 0.1 + q.h * 0.25 })), g, q => [q.l, q.h * 0.72, 0.44], null, (this._fleche ||= {})[sens] ||= this.matFleche(sens)); }
+    }
+    matFleche(sens) { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 512; c.height = 192; x.fillStyle = '#d42a22'; x.fillRect(0, 0, 512, 192); if (sens < 0) { x.translate(512, 0); x.scale(-1, 1); } x.fillStyle = '#fff'; for (const a of [40, 200, 360]) { x.beginPath(); for (const [u, v] of [[0, 20], [50, 20], [112, 96], [50, 172], [0, 172], [62, 96]]) x.lineTo(a + u, v); x.fill(); } return new THREE.MeshBasicMaterial({ map: image(c), toneMapped: false }); }
+    ecranGeant() { if (!this.tEcran) { const c = this.cEcran = document.createElement('canvas'); c.width = 1024; c.height = 448; this.tEcran = image(c); this.tableau('IA CIRCUIT', ''); } return this.tEcran; }
     bouger(t, G = this.groupePiste) { // les obstacles mobiles, à l'instant t de la course
       if (G === this.groupePiste) for (const L of this.groupeLibres.children) this.bouger(t, L);
       for (const { q, g } of G.userData.mobiles || []) { S.placerMobile(q, t); g.position.set((q.x + q.x2) / 2, (q.y + q.y2) / 2, (q.z + q.z2) / 2); g.lookAt(q.x2, q.y2, q.z2); }
@@ -354,7 +422,7 @@
       cote(24, (p, a) => { lampes.push([...p(38.6, 80.2), a, 10, 2, 1.2]); pot.push([...p(103.5, 40), a, 2, 82, 5]); }); cote(48, (p, a) => nerv.push([...p(70, 92.6), a, 1.4, 3, 66]));
       this.semer(cube(), null, lampes, new THREE.MeshBasicMaterial({ color: '#fff6da', toneMapped: false }), G); this.semer(cube(), null, nerv, clair, G); this.semer(cube(), null, pot, clair, G);
       // Écrans géants : génération et record
-      const c = this.cEcran = document.createElement('canvas'); c.width = 1024; c.height = 448; this.tEcran = image(c);
+      this.ecranGeant();
       const cadre = new THREE.MeshLambertMaterial({ color: '#222b31' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, fog: false, toneMapped: false });
       for (const [x, z, a] of [[cx, cz - B - 36, 0], [cx, cz + B + 36, Math.PI], [cx - A - 36, cz, Math.PI / 2], [cx + A + 36, cz, -Math.PI / 2]]) { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(92, 40, 3), cadre), d = new THREE.Mesh(new THREE.PlaneGeometry(89, 38), dalle); d.position.z = 1.6; g.add(f, d); g.position.set(x, y0 + 59, z); g.rotation.y = a; G.add(g); }
       this.tableau(...(this.lignesEcran || ['IA CIRCUIT', '']));
@@ -454,7 +522,7 @@
     }
 
     /* ---------- Caméra ---------- */
-    optique(angle, pres, bord) { const c = this.cam; c.up.set(0, 1, 0); this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } this.brume(0); }
+    optique(angle, pres, bord) { this.vise.value.w = 0; const c = this.cam; c.up.set(0, 1, 0); this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } this.brume(0); }
     brume(d) { const f = this.s.fog; f.near = Math.max(800, d); f.far = Math.max(3300, d + 2500); } // d : distance de la caméra. Vu de loin, un très grand circuit ne disparaît pas dans la brume
     // Vue pilote : les yeux dans la voiture v (après voitures(), qui donne sa position). La tête subit l'accélération et regarde vers la sortie du virage.
     aBord(v, monde, dt, calme) {
@@ -482,6 +550,7 @@
       const n = V.haut ||= new V3(0, 1, 0), p = !fixe && this.p.ch3 && cible.ny !== undefined ? S.borne((0.8 - cible.ny) / 0.5, 0, 1) * 0.75 : 0; n.lerp(this.v.set((cible.nx || 0) * p, 1 - p + (cible.ny || 0) * p, (cible.nz || 0) * p).normalize(), 1 - Math.exp(-dt * 4)).normalize(); // sur une route en mur, la caméra penche avec la voiture
       const u = 1.5 + Math.sin(V.tangage) * D; this.cam.up.copy(n); this.cam.position.set(V.cible.x + Math.sin(a) * Math.cos(V.tangage) * D + n.x * u, V.cible.y + n.y * u, V.cible.z + Math.cos(a) * Math.cos(V.tangage) * D + n.z * u);
       this.cam.position.y = Math.max(this.cam.position.y, this.ySol + 1.5); // jamais sous l'herbe
+      if (!fixe) this.vise.value.set(V.cible.x, V.cible.y + 1, V.cible.z, 7);
       this.ciel.position.copy(this.cam.position);
       this.cam.lookAt(V.cible.x + n.x * 1.5, V.cible.y + n.y * 1.5, V.cible.z + n.z * 1.5);
       this.ombre(V.cible, Math.min(fixe ? this.etendue * 0.6 : Math.max(60, D * 1.6), 320));
@@ -492,8 +561,8 @@
       return { x: o.x + d.x * dist, y: o.y + d.y * dist, z: o.z + d.z * dist, lacet: Math.atan2(-d.x, -d.z), tangage: S.borne(Math.asin(-d.y), 0.08, 1.5), dist };
     }
     // Caméra de l'éditeur et de la visite libre : tourne autour du point { x, y, z } du terrain
-    libre(C) {
-      this.optique(50, 1, false); this.brume(C.dist);
+    libre(C, peint) { // peint : sans les tunnels, pour voir la route
+      this.optique(50, 1, false); if (peint) this.vise.value.w = -1; this.brume(C.dist);
       const k = Math.cos(C.tangage) * C.dist, c = this.v.set(C.x, C.y, C.z); this.cam.position.set(C.x + Math.sin(C.lacet) * k, Math.max(this.ySol + 3, C.y + Math.sin(C.tangage) * C.dist), C.z + Math.cos(C.lacet) * k);
       this.ciel.position.copy(this.cam.position); this.cam.lookAt(c); this.cam.updateMatrixWorld(); this.ombre(c, Math.min(Math.max(60, C.dist * 0.9), 320));
     }
@@ -512,12 +581,13 @@
     }
     // Dessine la maquette G dans une petite toile 2D, en passant par un coin de la vue : à appeler juste avant dessiner(), qui le recouvre.
     photographier(G, toile, lacet, tangage) {
+      const vise = this.vise.value.w;
       if (!this.vitrine) { const s = this.vitrine = new THREE.Scene(), so = new THREE.DirectionalLight('#ffe3b8', 1.85), pre = new THREE.Mesh(new THREE.CircleGeometry(3000, 40), new THREE.MeshBasicMaterial({ color: '#7fb052', toneMapped: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })); so.position.copy(SOLEIL); pre.rotation.x = -Math.PI / 2; this.preV = pre; s.background = coul('#bfe0f2'); s.environment = this.s.environment; s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.95), so, pre); this.camV = new THREE.PerspectiveCamera(30, 1, 1, 6000); }
       const l = toile.width, h = toile.height, r = this.r, d = r.domElement, e = r.getPixelRatio(), c = this.camV; if (l > d.width || h > d.height) return false;
       const F = new V3(Math.sin(lacet) * Math.cos(tangage), -Math.sin(tangage), Math.cos(lacet) * Math.cos(tangage)), R = new V3(-Math.cos(lacet), 0, Math.sin(lacet)), U = new V3().crossVectors(R, F); // devant, droite et haut de l'appareil photo
-      if (!G.userData.cadre) { const b = new THREE.Box3().setFromObject(G), m = b.getCenter(new V3()), T = Math.tan(Math.PI / 12), v = new V3(); let D = 0; for (let k = 0; k < 8; k++) { v.set(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : Math.max(0, b.min.y), k & 4 ? b.max.z : b.min.z).sub(m); D = Math.max(D, Math.abs(v.dot(R)) / (T * l / h) - v.dot(F), Math.abs(v.dot(U)) / T - v.dot(F)); } G.userData.cadre = { m, D: D * 1.03 }; }
+      if (!G.userData.cadre) { const b = G.userData.boite || new THREE.Box3().setFromObject(G), m = b.getCenter(new V3()), T = Math.tan(Math.PI / 12), v = new V3(); let D = 0; for (let k = 0; k < 8; k++) { v.set(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : Math.max(0, b.min.y), k & 4 ? b.max.z : b.min.z).sub(m); D = Math.max(D, Math.abs(v.dot(R)) / (T * l / h) - v.dot(F), Math.abs(v.dot(U)) / T - v.dot(F)); } G.userData.cadre = { m, D: D * 1.03 }; }
       const { m, D } = G.userData.cadre; c.aspect = l / h; c.updateProjectionMatrix(); c.position.copy(m).addScaledVector(F, -D); c.lookAt(m); this.preV.position.y = G.userData.sol; this.vitrine.add(G);
-      r.setViewport(0, 0, l / e, h / e); r.setScissor(0, 0, l / e, h / e); r.setScissorTest(true); r.render(this.vitrine, c); toile.getContext('2d').drawImage(d, 0, d.height - h, l, h, 0, 0, l, h);
+      r.setViewport(0, 0, l / e, h / e); r.setScissor(0, 0, l / e, h / e); r.setScissorTest(true); this.vise.value.w = 0; r.render(this.vitrine, c); this.vise.value.w = vise; toile.getContext('2d').drawImage(d, 0, d.height - h, l, h, 0, 0, l, h);
       r.setScissorTest(false); r.setViewport(0, 0, d.width / e, d.height / e); this.vitrine.remove(G); return true;
     }
     ecran(x, y, z, l, h) { const v = this.v.set(x, y, z).project(this.cam); return v.z > 1 ? null : [(v.x + 1) / 2 * l, (1 - v.y) / 2 * h]; }
