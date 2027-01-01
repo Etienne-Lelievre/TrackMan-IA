@@ -32,7 +32,7 @@
   const PLAQUES = { turbo: {}, super: {}, reacteur: { effet: 0, duree: 4 }, moteur: { effet: 2, duree: 2.5 }, freins: { effet: 3, duree: 5 }, volant: { effet: 4, duree: 1 }, regule: { effet: 5, duree: 3 }, ralenti: { effet: 6, duree: 2 }, reinit: {} }, REACTEUR = [0.35, 1.9];
   // Les obstacles qu'on peut aussi poser hors de la route. Quilles : une tous les `ecart` mètres, tour à tour à gauche, à droite et au milieu (parts de la demi-largeur). CHICANE : un mur tous les `ecart` mètres, d'un bord puis de l'autre, sur cette part de la route.
   // Les tunnels recouvrent la route sur toute sa largeur, bordures comprises. Coupe : deux murs droits, deux coins à 45° larges de `coin` fois la hauteur, un plafond plat. roc : épaisseur de la roche de chaque côté (m) ; ecart : un anneau tous les tant de mètres, et rien entre eux.
-  const TUNNELS = { tunnel: { coin: 0.15 }, verre: { coin: 0.25 }, roche: { coin: 0.2, roc: 3.5 }, anneaux: { coin: 0.25, ecart: 12 } }, TOIT = 0.5; // TOIT : épaisseur du plafond
+  const TUNNELS = { tunnel: { coin: 0.15 }, verre: { coin: 0.25 }, roche: { coin: 0.2, roc: 3.5 }, anneaux: { coin: 0.25, ecart: 12 } }, TOIT = 0.5, RACCORD = 4; // TOIT : épaisseur du plafond ; RACCORD : deux tunnels séparés de moins que ça (m) se rejoignent
   // Les décors. rond : rayon du pied, en part de la hauteur (h) ou de la taille (l), et le minimum en mètres. rangee : un arbre tous les `ecart` mètres, à `loin` mètres des deux bords de la route.
   const DECORS = { arbre: { rond: 0.045, min: 0.3 }, sapin: { rond: 0.03, min: 0.3 }, palmier: { rond: 0.03, min: 0.25 }, cactus: { rond: 0.11, min: 0.3 }, rocher: { rond: 0.45, min: 0.5 }, drapeau: { rond: 0, min: 0.25 }, projecteur: { rond: 0.02, min: 0.4 }, ecran: {}, tribune: {}, fleche: {}, allee: { rangee: 'arbre' }, palmiers: { rangee: 'palmier' } }, RANGEE = { ecart: 14, loin: 7 }, TRIBUNE = { fond: 9, haut: 6, devant: 1.2 };
   // Les blocs cubiques, alignés sur les axes du terrain : on roule dessus, on se cogne sur leurs côtés et sous eux. tendre : le dessus freine comme l'herbe ; arbres : il en porte ; bas : hauteur de l'eau d'un bassin (m) ; rond : rayon de la mare, en part du plus petit côté.
@@ -50,6 +50,21 @@
   // o.annexes : d'autres pistes (Ed.pisteLibre) sur lesquelles on peut rouler, sans qu'elles fassent partie du tour. o.solide : c'est l'une d'elles.
   // o.cubes : [{ t: un des CUBES, x, z: son coin, y: hauteur de son dessous au-dessus de l'herbe, l: sa taille selon x, p: selon z, h: sa hauteur, c: couleur }]. Ils ne suivent pas la route : ils sont posés sur le terrain.
   // o.elements : [{ t: 'cp' | 'bloc' | une des PLAQUES | 'mur' | 'poteau' | 'bumper' | 'tourniquet' | 'mobile' | 'quilles' | 'chicanes' | 'passage' | 'barrieres' | un des TUNNELS ou des DECORS, u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur, v: tours par minute d'un tourniquet ou secondes d'un aller-retour }]. Absent : deux checkpoints aux tiers.
+  // Les tunnels posés au même endroit ne se superposent pas, ils se raccordent. Même sorte et même hauteur : ils n'en font qu'un. Sinon le plus court reste entier et l'autre s'arrête contre lui.
+  // l : [{ t, k: numéro de l'objet, H: hauteur, i: morceau de route, m: du morceau i au milieu du tunnel (en morceaux), l: demi-longueur (m) }]. Rend les tronçons à bâtir, avec en plus qui : les objets dont ils viennent, et voisins : ce qui touche chaque bout.
+  function raccorder(l, n, pas, ouvert) {
+    const loin = (a, b) => { const d = b.i + b.m - a.i - a.m; return (ouvert ? d : d - n * Math.round(d / n)) * pas; }, tour = ouvert ? Infinity : n * pas, pareil = (a, b) => a.t === b.t && a.H === b.H; l = l.map(q => ({ ...q, qui: [q] }));
+    for (let a = 0; a < l.length; a++) for (let b = a + 1; b < l.length; b++) {
+      const A = l[a], B = l[b], d = loin(A, B); if (!pareil(A, B) || Math.abs(d) > A.l + B.l + RACCORD) continue;
+      const de = Math.min(-A.l, d - B.l), fin = Math.max(A.l, d + B.l); A.m += (de + fin) / 2 / pas; A.l = fin - de > tour - RACCORD ? tour / 2 : (fin - de) / 2; A.qui.push(...B.qui); l.splice(b, 1); a = -1; break;
+    }
+    const mis = []; for (const q of [...l].sort((a, b) => a.l - b.l || b.k - a.k)) {
+      let parts = [[-q.l, q.l]]; for (const f of [...mis]) for (const t of ouvert ? [0] : [-tour, 0, tour]) { const d = loin(q, f) + t, de = d - f.l, fin = d + f.l; parts = parts.flatMap(([a, b]) => de > b + RACCORD || fin < a - RACCORD ? [[a, b]] : [[a, de], [fin, b]].filter(([a, b]) => b - a >= RACCORD)); }
+      for (const [a, b] of parts) mis.push({ ...q, m: q.m + (a + b) / 2 / pas, l: (b - a) / 2 });
+    }
+    for (const q of mis) q.voisins = [-1, 1].map(s => { const v = mis.find(f => !TUNNELS[f.t].ecart && [-tour, 0, tour].some(t => Math.abs(loin(q, f) + t - s * (q.l + f.l)) < 1e-6)); return v ? { t: v.t, H: v.H } : null; });
+    return mis.sort((a, b) => a.k - b.k);
+  }
   function creerPiste(points, largeur, sauts = false, o = {}) {
     const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bords = !!(sauts && o.doux && o.bords), bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
     for (let i = 0; i < (ouvert ? P - 1 : P); i++) {
@@ -139,6 +154,7 @@
     const depart = D ? posee(D) : debut, arrivee = !ouvert && !A ? depart : A ? posee(A) : fini, L = ouvert ? Math.max(pas, (arrivee - depart) * pas) : total; // une boucle part toujours de son premier point : l'éditeur y met le départ
     const  turbos = E.some(q => PLAQUES[q.t]) ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [], murs = [], ronds = [], mobiles = [], toits = [], tunnels = [], decors = [];
     const forme = { n, ouvert, x, z, h, dx, dz, trou, pente, dev, ch, bosse, demi }, large = j => demi[j] + BORDURE;
+    const troncons = raccorder(E.flatMap((q, k) => TUNNELS[q.t] ? [{ t: q.t, k, H: q.h || 10, i: place(q.u), m: 0, l: Math.min((q.l || 60) / 2, ouvert ? Infinity : total / 2 - 2) }] : []), n, pas, ouvert);
     for (const q of E) {
       const i = place(q.u), e = DEHORS[q.t] ? q.e || 0 : borne(q.e || 0, -demi[i], demi[i]);
       if (PLAQUES[q.t]) { // une plaque : son milieu (x, z), sa direction (dx, dz), sa demi-longueur et sa demi-largeur
@@ -151,7 +167,7 @@
       const pied = (j, e) => Math.abs(e) > demi[j] + BORDURE ? sol : trou[j] ? null : h[j] - e * dev[j] + bombe(bosse[j], demi[j], e), cote = (j, e) => Math.abs(e) > demi[j] + BORDURE ? e : e * ch[j];
       const rond = (j, e, r, haut, plus) => { const y = pied(j, e), c = cote(j, e), X = x[j] - dz[j] * c, Z = z[j] + dx[j] * c; if (y !== null) ronds.push({ t: q.t, x: X, z: Z, y, x2: X, z2: Z, y2: y, r, haut, k, N: equerre(forme, j, e), ...(ch[j] < 1 && c !== e ? { px: x[j] - dz[j] * e, pz: z[j] + dx[j] * e } : {}), ...plus }); return y; };
       const pans = P => { for (let j = 1; j < P.length; j++) { const [X, Z, y, N, px, pz] = P[j - 1], [X2, Z2, y2, N2, px2, pz2] = P[j]; if (y !== null && y2 !== null) murs.push(pencher({ x: X, z: Z, y, x2: X2, z2: Z2, y2, haut, k, ...(px !== undefined && px2 !== undefined ? { px, pz, px2, pz2 } : {}) }, N, N2)); } }; // P : [x, z, hauteur, dessus, px, pz]
-      const cache = (a, b, haut) => murs.push({ x: a[0], y: a[1], z: a[2], x2: b[0], y2: b[1], z2: b[2], haut, k, cache: true }); // un mur que scene.js dessine autrement
+      const cache = (a, b, haut, de = k) => murs.push({ x: a[0], y: a[1], z: a[2], x2: b[0], y2: b[1], z2: b[2], haut, k: de, cache: true }); // un mur que scene.js dessine autrement
       const sur = (d, E) => { // le point à d morceaux du milieu de l'objet, à E(morceau) du milieu de la route
         const f = Math.floor(d), g = d - f; if (ouvert && (i + d < 0 || i + d > n - 1)) return null; const a = dedans(i + f), b = dedans(i + f + 1), m = v => v[a] + (v[b] - v[a]) * g, y = pied(a, E(a)), y2 = pied(b, E(b)), c = cote(a, E(a)) + (cote(b, E(b)) - cote(a, E(a))) * g, u = E(a) + (E(b) - E(a)) * g, N = equerre(forme, a, E(a)), N2 = equerre(forme, b, E(b));
         return [m(x) - m(dz) * c, m(z) + m(dx) * c, y === null || y2 === null ? null : y + (y2 - y) * g, N || N2 ? unite(melange(N || HAUT, N2 || HAUT, g)) : null, ...(c !== u ? [m(x) - m(dz) * u, m(z) + m(dx) * u] : [])];
@@ -180,19 +196,20 @@
       if (q.t === 'quilles') rang(QUILLES.ecart, (a, j) => rond(a, borne(e + QUILLES.cotes[j % 3] * demi[a], -demi[a], demi[a]), QUILLES.r, QUILLES.haut));
       if (q.t === 'chicanes') rang(CHICANE.ecart, (a, j) => { const B = demi[a] + 1, m = (2 * CHICANE.part - 1) * demi[a]; if (j & 1) travers(a, -m, B); else travers(a, -B, m); });
       if (q.t === 'passage') { const B = demi[i] + 1, l = (q.l || 6) / 2; travers(i, -B, e - l); travers(i, e + l, B); }
-      if (TUNNELS[q.t]) {
-        const { coin, roc, ecart } = TUNNELS[q.t], H = q.h || 10, c = H * coin, l = Math.min((q.l || 60) / 2, ouvert ? Infinity : total / 2 - 2), suites = [[]]; // suites : les coupes du tunnel, d'un bout à l'autre ; il s'interrompt au-dessus d'un trou et sur une route presque verticale
+      for (const T of TUNNELS[q.t] ? troncons.filter(T => T.k === k) : []) {
+        const { coin, roc, ecart } = TUNNELS[q.t], { H, l, i, m: milieu, voisins } = T, c = H * coin, suites = [[]]; // milieu : en morceaux depuis i ; suites : les coupes du tunnel, d'un bout à l'autre ; il s'interrompt au-dessus d'un trou et sur une route presque verticale
         const coupe = d => { const f = Math.floor(d), g = d - f; if (ouvert && (i + d < 0 || i + d > n - 1)) return null; const a = dedans(i + f), b = dedans(i + f + 1), m = v => v[a] + (v[b] - v[a]) * g; if (trou[a] || trou[b] || ch[a] < 0.5 || ch[b] < 0.5) return null;
-          const X = m(dx), Z = m(dz), L = Math.hypot(X, Z), C = m(courbe); return { x: m(x), y: m(h), z: m(z), dx: X / L, dz: Z / L, dev: m(dev), ch: m(ch), B: m(demi) + (ecart ? 1.2 : BORDURE), roc: roc ? [-1, 1].map(s => C * s > 0 ? borne(0.9 / (C * s) - m(demi) - BORDURE, 0.6, roc) : roc) : null }; };
+          const X = m(dx), Z = m(dz), L = Math.hypot(X, Z), C = m(courbe); return { d, x: m(x), y: m(h), z: m(z), dx: X / L, dz: Z / L, dev: m(dev), ch: m(ch), B: m(demi) + (ecart ? 1.2 : BORDURE), roc: roc ? [-1, 1].map(s => C * s > 0 ? borne(0.9 / (C * s) - m(demi) - BORDURE, 0.6, roc) : roc) : null }; };
+        const aQui = T.qui.length < 2 ? () => k : d => { let m = k, v = Infinity; for (const Q of T.qui) { const e = d + i - Q.i, w = Math.abs(ouvert ? e : e - n * Math.round(e / n)) / Q.l; if (w < v) { v = w; m = Q.k; } } return m; }; // l'objet qui se trouve là : un clic sur un mur le choisit
         const lieuT = (s, e, y = 0) => [s.x - s.dz * e * s.ch, s.y - e * s.dev + y, s.z + s.dx * e * s.ch];
-        const toit = (s, v, debut, fin) => { const a = lieuT(s, 0), b = lieuT(v, 0), X = b[0] - a[0], Z = b[2] - a[2], L = Math.hypot(X, Z) || 1; toits.push({ toit: true, x: a[0], z: a[2], x2: b[0], z2: b[2], mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, mz: (a[2] + b[2]) / 2, dx: X / L, dz: Z / L, long: L / 2 + 0.05, pente: (b[1] - a[1]) / L, dev: (s.dev + v.dev) / 2, ch: (s.ch + v.ch) / 2, r: Math.max(s.B, v.B), H, c, debut, fin, k }); };
-        if (ecart) { const N = Math.max(1, Math.round(l * 2 / ecart)); for (let j = 0; j < N; j++) { const d = (j - (N - 1) / 2) * ecart / pas, s = coupe(d); if (!s) continue; suites.push([s]); for (const e of [-s.B, s.B]) { const [X, y, Z] = lieuT(s, e); ronds.push({ t: q.t, x: X, z: Z, y, x2: X, z2: Z, y2: y, r: 0.35, haut: H - c, k }); } const o = a => ({ ...s, x: s.x + s.dx * a, z: s.z + s.dz * a }); toit(o(-0.35), o(0.35), true, true); } }
-        else { const N = Math.max(2, Math.round(l / 2)); for (let j = 0; j <= N; j++) { const s = coupe((j / N * 2 - 1) * l / pas); if (s) suites[suites.length - 1].push(s); else suites.push([]); } }
+        const toit = (s, v, debut, fin) => { const a = lieuT(s, 0), b = lieuT(v, 0), X = b[0] - a[0], Z = b[2] - a[2], L = Math.hypot(X, Z) || 1; toits.push({ toit: true, x: a[0], z: a[2], x2: b[0], z2: b[2], mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2, mz: (a[2] + b[2]) / 2, dx: X / L, dz: Z / L, long: L / 2 + 0.05, pente: (b[1] - a[1]) / L, dev: (s.dev + v.dev) / 2, ch: (s.ch + v.ch) / 2, r: Math.max(s.B, v.B), H, c, debut, fin, hauts: [s.voisin, v.voisin].map(q => Math.max(H + TOIT, q ? q.H : 0)), k: aQui(s.d) }); };
+        if (ecart) { const N = Math.max(1, Math.round(l * 2 / ecart)); for (let j = 0; j < N; j++) { const d = milieu + (j - (N - 1) / 2) * ecart / pas, s = coupe(d); if (!s) continue; suites.push([s]); for (const e of [-s.B, s.B]) { const [X, y, Z] = lieuT(s, e); ronds.push({ t: q.t, x: X, z: Z, y, x2: X, z2: Z, y2: y, r: 0.35, haut: H - c, k: aQui(d) }); } const o = a => ({ ...s, x: s.x + s.dx * a, z: s.z + s.dz * a }); toit(o(-0.35), o(0.35), true, true); } }
+        else { const N = Math.max(2, Math.round(l / 2)); for (let j = 0; j <= N; j++) { const s = coupe(milieu + (j / N * 2 - 1) * l / pas); if (s && !(j % N)) s.voisin = voisins[j && 1]; if (s) suites[suites.length - 1].push(s); else suites.push([]); } }
         const bouts = suites.filter(l => l.length > (ecart ? 0 : 1)); tunnels.push({ t: q.t, k, H, c, suites: bouts });
         if (!ecart) for (const l of bouts) {
           const au = roc && l.every(s => s.y - sol < 8), pied = s => au ? sol - s.y : -DALLE, bord = (s, c) => lieuT(s, c * (s.B + s.roc[(c + 1) / 2])); // la roche descend jusqu'à l'herbe, sauf sous une route en hauteur
-          l.forEach((s, j) => { const v = l[j + 1]; if (!v) return; toit(s, v, !j, j === l.length - 2); for (const c of [-1, 1]) { cache(lieuT(s, c * s.B), lieuT(v, c * v.B), H); if (roc) { const a = bord(s, c), b = bord(v, c); a[1] = s.y + pied(s); b[1] = v.y + pied(v); cache(a, b, H - pied(s)); } } });
-          if (roc) { l.pied = l.map(pied); for (const s of [l[0], l[l.length - 1]]) for (const c of [-1, 1]) { const a = lieuT(s, c * s.B), b = bord(s, c); a[1] = b[1] = s.y + pied(s); cache(a, b, H - pied(s)); } }
+          l.forEach((s, j) => { const v = l[j + 1], net = s => !(s.voisin && s.voisin.H === H); if (!v) return; const de = aQui((s.d + v.d) / 2); toit(s, v, !j && net(s), j === l.length - 2 && net(v)); for (const c of [-1, 1]) { cache(lieuT(s, c * s.B), lieuT(v, c * v.B), H, de); if (roc) { const a = bord(s, c), b = bord(v, c); a[1] = s.y + pied(s); b[1] = v.y + pied(v); cache(a, b, H - pied(s), de); } } });
+          if (roc) { l.pied = l.map(pied); for (const s of [l[0], l[l.length - 1]]) for (const c of [-1, 1]) { const a = lieuT(s, c * s.B), b = bord(s, c); a[1] = b[1] = s.y + pied(s); cache(a, b, H - pied(s), aQui(s.d)); } }
         }
       }
       if (DECORS[q.t]) { // a : vers où il regarde, vu du ciel
@@ -965,7 +982,7 @@
     }
     cognerToit(v, px, py, pz, q) { // le plafond d'un tunnel : on s'y cogne par-dessous, on glisse dessus, et de face à ses deux bouts
       const de = (x, y, z) => { const X = x - q.mx, Z = z - q.mz, l = X * q.dx + Z * q.dz, e = (Z * q.dx - X * q.dz) / q.ch; return [l, e, y - q.my - q.pente * l + e * q.dev]; }, [l, e, w] = de(v.x, v.y, v.z), a = Math.abs(e), n = CAISSE.nez; if (a > q.r || l < -q.long - (q.debut ? n : 0) || l > q.long + (q.fin ? n : 0)) return;
-      const bas = q.H - Math.max(0, a + CAISSE.flanc - (q.r - q.c)) - CARROSSERIE, haut = q.H + TOIT; if (w <= bas + 0.02 || w >= haut - 0.02) return; const avant = de(px, py, pz), dessus = avant[2] >= haut - 0.3, dessous = avant[2] <= bas + 0.3;
+      const bas = q.H - Math.max(0, a + CAISSE.flanc - (q.r - q.c)) - CARROSSERIE, haut = q.H + TOIT; const bout = Math.abs(l) > q.long ? q.hauts[l < 0 ? 0 : 1] : haut; if (w <= bas + 0.02 || w >= bout - 0.02) return; const avant = de(px, py, pz), dessus = avant[2] >= bout - 0.3, dessous = avant[2] <= bas + 0.3;
       if (!dessus && !dessous && (q.debut && l < -q.long || q.fin && l > q.long)) { const s = l < 0 ? -1 : 1; this.repousser(v, [q.dx * s, 0, q.dz * s], q.long + n - Math.abs(l)); return; } if (Math.abs(l) > q.long) return;
       const gx = q.pente * q.dx + q.dev * q.dz, gz = q.pente * q.dz - q.dev * q.dx, k = 1 / Math.hypot(gx, 1, gz), s = dessus || !dessous && avant[2] > (bas + haut) / 2 ? 1 : -1; this.repousser(v, [-gx * k * s, k * s, -gz * k * s], (s > 0 ? haut - w : w - bas) * k);
     }

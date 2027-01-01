@@ -318,7 +318,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const e = S.MUR.epais / 2, teinte = Object.fromEntries(Object.entries({ beton: BETON, sombre: '#7b858b', blanc: '#ffffff', bleu: BLEU, lampe: '#fff3cf', acier: '#dfe5e8', verre: '#a9dcf2', cyan: '#19e3ff', rose: '#ff2fb0', roche: '#7d7468', roche2: '#918675', herbe: '#5f8f3c' }).map(([k, c]) => [k, coul(c)])), t = teinte;
       for (const T of p.tunnels) for (const l of T.suites) {
         if (T.t === 'anneaux') { const k = T.suites.indexOf(l); cadre('dur', T, l[0], 0.1, 0.35, 0.9, t.sombre, -0.4); cadre('neon', T, l[0], -0.12, 0.1, 0.6, k & 1 ? t.rose : t.cyan, -0.4); continue; }
-        const h = hasard(7 + T.k * 31), fin = l.length - 1;
+        const h = hasard(7 + T.k * 31), fin = l.length - 1, suit = j => { const q = l[j].voisin; return q && q.t === T.t && q.H === T.H; }; // suit : deux tunnels qui font tout le tour, sans portail entre eux
+        for (const j of [0, fin]) { const q = l[j].voisin, U = q && { H: q.H, c: q.H * S.TUNNELS[q.t].coin }; if (U && (U.H < T.H || U.H === T.H && U.c > T.c)) gaine('dur', coupe(T, l[j], 0), coupe(U, l[j], 0), l[j], l[j], () => t.beton); } // contre un tunnel plus bas, un mur ferme la marche entre les deux plafonds
         if (T.t === 'verre') {
           for (let j = 0; j < fin; j++) { const s = l[j], v = l[j + 1], g = (x, k) => coupe(T, x, 0)[k]; gaine('verre', coupe(T, s, 0, 1), coupe(T, v, 0, 1), s, v, () => t.verre); // un muret, du verre, et des rails d'acier aux angles
             for (const c of [-1, 1]) { const P = (s, x, y) => lieu(s, c * (s.B + x), y); for (const x of [-e, e]) L('dur', P(s, x, -S.DALLE), P(s, x, 1), P(v, x, -S.DALLE), P(v, x, 1), t.beton); L('dur', P(s, -e, 1), P(s, e, 1), P(v, -e, 1), P(v, e, 1), t.bleu); }
@@ -332,11 +333,11 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
               const P = (s, x, y) => lieu(s, c * (s.B - e - x), y); if (!R) L('dedans', P(s, 0.03, 1), P(s, 0.03, 1.7), P(v, 0.03, 1), P(v, 0.03, 1.7), t.bleu);
               if (!(j & 1)) { const u = T.c * 0.3 + 0.1, w = T.c * 0.7 - 0.1, y = T.H - T.c; L('neon', P(s, u, y + u - 0.2), P(s, w, y + w - 0.2), P(v, u, y + u - 0.2), P(v, w, y + w - 0.2), t.lampe); } }
             if (!R) gaine('dehors', coupe(T, s, e), coupe(T, v, e), s, v, () => t.beton); }
-          if (T.t === 'tunnel') { for (let j = 2; j < fin - 1; j += 3) cadre('dehors', T, l[j], e, e + 0.35, 0.8, t.sombre); for (const j of [0, fin]) { cadre('dehors', T, l[j], -e, e + 0.7, 1.4, t.beton); cadre('dehors', T, avance(l[j], j ? 0.75 : -0.75), 0, e + 0.45, 0.12, t.bleu); } } // des nervures, et un portail à chaque bout
+          if (T.t === 'tunnel') { for (let j = 2; j < fin - 1; j += 3) cadre('dehors', T, l[j], e, e + 0.35, 0.8, t.sombre); for (const j of [0, fin]) { if (suit(j)) continue; cadre('dehors', T, l[j], -e, e + 0.7, 1.4, t.beton); cadre('dehors', T, avance(l[j], j ? 0.75 : -0.75), 0, e + 0.45, 0.12, t.bleu); } } // des nervures, et un portail à chaque bout
           else { // la roche : chaque coupe est bosselée au hasard, l'herbe pousse là où c'est plat
             const O = l.map((s, j) => { const [a, b] = s.roc, B = s.B, H = T.H, g = k => (h() - 0.3) * k, y = l.pied[j] - 0.3; return [[-B - a - h() * 0.4, y], [-B - a * 0.95 + g(0.5), H * 0.45 + g(1)], [-B - a * 0.6 + g(0.8), H * 0.95 + g(1.4)], [-B * 0.5 + g(2), H + 2.4 + g(1.6)], [B * 0.1 + g(3), H + 3.2 + g(2)], [B * 0.6 + g(1.5), H + 2.2 + g(1.6)], [B + b * 0.6 + g(0.8), H * 0.95 + g(1.4)], [B + b * 0.95 + g(0.5), H * 0.45 + g(1)], [B + b + h() * 0.4, y]]; });
             for (let j = 0; j < fin; j++) gaine('roche', O[j], O[j + 1], l[j], l[j + 1], k => k > 1 && k < 6 ? t.herbe : (k + j) % 3 ? t.roche : t.roche2);
-            for (const j of [0, fin]) { const c = coupe(T, l[j], -e, l.pied[j] - 0.3), I = [c[0], [c[0][0], T.H * 0.45], c[1], c[2], [0, T.H], c[3], c[4], [c[5][0], T.H * 0.45], c[5]]; gaine('roche', I, O[j], l[j], l[j], k => k & 1 ? t.roche : t.roche2); cadre('dur', T, l[j], -e - 0.05, e + 0.3, 1.1, t.beton); }
+            for (const j of [0, fin]) { if (suit(j)) continue; const c = coupe(T, l[j], -e, l.pied[j] - 0.3), I = [c[0], [c[0][0], T.H * 0.45], c[1], c[2], [0, T.H], c[3], c[4], [c[5][0], T.H * 0.45], c[5]]; gaine('roche', I, O[j], l[j], l[j], k => k & 1 ? t.roche : t.roche2); cadre('dur', T, l[j], -e - 0.05, e + 0.3, 1.1, t.beton); }
           }
         }
       }
