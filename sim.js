@@ -399,16 +399,16 @@
   function anglesVue(nb) { // répartis de -90 à +90 degrés, plus serrés vers l'avant
     return Array.from({ length: nb }, (_, i) => { const u = nb > 1 ? 2 * i / (nb - 1) - 1 : 0; return Math.sign(u) * Math.pow(Math.abs(u), 1.3) * Math.PI / 2; });
   }
-  // sauts : deux entrées de plus, le cap et la distance du point où couper (voir etapes).
+  // sauts : cinq entrées de plus, le cap et la distance du point où couper (voir etapes), puis ce qu'elle sent en l'air : qu'elle vole, sa rotation et son inclinaison.
   function cerveauNeuf(rayons, neurones, r = Math.random, sauts = false) {
-    const t = [rayons + (sauts ? 9 : 7), neurones, neurones, 2], w = new Float32Array(nbPoids(t));
+    const t = [rayons + (sauts ? 12 : 7), neurones, neurones, 2], w = new Float32Array(nbPoids(t));
     // Poids au hasard, plus petits quand un neurone a beaucoup d'entrées : elle démarre hésitante, pas bloquée à fond.
     for (let l = 1, k = 0; l < t.length; l++) for (let j = t[l] * (t[l - 1] + 1); j--;) w[k++] = gauss(r) * 1.5 / Math.sqrt(t[l - 1]);
     return { rayons, angles: anglesVue(rayons), t, w };
   }
-  // Une IA d'avant ces deux entrées les reçoit avec un poids nul : elle conduit pareil, puis l'évolution s'en sert.
+  // Une IA d'avant ces entrées les reçoit avec un poids nul : elle décide pareil, puis l'évolution s'en sert.
   function ouvrirHerbe(c) {
-    const a = c.t[0], b = c.rayons + 9, m = c.t[1]; if (a === b) return c;
+    const a = c.t[0], b = c.rayons + 12, m = c.t[1]; if (a === b) return c;
     const w = new Float32Array(c.w.length + (b - a) * m);
     for (let j = 0; j < m; j++) w.set(c.w.subarray(j * (a + 1), (j + 1) * (a + 1)), j * (b + 1));
     w.set(c.w.subarray(m * (a + 1)), m * (b + 1));
@@ -504,7 +504,8 @@
       if (this.mobiles) this.voirMobiles(v, X, Z, S, C, d, sortie);
       sortie[n] = v.v / 60; sortie[n + 1] = v.volant; sortie[n + 2] = v.gaz;
       for (let i = 0; i < 4; i++) { const j = v.idx + Math.round(DEVANT[i] / p.pas); sortie[n + 3 + i] = p.courbe[p.ouvert && j >= p.n ? p.n - 1 : j % p.n] * 20; }
-      sortie[n + 7] = sortie[n + 8] = 0;
+      sortie[n + 7] = sortie[n + 8] = sortie[n + 9] = sortie[n + 10] = sortie[n + 11] = 0;
+      if (v.vol) { sortie[n + 9] = 1; sortie[n + 10] = borne(v.vrille * this.repere(v).ry / 3, -1, 1); sortie[n + 11] = v.ny; } // en l'air : sa rotation la redresse (positif) ou la renverse (négatif) ; 1 à plat, 0 sur le côté, -1 sur le toit
       const s = p.etapes[v.etape];
       if (p.sauts && s.coupe && (v.herbe || (v.idx - s.de + p.n) % p.n < s.avance || s.lien && (v.idx - s.de + p.n) % p.n > s.long)) { // seulement tant que couper sert à quelque chose
         const ex = p.x[s.entree] - v.x, ez = p.z[s.entree] - v.z, q = v.a - Math.atan2(ex, ez);
@@ -526,14 +527,15 @@
         if (v.mort) continue;
         if (v.bloque > 0) { v.bloque -= DT; v.tTour += DT; continue; }
         if (v.humain) { v.vVolant = clavier ? clavier[0] : 0; v.vGaz = clavier ? clavier[1] : 0; }
-        else if (decide && !v.vol) {
-          const e = this.regarder(v, this.entree), s = penser(v.cerveau, e);
+        else if (decide && (!v.vol || v.cerveau.t[0] > v.cerveau.rayons + 9)) { // en l'air, elle choisit seulement de freiner, ou non : le volant reste comme au décollage, et un frein enfoncé le reste (la rotation est déjà arrêtée). Une IA gardée d'avant n'y sent rien et n'y décide rien
+          const e = this.regarder(v, this.entree), s = penser(v.cerveau, e), tenu = v.vVolant, pedale = v.vGaz;
           v.vVolant = s[0]; v.vGaz = s[1];
           if (o.piloter) {
             const n = v.cerveau.angles.length, d = { volant: s[0], gaz: s[1] };
-            const r = o.piloter({ rayons: Array.from(e.subarray(0, n), q => q * PORTEE), vitesse: v.v * 3.6, virages: Array.from(e.subarray(n + 3, n + 7), q => q / 20), ecart: lateral(p, v.idx, v.x, v.y, v.z), distance: v.dist }, d) || d;
+            const r = o.piloter({ rayons: Array.from(e.subarray(0, n), q => q * PORTEE), vitesse: v.v * 3.6, virages: Array.from(e.subarray(n + 3, n + 7), q => q / 20), ecart: lateral(p, v.idx, v.x, v.y, v.z), distance: v.dist, enLAir: v.vol, rotation: v.vol ? v.vrille * 180 / Math.PI : 0, inclinaison: Math.acos(borne(v.ny, -1, 1)) * 180 / Math.PI }, d) || d;
             v.vVolant = +r.volant || 0; v.vGaz = +r.gaz || 0;
           }
+          if (v.vol) { v.vVolant = tenu; v.vGaz = Math.min(pedale, v.vGaz); }
         }
         if (v.cerveau.touches) { v.vVolant = touche(v.vVolant); v.vGaz = touche(v.vGaz); }
         // Conduite

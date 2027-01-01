@@ -37,6 +37,8 @@ ${CORPS}}
 // function piloter(voit, decision) {
 //   // voit.rayons, voit.vitesse (km/h), voit.virages,
 //   // voit.ecart (m), voit.distance (m)
+//   // voit.enLAir, voit.rotation (degrés par seconde),
+//   // voit.inclinaison (degrés, 0 à plat, 90 sur le côté)
 //   // decision.volant et decision.gaz : de -1 à 1
 //   if (voit.vitesse > 120) decision.gaz = -1;
 //   return decision;
@@ -70,7 +72,7 @@ function deballer(c) { // une IA relue doit avoir la bonne forme, sinon null
   try {
     const t = c.t.map(Number), w = Float32Array.from(c.w), r = +c.rayons;
     let n = 0; for (let i = 1; i < t.length; i++) n += (t[i - 1] + 1) * t[i];
-    return r >= 1 && r <= 15 && (t[0] === r + 7 || t[0] === r + 9) && t[t.length - 1] === 2 && Math.max(...t) <= 40 && w.length === n && w.every(Number.isFinite) ? { rayons: r, angles: S.anglesVue(r), t, w, touches: !!c.touches } : null;
+    return r >= 1 && r <= 15 && [7, 9, 12].includes(t[0] - r) && t[t.length - 1] === 2 && Math.max(...t) <= 40 && w.length === n && w.every(Number.isFinite) ? { rayons: r, angles: S.anglesVue(r), t, w, touches: !!c.touches } : null;
   } catch { return null; }
 }
 let ouvert = 'progres', piste = batirTout(), pop, monde, entrainement, mode = 'entrainement', partants = [];
