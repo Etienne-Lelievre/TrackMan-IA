@@ -589,16 +589,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSale;varying vec3 vPneu;' + BRUIT).replace('#include <color_fragment>', '#include <color_fragment>\n{vec4 q=vSale*(.7+.6*bruit(vPneu.yz*9.+vPneu.x*5.));diffuseColor.rgb=diffuseColor.rgb*(1.-q.a)+q.rgb;}');
       };
     }
-    // Position affichée d'une voiture ; une voiture sortie part en tête-à-queue et, si la route est haute, tombe sur l'herbe.
-    place(v, f, monde, sortie) {
-      const p = this.p, i = v.idx; let x = v.px + (v.x - v.px) * f, z = v.pz + (v.z - v.pz) * f, tour = 0;
-      let y = v.py + (v.y - v.py) * f;
-      if (v.mort && v.sorti && !p.sauts) { // avec les sauts, sim.js calcule sa chute (epave)
-        const t = monde.t - v.mort, k = 1 - Math.exp(-t * 1.8), l = v.v / 1.8 * k, u = 3 * 1.8 / Math.max(v.v, 0.1); // quitte la bordure après 3 m environ
-        x = v.x + Math.sin(v.a + v.glisse) * l; z = v.z + Math.cos(v.a + v.glisse) * l; tour = k * v.v * 0.05 * (v.id % 2 ? 1 : -1) * (0.4 + v.id % 7 / 6);
-        if (u < 1) y = Math.max(this.ySol, y - 12 * Math.max(0, t + Math.log(1 - u) / 1.8) ** 2);
-      }
-      sortie.x = x; sortie.y = y; sortie.z = z; sortie.tour = tour; sortie.nx = v.nx; sortie.ny = v.ny; sortie.nz = v.nz; return sortie;
+    place(v, f, monde, sortie) { // position affichée d'une voiture, éliminée ou non : sim.js l'a calculée
+      sortie.x = v.px + (v.x - v.px) * f; sortie.y = v.py + (v.y - v.py) * f; sortie.z = v.pz + (v.z - v.pz) * f; sortie.nx = v.nx; sortie.ny = v.ny; sortie.nz = v.nz; return sortie;
     }
     // Comment la caisse est tournée : le nez suit l'angle a (vu du ciel), le haut suit la suspension de sim.js. Dans this.q et this.e.
     orienter(v, a, f) {
@@ -613,7 +605,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P); if (vus && v !== bord && !vus.intersectsSphere((bulle.center.set(P.x, P.y, P.z), bulle))) continue;
         if (O && v !== bord) { const x = P.x - O.x, z = P.z - O.z, s = Math.sin(oa), c = Math.cos(oa); if (Math.abs(x * c - z * s) < 2.1 && Math.abs(x * s + z * c) < 5.5 && Math.abs(P.y - O.y) < 3) continue; } // les voitures se traversent : celles qui sont dans la nôtre boucheraient la vue
-        const a = v.pa + (v.a - v.pa) * f + P.tour; this.orienter(v, a, f);
+        const a = v.pa + (v.a - v.pa) * f; this.orienter(v, a, f);
         if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); if (v.sale) for (const m of this.poste.roues) { const c = m.material.color, s = v.sale; c.set('#15191d').multiplyScalar(1 - s[3]); c.r += s[0]; c.g += s[1]; c.b += s[2]; } continue; }
         this.m.compose(this.v.set(P.x, P.y + 0.04 * (Math.exp(-r / 270) - 1), P.z), this.q, this.un); // la première a les roues pile sur la route ; les autres s'enfoncent un peu, de 4 cm au plus, pour que des voitures superposées ne scintillent pas
         if (duel && !v.humain && fant < FANTOMES) { S0[0].setMatrixAt(fant, this.m); if (S0[0].instanceColor) S0[0].setColorAt(fant, couleur(v, r)); fant++; continue; }
