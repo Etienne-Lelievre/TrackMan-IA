@@ -25,8 +25,8 @@ const aCote = (strict, gaz) => { // posée dans l'herbe à 15 m d'une route en h
   Object.assign(v, { etape: k, idx: i, x: p.x[i] - p.dz[i] * d, z: p.z[i] + p.dx[i] * d, y: p.sol, herbe: true }); m.pas([0, 0]); v.repere = v.dist; let t = 0; while (t < 25 && !(v.bloque > 0)) { m.pas([gaz, v.v > 8 ? 0 : gaz]); t += 0.02; } return t;
 };
 assert(aCote(false, 1) > 24, 'elle roule dans l\'herbe : elle y reste'); assert(aCote(false, 0) > 9 && aCote(false, 0) < 12, 'arrêtée 10 s : retour au checkpoint'); assert(aCote(true, 1) < 1, 'tomber dans l\'herbe élimine');
-// Une IA d'avant : deux entrées de plus, mêmes décisions
+// Une IA d'avant : des entrées en plus, mêmes décisions
 const a = S.cerveauNeuf(7, 8), b = S.ouvrirHerbe(a);
-for (let k = 0; k < 50; k++) { const e = Float64Array.from({ length: 16 }, () => Math.random() * 2 - 1); assert.deepStrictEqual(Array.from(S.penser(a, e)).slice(0, 2), Array.from(S.penser(b, e)).slice(0, 2)); }
+for (let k = 0; k < 50; k++) { const e = Float64Array.from({ length: 19 }, () => Math.random() * 2 - 1); assert.deepStrictEqual(Array.from(S.penser(a, e)).slice(0, 2), Array.from(S.penser(b, e)).slice(0, 2)); }
 assert.strictEqual(S.ouvrirHerbe(b), b);
 console.log('OK');
