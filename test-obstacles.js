@@ -1,0 +1,24 @@
+// node test-obstacles.js : sur une route en pente, penchée ou verticale, chaque obstacle touche la route, s'y tient d'équerre et arrête la voiture ; à plat, rien ne change.
+const S = require('./sim.js'), assert = require('assert'), fois = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], pres = (a, b, e, m) => assert(Math.abs(a - b) <= e, `${m} : ${a} au lieu de ${b}`);
+const droite = (pente, dev) => Array.from({ length: 9 }, (_, k) => [0, k * 30, 5 + k * 30 * Math.tan(pente * Math.PI / 180), 0, dev]), mk = (P, elements, o) => S.creerPiste(P, 14, true, { ouvert: true, doux: true, bords: true, sol: -20, elements, ...o });
+const OBJETS = [['mur', { l: 12 }], ['mur', { l: 60, a: 90 }], ['mur', { l: 20, a: 35 }], ['poteau'], ['bumper'], ['quilles', { l: 54 }], ['chicanes', { l: 80 }], ['passage'], ['barrieres', { l: 40 }], ['tourniquet', { l: 11, v: 10 }], ['mobile', { l: 7, v: 6 }]];
+const ROUTES = [[0, 0], [25, 0], [60, 0], [0, 40], [0, -55], [30, 35], [0, 90], [0, -75]];
+for (const [pente, dev] of ROUTES) for (const [t, o] of OBJETS) {
+  const nom = `${t} (pente ${pente}, dévers ${dev})`, p = mk(droite(pente, dev), [{ t, u: 4, e: 1, ...o }]), N = S.equerre(p, p.place(4), 0), m = new S.Monde(p, S.AUTO, [{ angles: [0], humain: true }], { duree: 99 }); assert.strictEqual(!N, !pente && !dev);
+  const i = p.place(4), sur = (x, y, z, qui) => { const e = S.lateral(p, i, x, y, z), a = S.lieu(p, i, 0), l = N || [0, 1, 0]; pres(fois([x - a[0], y - a[1], z - a[2]], l), 0, 0.02, nom + ' : ' + qui + ' sur la route'); assert(Math.abs(e) <= 7 + S.BORDURE + 0.01, `${nom} : ${qui} dépasse de la route, à ${e} m`); };
+  const pieces = [...p.murs, ...p.ronds, ...(m.mobiles || [])]; assert(pieces.length, nom + ' : absent'); for (const T of [0, 1.3]) { for (const q of m.mobiles || []) S.placerMobile(q, T);
+    for (const q of pieces) { if (!q.amp) { sur(q.x, q.y, q.z, 'un bout'); sur(q.x2, q.y2, q.z2, "l'autre bout"); } if (N) pres(fois(q.N, N), 1, 1e-6, nom + ' : d\'équerre'); else assert(!q.N, nom); if (N && !q.r) { pres(fois(q.D, N), 0, 1e-6, nom); pres(Math.hypot(q.x2 - q.x, q.y2 - q.y, q.z2 - q.z), q.long, 1e-6, nom); } } }
+}
+// Une voiture lancée dessus s'arrête ou glisse contre lui, elle ne le traverse pas ; à côté, elle passe comme s'il n'y avait rien.
+const lancer = (P, el, e = 0, v0 = 30, duree = 2.4) => { const p = mk(P, el), m = new S.Monde(p, S.AUTO, [{ angles: S.anglesVue(7), humain: true }], { duree: 99 }), v = m.voitures[0], i = p.place(2.2), [x, y, z] = S.lieu(p, i, e);
+  Object.assign(v, { idx: i, x, y, z, px: x, py: y, pz: z, a: 0, v: v0 }); m.asseoir(v); const s = []; for (let k = 0; k < duree * 50; k++) { m.pas([0, 0.6]); s.push([v.z, S.lateral(p, v.idx, v.x, v.y, v.z), v.v]); } return { p, v, s, z: v.z }; };
+for (const [pente, dev] of [[25, 0], [40, 0], [0, 40], [0, 90]]) { const P = droite(pente, dev), v0 = 45, e = 0, rien = lancer(P, [], e, v0), la = rien.s.filter(q => q[0] < 121).pop()[1], nom = (t) => `${t} (pente ${pente}, dévers ${dev})`; assert(rien.z > 128, 'la route se monte : ' + rien.z);
+  for (const [t, o] of [['mur', { l: 30, a: 90 }], ['poteau', { l: 4, h: 5 }], ['mobile', { l: 9, v: 1e9 }]]) { const r = lancer(P, [{ t, u: 4, e: la, ...o }], e, v0), touche = Math.max(...r.s.map(q => q[0])); if (t === 'mur') assert(touche < 120, nom(t) + ' traversé : ' + touche); assert(r.z < rien.z - 4, nom(t) + ' ne gêne pas : ' + r.z + ' contre ' + rien.z); assert(Number.isFinite(r.v.v + r.v.x + r.v.a), nom(t)); }
+  const q = lancer(P, [{ t: 'bumper', u: 4, e: la, l: 4 }], e, v0); assert(q.z < rien.z - 4 && Number.isFinite(q.v.v + q.v.a), nom('bumper') + ' : ' + q.z + ' contre ' + rien.z);
+  for (const [t, o] of [['mur', { l: 20 }], ['poteau', { l: 2 }]]) pres(lancer(P, [{ t, u: 4, e: la < 0 ? la + 5 : la - 5, ...o }], e, v0).z, rien.z, 1e-9, nom(t) + ' gêne à tort');
+}
+// Les rayons des IA voient un obstacle qui bouge, même loin plus haut dans la pente ou sur une route verticale.
+for (const [pente, dev] of [[0, 0], [30, 0], [0, 90]]) { const p = mk(droite(pente, dev), [{ t: 'mobile', u: 4, e: 0, l: 7 }]), m = new S.Monde(p, S.AUTO, [{ angles: [0], touches: false }], { duree: 9 }), v = m.voitures[0], i = p.place(3), [x, y, z] = S.lieu(p, i, 0); Object.assign(v, { idx: i, x, y, z, a: 0, v: 0 }); m.asseoir(v); pres(m.regarder(v, new Float64Array(64))[0] * 100, 120 - z, 1, `mur mobile vu (pente ${pente}, dévers ${dev})`); }
+// Un mur plus large qu'une route en hauteur s'arrête au bord ; posé à plat dans l'herbe, il continue.
+for (const [h, long] of [[10, 17.2], [0, 40]]) { const q = mk(droite(0, 0).map(c => [c[0], c[1], h]), [{ t: 'mur', u: 4, e: 0, l: 40, a: 90 }], { sol: 0 }).murs; pres(Math.max(...q.flatMap(c => [c.x, c.x2])) - Math.min(...q.flatMap(c => [c.x, c.x2])), long, 0.05, 'longueur du mur'); assert(q.every(c => c.y === h && c.y2 === h)); }
+console.log('Obstacles sur routes inclinées : tout va bien.');

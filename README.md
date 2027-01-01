@@ -31,6 +31,7 @@ node test-circuits.js       # circuits tout faits et vrais circuits : virages, s
 node test-tours.js          # nombre de tours des IA
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers, tunnels, décors, barrières, routes bombées, blocs cubiques
+node test-obstacles.js      # obstacles d'équerre sur les routes en pente, penchées ou verticales
 node test-herbe.js          # rouler dans l'herbe, checkpoints, anciennes IA
 node test-portes.js         # les arches : passage compté dessous, poteaux et bandeau solides
 node test-zones.js          # zones de points sur des routes superposées

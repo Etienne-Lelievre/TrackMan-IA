@@ -231,12 +231,12 @@
         for (const [j, autre, c] of [[i, (i + n - 1) % n, -1], [s, (s + 1) % n, 1]]) if (p.trou[autre]) { const N = [p.dx[j] * c, 0, p.dz[j] * c]; facette(pt(j, -B(j), 0), pt(j, -B(j), -1.6), pt(j, B(j), 0), pt(j, B(j), -1.6), flanc, [N, N, N, N]); } // le bout, au bord d'un saut
       }
       // Les murs posés : du béton, avec un bandeau bleu en haut. Même maillage et même matière que la route.
-      const murs = p.murs.filter(q => !q.cache), bleu = coul(BLEU), cotes = murs.map(q => { const x = q.x2 - q.x, z = q.z2 - q.z, l = Math.hypot(x, z) || 1; return [-z / l, x / l]; }), coin = (a, b) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
-      murs.forEach((q, k) => {
-        const N = cotes[k], suit = (a, b) => a && b && a.x2 === b.x && a.z2 === b.z, A = suit(murs[k - 1], q) ? coin(cotes[k - 1], N) : N, B = suit(q, murs[k + 1]) ? coin(N, cotes[k + 1]) : N, e = S.MUR.epais / 2, P = (b, c, y) => { const M = b ? B : A; return [(b ? q.x2 : q.x) + M[0] * e * c, (b ? q.y2 : q.y) + y, (b ? q.z2 : q.z) + M[1] * e * c]; }, H = q.haut, h = H - Math.min(0.5, H * 0.3);
-        for (const c of [-1, 1]) { const n0 = [A[0] * c, 0, A[1] * c], n1 = [B[0] * c, 0, B[1] * c]; for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(0, c, u), P(0, c, v), P(1, c, u), P(1, c, v), q, [n0, n0, n1, n1]); }
-        const haut = [0, 1, 0]; facette(P(0, -1, H), P(0, 1, H), P(1, -1, H), P(1, 1, H), bleu, [haut, haut, haut, haut]);
-        for (const [b, fin] of [[0, A === N], [1, B === N]]) if (fin) { const l = b ? 1 : -1, M = [N[1] * l, 0, -N[0] * l]; for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(b, -1, u), P(b, 1, u), P(b, -1, v), P(b, 1, v), q, [M, M, M, M]); }
+      const murs = p.murs.filter(q => !q.cache), bleu = coul(BLEU), ciel = [0, 1, 0], unite = a => { const l = Math.hypot(...a) || 1; return a.map(q => q / l); }, cotes = murs.map(q => q.S || unite([q.z - q.z2, 0, q.x2 - q.x])), coin = (a, b) => unite(a.map((q, k) => q + b[k]));
+      murs.forEach((q, k) => { // N1, N2 : le haut du mur à ses deux bouts, d'équerre sur la route
+        const N = cotes[k], n1 = q.N1 || ciel, n2 = q.N2 || ciel, suit = (a, b) => a && b && a.x2 === b.x && a.z2 === b.z, A = suit(murs[k - 1], q) ? coin(cotes[k - 1], N) : N, B = suit(q, murs[k + 1]) ? coin(N, cotes[k + 1]) : N, e = S.MUR.epais / 2, P = (b, c, y) => { const M = b ? B : A, n = b ? n2 : n1; return [(b ? q.x2 : q.x) + M[0] * e * c + n[0] * y, (b ? q.y2 : q.y) + M[1] * e * c + n[1] * y, (b ? q.z2 : q.z) + M[2] * e * c + n[2] * y]; }, H = q.haut, h = H - Math.min(0.5, H * 0.3);
+        for (const c of [-1, 1]) { const n0 = A.map(q => q * c), n1 = B.map(q => q * c); for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(0, c, u), P(0, c, v), P(1, c, u), P(1, c, v), q, [n0, n0, n1, n1]); }
+        facette(P(0, -1, H), P(0, 1, H), P(1, -1, H), P(1, 1, H), bleu, [n1, n1, n2, n2]);
+        for (const [b, fin] of [[0, A === N], [1, B === N]]) if (fin) { const l = b ? 1 : -1, M = (q.D || [N[2], 0, -N[0]]).map(q => q * l); for (const [u, v, q] of [[-0.4, h, beton], [h, H, bleu]]) facette(P(b, -1, u), P(b, 1, u), P(b, -1, v), P(b, 1, v), q, [M, M, M, M]); }
       });
       for (let k = 1; k <= 12 && !nu && !p.manque.includes('depart'); k++) { // cases de départ
         const i = p.ouvert ? p.depart - k * 4 : (n * 4 + p.depart - k * 4) % n; if (i < 0 || p.trou[i]) break; const e = D(i) * (k & 1 ? -0.45 : 0.45), c = (u, w) => { const q = pt(i, e + u, 0.03); return [q[0] + p.dx[i] * w, q[1], q[2] + p.dz[i] * w]; };
@@ -251,18 +251,18 @@
       }
       const pil = S.piliers(p, i0, Math.min(n, i1 + 1)).map(([x, z, y]) => [x, (sol + y) / 2, z, 0, 1, y - sol, 1]);
       this.semer(new THREE.CylinderGeometry(0.55, 0.7, 1, 10), '#c9d0d3', pil, null, G);
-      const droits = p.blocs.filter(b => !b.raide); for (const b of p.blocs) if (b.raide) for (const [y, h, k, c] of [[1, 2, 1, '#d42a22'], [1.1, 0.6, 1.02, '#ffffff']]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(b.r * k, b.r * k, h, 20), new THREE.MeshLambertMaterial({ color: c })), N = new V3(...normale(b.i, 0)); m.position.set(b.x, b.y, b.z).addScaledVector(N, y); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), N); m.castShadow = true; G.add(m); }
-      if (droits.length) { const g = new THREE.CylinderGeometry(1, 1, 1, 20), l = (y, h, r) => droits.map(b => [b.x, b.y + y, b.z, 0, b.r * r, h, b.r * r]); this.semer(g, '#d42a22', l(1, 2, 1), null, G); this.semer(g.clone(), '#ffffff', l(1.1, 0.6, 1.02), null, G); }
-      const ronds = t => p.ronds.filter(q => q.t === t), tubes = (l, geo, c, f) => { if (l.length) this.semer(geo, c, l.map(q => { const [y, h, r] = f(q); return [q.x, q.y + y, q.z, 0, r, h, r]; }), null, G); }, tube = () => new THREE.CylinderGeometry(1, 1, 1, 20), bande = q => Math.min(0.6, q.haut * 0.3);
+      const dresser = (geo, c, l, f) => { if (l.length) this.semer(geo, c, l.map(q => { const [y, h, r] = f(q), N = q.N || [0, 1, 0]; return [q.x + N[0] * y, q.y + N[1] * y, q.z + N[2] * y, 0, r, h, r, null, q.N]; }), null, G); }, tube = () => new THREE.CylinderGeometry(1, 1, 1, 20), bande = q => Math.min(0.6, q.haut * 0.3); // y : hauteur du milieu, h : hauteur, r : rayon
+      dresser(tube(), '#d42a22', p.blocs, q => [0.85, 2.3, q.r]); dresser(tube(), '#ffffff', p.blocs, q => [1.1, 0.6, q.r * 1.02]);
+      const ronds = t => p.ronds.filter(q => q.t === t);
       const poteaux = ronds('poteau'), bumpers = ronds('bumper'), quilles = ronds('quilles'), moyeux = ronds('tourniquet');
-      tubes(poteaux, tube(), BETON, q => [(q.haut - bande(q) - 0.4) / 2, q.haut - bande(q) + 0.4, q.r]); tubes(poteaux, tube(), BLEU, q => [q.haut - bande(q) / 2, bande(q), q.r]);
-      tubes(bumpers, new THREE.CylinderGeometry(0.86, 1, 1, 24), JAUNE, q => [0.4, 1.6, q.r]); tubes(bumpers, tube(), '#ffffff', q => [0.62, 0.4, q.r]);
-      tubes(quilles, new THREE.CylinderGeometry(0.35, 1, 1, 16), '#f25500', q => [q.haut / 2 - 0.1, q.haut + 0.2, q.r]); tubes(quilles, new THREE.CylinderGeometry(0.62, 0.8, 1, 16), '#ffffff', q => [q.haut * 0.5, q.haut * 0.2, q.r * 1.02]);
-      tubes(moyeux, tube(), BETON, q => [0.55, 1.9, q.r]);
+      dresser(tube(), BETON, poteaux, q => [(q.haut - bande(q) - 0.4) / 2, q.haut - bande(q) + 0.4, q.r]); dresser(tube(), BLEU, poteaux, q => [q.haut - bande(q) / 2, bande(q), q.r]);
+      dresser(new THREE.CylinderGeometry(0.86, 1, 1, 24), JAUNE, bumpers, q => [0.4, 1.6, q.r]); dresser(tube(), '#ffffff', bumpers, q => [0.62, 0.4, q.r]);
+      dresser(new THREE.CylinderGeometry(0.35, 1, 1, 16), '#f25500', quilles, q => [q.haut / 2 - 0.1, q.haut + 0.2, q.r]); dresser(new THREE.CylinderGeometry(0.62, 0.8, 1, 16), '#ffffff', quilles, q => [q.haut * 0.5, q.haut * 0.2, q.r * 1.02]);
+      dresser(tube(), BETON, moyeux, q => [0.55, 1.9, q.r]);
       G.userData.mobiles = (p.mobiles || []).map(q => { // la longueur le long de z
         const g = new THREE.Group(), bloc = (c, y, h, e) => { const m = new THREE.Mesh(new THREE.BoxGeometry(e, h, q.l), new THREE.MeshLambertMaterial({ color: c })); m.position.y = y; m.castShadow = m.receiveShadow = true; g.add(m); };
         if (q.tour) { bloc(JAUNE, 0.65, 0.6, S.MUR.epais); bloc('#ffffff', 0.65, 0.2, S.MUR.epais * 1.04); } else { const b = Math.min(0.5, q.haut * 0.3); bloc(BETON, (q.haut - b - 0.3) / 2, q.haut - b + 0.3, S.MUR.epais); bloc(JAUNE, q.haut - b / 2, b, S.MUR.epais * 1.02); }
-        G.add(g); return { q: { ...q }, g };
+        if (q.N) g.up.set(...q.N); G.add(g); return { q: { ...q }, g };
       });
       this.bouger(0, G); this.tunnels(p, G); this.decors(p, G);
       { const la = t => nu ? nu === 'cp' && p.poses.includes(t) : !p.manque.includes(t); if (p.ouvert && la('depart')) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); if (la(p.ouvert || p.poses.includes('arrivee') ? 'arrivee' : 'depart')) this.arche(p, G, p.ligneA ?? p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
@@ -409,8 +409,8 @@
     rangerStade(force) { if (!force && !this.stadeVieux) return; this.stadeVieux = false; this.vider(this.groupeStade); this.bStade = { b: this.bornes(this.p), y: this.ySol }; this.groupeStade.position.y = 0; const b = this.bornes(this.p); this.centre.set((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.stade(b); }
     // Beaucoup de copies d'une même forme. liste : [x, y, z, angle, sx, sy, sz, couleur]
     semer(geo, couleur, liste, mat, G = this.groupePiste) {
-      const M = new THREE.InstancedMesh(geo, mat || new THREE.MeshLambertMaterial({ color: couleur }), Math.max(1, liste.length)), q = new THREE.Quaternion(), haut = new V3(0, 1, 0);
-      liste.forEach((o, k) => { M.setMatrixAt(k, this.m.compose(new V3(o[0], o[1], o[2]), q.setFromAxisAngle(haut, o[3]), new V3(o[4], o[5], o[6]))); if (o[7]) M.setColorAt(k, coul(o[7])); });
+      const M = new THREE.InstancedMesh(geo, mat || new THREE.MeshLambertMaterial({ color: couleur }), Math.max(1, liste.length)), q = new THREE.Quaternion(), haut = new V3(0, 1, 0); // o : place, angle, tailles, couleur, et le dessus de la route si l'objet penche avec elle
+      liste.forEach((o, k) => { M.setMatrixAt(k, this.m.compose(new V3(o[0], o[1], o[2]), o[8] ? q.setFromUnitVectors(haut, new V3(...o[8])) : q.setFromAxisAngle(haut, o[3]), new V3(o[4], o[5], o[6]))); if (o[7]) M.setColorAt(k, coul(o[7])); });
       M.count = liste.length; M.castShadow = !mat; M.frustumCulled = false; G.add(M);
     }
 
