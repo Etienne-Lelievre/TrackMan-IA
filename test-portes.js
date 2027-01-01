@@ -36,4 +36,15 @@ for (const dev of [0, 40, -40]) for (const s of [-1, 1]) {
 { const essai = (h, x, y, uz) => { const p = S.creerPiste([-200, -100, 0, 100, 200].map(z => [0, z, Math.abs(z) < 200 ? h : 0]), 14, true, { ouvert: true, doux: true, elements: [{ t: 'cp', u: 2 }] }), m = new S.Monde(p, S.AUTO, [{ angles: S.anglesVue(7), humain: true }], { duree: 9 }), v = m.voitures[0], c = p.controles[1];
     Object.assign(v, { idx: c - 4, x, px: x, z: p.z[c] - 8, pz: p.z[c] - 8, y, py: y, a: 0, pa: 0, v: uz, uz, vol: y > h, herbe: y < h }); for (let k = 0; k < 30; k++) m.pas([0, 1]); return v.z - p.z[c]; };
   assert(essai(0, 0, 0, 40) > 10, 'elle devrait passer sous l\'arche'); assert(essai(0, 5, 0, 40) > 10); assert(essai(0, 0, 7, 40) < -2, 'le bandeau devrait l\'arrêter'); assert(essai(0, 0, 12, 40) > 10, 'elle devrait passer au-dessus'); assert(essai(12, 7.8, 0, 40) > 10, 'elle devrait passer sous le pont'); }
+
+// Sans les sauts aussi, une voiture en vol doit passer sous l'arche, arrivée ou checkpoint. Au-dessus, elle est éliminée, ou en course remise en piste avant l'arche.
+for (const ouvert of [true, false]) for (const quoi of ['arrivee', 'cp']) for (const [haut, oui] of [[0, true], [3, true], [9, false], [30, false]]) for (const repeche of [false, true]) {
+  const c = S.CIRCUITS[0], p = ouvert ? S.creerPiste([-200, -100, 0, 100, 200].map((z, k) => [0, z, k * 6]), 14, false, { ouvert, doux: true, elements: [{ t: 'cp', u: 2 }] }) : S.creerPiste(c.points.map(q => [q[0], q[1], 0]), 14, false, { elements: [{ t: 'cp', u: 4 }] });
+  const m = new S.Monde(p, S.AUTO, [{ angles: S.anglesVue(7), humain: true }], { duree: 9, repeche }), v = m.voitures[0], fin = quoi === 'arrivee', k = fin ? p.arrivee : p.controles[1], i = (k - 6 + p.n) % p.n, [x, y, z] = S.lieu(p, i, 0), pente = (p.h[k] - p.h[i]) / 12 * 40;
+  const vise = fin ? p.L : ((k - p.depart + p.n) % p.n) * p.pas, a = Math.atan2(p.dx[k], p.dz[k]);
+  Object.assign(v, { idx: i, x, y: y + haut, z, px: x, py: y + haut, pz: z, a, pa: a, v: 40, ux: p.dx[i] * 40, uy: pente + (haut ? 3 : 0), uz: p.dz[i] * 40, vol: haut > 0, dist: vise - 12, etape: fin ? 1 : 0 });
+  for (let t = 0; t < 25 && !v.mort && !v.sorties; t++) m.pas([0, 0]);
+  const dit = `${ouvert ? 'ouvert' : 'boucle'}, ${quoi}, à ${haut} m de haut`; assert.strictEqual(fin ? v.tours === 1 : v.etape === 1, oui, dit); assert.strictEqual(!!v.sorties, !oui, dit);
+  if (!oui) assert(repeche ? !v.mort && v.dist < vise - 10 && S.devant(p, k, v.x, v.y, v.z) < -10 : v.mort && v.dist < vise, dit + ' : elle devrait être ' + (repeche ? 'remise avant l\'arche' : 'éliminée'));
+}
 console.log('OK');
