@@ -145,7 +145,7 @@
     } };
     if (grille) { tracer(x, z, demi, 0, ouvert ? n - 1 : n, n); if (annexes) for (const q of annexes) for (let i = q.depart; i < q.arrivee + (q.ouvert ? 0 : 1); i++) if (!q.trou[i] && !q.trou[(i + 1) % q.n]) tracer(q.x, q.z, q.demi, i, i + 1, q.n); }
     let cases = null; // pour retrouver la route sous une voiture en vol : morceaux de piste par case de 8 m
-    if (sauts && (grille || o.solide)) {
+    if (grille || o.solide) {
       cases = new Map();
       for (let i = 0; i < n; i++) if (!trou[i]) for (let a = Math.floor((x[i] - demi[i] - 7) / 8); a <= Math.floor((x[i] + demi[i] + 7) / 8); a++) for (let b = Math.floor((z[i] - demi[i] - 7) / 8); b <= Math.floor((z[i] + demi[i] + 7) / 8); b++) { const k = a * 4096 + b; if (cases.has(k)) cases.get(k).push(i); else cases.set(k, [i]); }
     }
@@ -287,7 +287,7 @@
       }
     }
     const plafonnes = durs.filter(q => q.toit); let dessus = null; // les blocs et les toits de tunnel où rouler, par case de 8 m
-    if (sauts && grille && (cubes.length || plafonnes.length)) { dessus = new Map(); for (const q of plafonnes) { const m = Math.max(...q.bord) + 3; q.bas = Math.min(...q.aretes.flat().map(P => P[1])); for (let a = Math.floor((Math.min(q.x, q.x2) - m) / 8); a <= Math.floor((Math.max(q.x, q.x2) + m) / 8); a++) for (let b = Math.floor((Math.min(q.z, q.z2) - m) / 8); b <= Math.floor((Math.max(q.z, q.z2) + m) / 8); b++) { const k = a * 4096 + b; if (dessus.has(k)) dessus.get(k).push(q); else dessus.set(k, [q]); } }
+    if (grille && (cubes.length || plafonnes.length)) { dessus = new Map(); for (const q of plafonnes) { const m = Math.max(...q.bord) + 3; q.bas = Math.min(...q.aretes.flat().map(P => P[1])); for (let a = Math.floor((Math.min(q.x, q.x2) - m) / 8); a <= Math.floor((Math.max(q.x, q.x2) + m) / 8); a++) for (let b = Math.floor((Math.min(q.z, q.z2) - m) / 8); b <= Math.floor((Math.max(q.z, q.z2) + m) / 8); b++) { const k = a * 4096 + b; if (dessus.has(k)) dessus.get(k).push(q); else dessus.set(k, [q]); } }
       for (const q of cubes) for (let a = Math.floor(q.x / 8); a <= Math.floor(q.x2 / 8); a++) for (let b = Math.floor(q.z / 8); b <= Math.floor(q.z2 / 8); b++) { const k = a * 4096 + b; if (dessus.has(k)) dessus.get(k).push(q); else dessus.set(k, [q]); } }
     // Étapes d'un checkpoint au suivant. entree : par où rejoindre l'étape en venant de l'herbe, là où herbe + route qui reste est le plus court (le checkpoint lui-même s'il est au sol, -1 si toute l'étape est en hauteur). coupe : ce chemin fait gagner du temps, même en roulant à 75 % dans l'herbe.
     let cps = (Array.isArray(sauts) ? sauts : [1 / 3, 2 / 3]).map(f => ouvert ? depart + Math.round((arrivee - depart) * f) : Math.round(n * f) % n);
@@ -315,6 +315,9 @@
     if (annexes) p.arches.push(...annexes.flatMap(q => q.arches));
     if (cases && grille) { // les piliers à éviter dans l'herbe, par case de 8 m
       p.poteaux = new Map(); for (const q of [p, ...(annexes || [])].flatMap(q => piliers(q, 0, q.n))) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
+    }
+    if (!sauts) { // sans les sauts, les voitures en course suivent la route sans ces calculs. Une voiture éliminée, elle, peut en tomber : voir epave(). À part des données, comme place
+      Object.defineProperty(p, 'epaves', { value: cases && { ...p, sauts: true } }); p.cases = p.haut = p.dessus = p.poteaux = null;
     }
     return p;
   }
@@ -563,7 +566,7 @@
       this.t += DT; this.tic++; if (this.mobiles) for (const q of this.mobiles) placerMobile(q, this.t);
       for (const v of this.voitures) {
         v.px = v.x; v.pz = v.z; v.pa = v.a; v.py = v.y; v.pnx = v.nx; v.pny = v.ny; v.pnz = v.nz; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
-        if (v.mort) { if (p.sauts && o.epaves !== false && this.t - v.mort < EPAVE) this.epave(v); continue; }
+        if (v.mort) { this.piste = p.sauts ? p : p.epaves; if (this.piste && o.epaves !== false && this.t - v.mort < EPAVE) this.epave(v); this.piste = p; continue; }
         if (v.bloque > 0) { v.bloque -= DT; v.tTour += DT; continue; }
         if (v.humain) { v.vVolant = clavier ? clavier[0] : 0; v.vGaz = clavier ? clavier[1] : 0; }
         else if (decide && (!v.vol || v.cerveau.t[0] > v.cerveau.rayons + 9)) { // en l'air, elle choisit seulement de freiner, ou non : le volant reste comme au décollage, et un frein enfoncé le reste (la rotation est déjà arrêtée). Une IA gardée d'avant n'y sent rien et n'y décide rien
