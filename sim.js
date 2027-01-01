@@ -650,15 +650,22 @@
           const q = this.zones[k], ex = v.x - q.x, ez = v.z - q.z; if (v.vues[k] === v.tours || ex * ex + ez * ez > q.r * q.r) continue;
           v.vues[k] = v.tours; v.ptsZones += q.p; if (q.p > 0) v.zPlus++; else v.zMoins++;
         }
-        // La ligne est passée entre deux calculs (20 ms) : l'instant exact vient de la distance déjà faite après elle.
-        if (!p.sauts && v.dist >= (v.tours + 1) * p.L) { this.boucler(v, g > 0 ? Math.min(1, (v.dist - (v.tours + 1) * p.L) / g) * DT : 0); if (p.ouvert) perdue = false; }
+        // L'arche est passée entre deux calculs (20 ms) : l'instant exact vient de la distance déjà faite après elle. Passer au-dessus, c'est la manquer.
+        let ratee = -1; if (!p.sauts) {
+          const c = p.etapes[v.etape].vers, fin = v.etape === p.etapes.length - 1, vise = v.tours * p.L + (fin ? p.L : (c - p.depart + p.n) % p.n * p.pas);
+          if (v.dist >= vise) {
+            const f = g > 0 ? Math.min(1, (v.dist - vise) / g) : 0;
+            if (!this.passeDessous(v, c, f)) { perdue = true; ratee = c; }
+            else { v.etape = fin ? 0 : v.etape + 1; if (fin) { this.boucler(v, f * DT); if (p.ouvert) perdue = false; } }
+          }
+        }
         if (perdue) {
           v.sorties++;
           if (o.repeche && p.sauts) this.repecher(v);
-          else if (o.repeche) { // en course : remise au milieu de la piste, 1,5 s de pénalité
-            const i = this.libre(mi); let d = i * p.pas - abscisse(p, mi, v.x, v.y, v.z); if (d < -p.L / 2) d += p.L; v.dist += d; // la distance suit la voiture : sinon l'arrivée se déplacerait
+          else if (o.repeche) { // en course : remise au milieu de la piste, 20 m avant l'arche si elle l'a manquée, 1,5 s de pénalité
+            const b = ratee < 0 ? mi : ratee - Math.round(20 / p.pas), i = this.libre(p.ouvert ? Math.max(p.depart, b) : (b + p.n) % p.n); let d = i * p.pas - abscisse(p, mi, v.x, v.y, v.z); if (!p.ouvert) d -= Math.round(d / p.L) * p.L; v.dist += d; // la distance suit la voiture : sinon l'arrivée se déplacerait
             v.idx = i; v.x = v.px = p.x[i]; v.z = v.pz = p.z[i]; v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); v.v = v.volant = v.glisse = 0; this.asseoir(v); v.bloque = 1.5;
-          } else this.eliminer(v, true);
+          } else { this.eliminer(v, true); if (ratee >= 0) v.dist -= g; }
         } else if (v.percute && !v.arrivee) this.eliminer(v, false);
         else if (v.humain && Math.abs(v.v) > 1) { v.tRepere = this.t; v.repere = v.dist; } // la personne roule, où elle veut et dans n'importe quel sens : elle n'est pas bloquée
         else if (this.t - v.tRepere > (v.herbe && (v.annexe || p.etapes[v.etape].entree >= 0) || (v.humain && p.sauts) ? 10 : 4)) { // presque à l'arrêt depuis 4 s, ou n'avance plus vers le checkpoint
@@ -698,6 +705,10 @@
       const g = v.glisse, s = Math.sin(g), c = Math.cos(g), tient = prise * borne(g / GLACE.plein, -1, 1), vise = borne(tourne, -GLACE.lacet, GLACE.lacet);
       const nez = vise * (vise * g > 0 ? borne((GLACE.angle - Math.abs(g)) / 0.3, 0, 1) : 1) - g * GLACE.redresse * (1 - Math.abs(v.volant)), route = (tient * c + pente + pousse * s) / Math.max(v.v, 5);
       v.v = Math.max(0, v.v - (tient * s + pousse * (1 - c)) * DT); v.glisse = borne(g + (nez - route) * DT, -GLACE.angle, GLACE.angle); v.a -= route * DT + v.glisse - g; v.charge = 0; v.large = Math.abs(v.glisse);
+    }
+    passeDessous(v, c, f) { // sans les sauts : au sol, elle est toujours entre les poteaux ; en vol, sa hauteur au-dessus de la route décide. f : la part du calcul faite après l'arche
+      if (!v.vol) return true; const p = this.piste, x = v.x - (v.x - v.px) * f, y = v.y - (v.y - v.py) * f, z = v.z - (v.z - v.pz) * f;
+      return sousArche(p, c, x, p.looping && p.looping[c] ? y : y - devant(p, c, x, y, z) * Math.tan(p.pente[c]), z);
     }
     boucler(v, apres) { // apres : temps écoulé depuis la ligne
       v.tours++; const tour = v.tTour - apres;
