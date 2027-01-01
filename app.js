@@ -542,7 +542,7 @@ const manque = () => deCourse().manque.filter(t => t === 'depart' || ![E, ...E.l
 const pretCourse = () => { const k = enchainer(); return k ? Ed.pret(S.creerPiste(k.points, E.largeur, true, { ...k, trace: true })) : Ed.pret(deCourse()); };
 function lacherChoix() { brouillon = fantome = null; aRefaire = false; choix.clear(); elt = -1; if (derniere && !(derniere.libre >= 0)) derniere = null; }
 function activer(n) { // tout ce que fait l'éditeur concerne maintenant la route n
-  const retour = E.libres[n].base; rentrer(); if (retour) return; lacherChoix(); derniere = null; pisteCourse = piste; Ed.activer(E, n, E.largeur, piste); piste = batir(); voirLibres(); scene.piste(piste, true); accorder(); alerter(piste);
+  const retour = E.libres[n].base; lot.clear(); rentrer(); if (retour) return; lacherChoix(); derniere = null; pisteCourse = piste; Ed.activer(E, n, E.largeur, piste); piste = batir(); voirLibres(); scene.piste(piste, true); accorder(); alerter(piste);
 }
 function rentrer() { // la route de la course reprend sa place. Si rien n'a changé, l'entraînement non plus
   if (!horsCourse()) return; const p = pisteCourse, r = aDire; lacherChoix(); Ed.rentrer(E, piste); pisteCourse = aDire = null; voirLibres();
@@ -578,8 +578,10 @@ function dessinerPlan() {
   if (geste && geste.type === 'sol' && survole) bandeau(x, p, Math.min(geste.i, survole.i), Math.max(geste.i, survole.i), COUL_SOLS[outil.sol] + (outil.sol === 1 ? '99' : 'dd'));
   if (trait) { x.lineWidth = Math.max(4, E.largeur * plan.clientHeight / C.dist); x.lineCap = 'round'; x.strokeStyle = '#454b52cc'; x.beginPath(); for (const q of trait) x.lineTo(...versPx(q[0], q[1])); x.stroke(); x.lineCap = 'butt'; }
   const boiteC = (q, c) => { const y = p.sol + q.y, h = q.t === 'bassin' ? 0.3 : q.h, V = [0, 1, 2, 3, 4, 5, 6, 7].map(k => versPx(q.x + (k & 1 ? q.l : 0), q.z + (k & 2 ? q.p : 0), y + (k & 4 ? h : 0))); if (V.some(v => v[0] === -999)) return; x.strokeStyle = c; x.lineWidth = 2.5; x.beginPath(); for (let k = 0; k < 8; k++) for (const j of [1, 2, 4]) if (!(k & j)) { x.moveTo(...V[k]); x.lineTo(...V[k | j]); } x.stroke(); };
+  for (const s of lot) if (s[0] === 'c' && E.cubes[+s.slice(1)]) boiteC(E.cubes[+s.slice(1)], '#ffc81e');
   if (E.cubes[cub]) boiteC(E.cubes[cub], '#ffc81e'); else if (outil && outil.cube && viseC) boiteC(viseC, '#ffffff');
   if (p.vide) { poignees = []; return; } // rien n'est encore construit
+  for (const n of routesPrises()) { const q = pisteN(n); if (q) bandeau(x, q, q.debut, q.fin, '#ffc81e66'); }
   // Morceaux détachés : un rond blanc à chaque bout, là où ils se lient, et une flèche dans le sens de la route
   const objet = (q, k, o, h, choisi, p) => { const [u, v] = auDessus(o.x, o.z, o.y, h, o.N); if (Ed.LIGNES[q.t]) { rond(u, v, choisi ? 15 : 12, COUL_OBJETS[q.t], choisi ? '#ffc81e' : '#fff', 3); x.fillStyle = '#fff'; x.fillText(q.t === 'depart' ? 'D' : q.t === 'arrivee' ? 'A' : Math.max(1, p.controles.indexOf(o.i)), u, v + 1); } else rond(u, v, choisi ? 10 : 7, COUL_OBJETS[q.t], choisi ? '#ffc81e' : '#fff', 3); };
   const petit = S.borne(p.L / E.points.length * plan.clientHeight / Cb.dist * 0.22, 1.4, 5); // un grand circuit vu en entier : de petits points, pour voir la route
@@ -591,8 +593,8 @@ function dessinerPlan() {
     const s = enchaine && enchaine.tournes.includes(n) ? -11 : 11, a = (u2 - u) / l * s, b = (v2 - v) / l * s; x.beginPath(); x.moveTo(u + a, v + b); x.lineTo(u - a - b * 0.8, v - b + a * 0.8); x.lineTo(u - a * 0.4, v - b * 0.4); x.lineTo(u - a + b * 0.8, v - b - a * 0.8); x.closePath(); x.fillStyle = '#ffffff'; x.fill(); x.lineWidth = 2; x.strokeStyle = '#1769c2'; x.stroke();
   }
   // Objets : une pastille au-dessus de chacun
-  for (const [n, q] of pistesLibres.entries()) if (E.libres[n]) objetsDe(n).forEach(([e, o, h], k) => objet(e, k, o, h, false, q));
-  elementsVus(p).forEach((q, k) => objet(q, k, Ed.lieu(p, q), HAUT_PASTILLE[q.t], k === elt, p));
+  for (const [n, q] of pistesLibres.entries()) if (E.libres[n]) objetsDe(n).forEach(([e, o, h], k) => objet(e, k, o, h, lot.has(`e${numero(n)}:${k}`), q));
+  elementsVus(p).forEach((q, k) => objet(q, k, Ed.lieu(p, q), HAUT_PASTILLE[q.t], k === elt || lot.has(`e${actif()}:${k}`), p));
   if (outil && !outil.cube && survole && outil !== 'dessin') { const h = p.h[survole.i], [u, v] = versPx(p.x[survole.i], p.z[survole.i], h); if (outil.t) { const o = versPx(survole.x, survole.z, h); rond(...o, 11, COUL_OBJETS[outil.t], '#fff', 3); } else rond(u, v, 9, outil.sol >= 0 ? COUL_SOLS[outil.sol] : '#ffc81e', '#fff', 3); }
   if (outil && !outil.cube && ailleurs) rond(...versPx(ailleurs.x, ailleurs.z, ailleurs.y), 11, outil.t ? COUL_OBJETS[outil.t] : COUL_SOLS[outil.sol] || '#ffc81e', '#fff', 3); // un outil au-dessus d'une autre route
   if (!outil) dessinerSauts(x, p);
@@ -604,7 +606,7 @@ function dessinerPlan() {
   const tour = (o, h, X, Z) => { const c = versPx(o.x, o.z, h), w = versPx(o.x + X * RAYON_TOUR, o.z + Z * RAYON_TOUR, h), l = Math.hypot(w[0] - c[0], w[1] - c[1]) || 1, g = Math.max(1, 58 / l), u = c[0] + (w[0] - c[0]) * g, v = c[1] + (w[1] - c[1]) * g; x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); x.moveTo(...c); x.lineTo(u, v); x.stroke(); rond(u, v, 13, '#7a3cc2', '#fff', 3); x.fillStyle = '#fff'; x.fillText('↻', u, v + 1); poignees.push({ type: 'tour', u, v, x: o.x, z: o.z, y: h }); };
   const T = !outil && elementsVus(p)[elt]; if (T && PLAQUES[T.t] && p.plaques[rangTurbo(elt, p)]) { const q = p.plaques[rangTurbo(elt, p)]; if (seTourne(T.t)) tour(q, p.h[q.i], q.dx, q.dz); }
   if (T && !PLAQUES[T.t] && !Ed.LIGNES[T.t] && T.t !== 'bloc') { const o = Ed.lieu(p, T), a = Math.atan2(p.dx[o.i], p.dz[o.i]) - (T.a || 0) * Math.PI / 180; x.strokeStyle = '#ffc81e'; x.lineWidth = 4; x.beginPath(); for (const m of [...p.murs, ...(p.mobiles || []).map(q => S.placerMobile({ ...q }, 0))]) if (m.k === elt) { x.moveTo(...auDessus(m.x, m.z, m.y, m.haut, m.N1 || m.N)); x.lineTo(...auDessus(m.x2, m.z2, m.y2, m.haut, m.N2 || m.N)); } x.stroke(); if (seTourne(T.t)) tour(o, o.y, Math.sin(a), Math.cos(a)); }
-  const m = L2[L2.length - 1]; if (m === undefined || outil) return; const bord = L2.length === 1 && Ed.sautDe(E.points, E.ouvert, m);
+  const m = L2[L2.length - 1]; if (m === undefined || outil) return; const bord = L2.length === 1 && !lot.size && Ed.sautDe(E.points, E.ouvert, m);
   if (bord) { const i = L[m], c = bord.cote ? 1 : -1; let k = i; for (let n = 0; n < p.n && p.trou[k]; n++) k = (k + c + p.n) % p.n; tour({ x: p.x[i], z: p.z[i] }, p.h[i], p.dx[k] * c, p.dz[k] * c); }
   const i = L[m], q = E.points[m], [u, v] = versPx(p.x[i], p.z[i], p.h[i]), fleche = (u, v, c) => { x.fillStyle = c; x.strokeStyle = '#fff'; x.lineWidth = 2; for (const s of [-1, 1]) { x.beginPath(); x.moveTo(u, v + s * 17); x.lineTo(u - 10, v + s * 4); x.lineTo(u + 10, v + s * 4); x.closePath(); x.stroke(); x.fill(); } };
   if (C.tangage < 1.35) { x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); x.moveTo(u, v - 12); x.lineTo(u, v - 62); x.stroke(); fleche(u, v - 76, '#1769c2'); poignees.push({ type: 'haut', u, v: v - 76 }); mot(nb(q[2] || 0, (q[2] || 0) % 1 ? 1 : 0) + ' m', u, v - 108); }
@@ -653,7 +655,7 @@ function modifier(f, structure = false) { // structure : des points apparaissent
   try { if (structure) E.elements = elementsVus(); f(); if (structure) E.elements = Ed.recaler(E.elements, p0, batir()); } catch (x) { remettre(avant); dire(x); return false; }
   empiler(avant); appliquerCircuit(); return true;
 }
-const voyager = (de, vers) => { const t = de.pop(); if (!t) return; vers.push(photo()); remettre(t); choix.clear(); elt = cub = -1; derniere = fantome = null; histoire(); appliquerCircuit(); reglagesCircuit(); compterZones(); };
+const voyager = (de, vers) => { const t = de.pop(); if (!t) return; vers.push(photo()); remettre(t); choix.clear(); lot.clear(); elt = cub = -1; derniere = fantome = null; histoire(); appliquerCircuit(); reglagesCircuit(); compterZones(); };
 $('bAnnuler').onclick = () => voyager(annule, refaire); $('bRefaire').onclick = () => voyager(refaire, annule);
 function degager() { // la carte de droite ne doit pas cacher les poignées
   const k = [...choix].pop(); if (k === undefined || innerWidth < 860) return; const i = piste.place(k), [u, v] = versPx(piste.x[i], piste.z[i], piste.h[i]), r = $('choix').getBoundingClientRect(), t = plan.getBoundingClientRect(); if (u < r.left - t.left - 50 || v - 130 > r.bottom - t.top) return;
@@ -854,7 +856,7 @@ const montrerLier = () => { $('bLier').setAttribute('aria-pressed', lier); $('bL
 $('bLier').onclick = () => { lier = !lier; ecrireLocal('ia-lier', lier ? 1 : 0); if (prise) { prise.cle = ''; prise.change = true; } montrerLier(); };
 const surPalette = (x, y) => y > $('palette').getBoundingClientRect().top;
 function prendre(o) { // k : quoi ; avant : le circuit sans la pièce ; ici : le circuit tel qu'il est ; neuf : elle vient de la palette ; tour : cap dans l'herbe ; tourLie : angle en plus une fois liée au milieu d'une route
-  const d = PIECES[o.k]; prise = { tour: capVue(), tourLie: 0, x: 0, y: 0, change: true, ...o }; tournante = fantome = survole = null; if (o.neuf) { choix.clear(); elt = cub = -1; derniere = null; outil = null; marquerOutil(); dessinerChoix(); }
+  const d = PIECES[o.k]; prise = { tour: capVue(), tourLie: 0, x: 0, y: 0, change: true, ...o }; tournante = fantome = survole = null; if (o.neuf) { choix.clear(); lot.clear(); elt = cub = -1; derniere = null; outil = null; marquerOutil(); dessinerChoix(); }
   remettre(prise.avant); if (horsCourse()) { Ed.rentrer(E, batir()); prise.avant = photo(); } prise.pl = pistesDe(); if (o.neuf) taillerForme(o.k); prise.vide = E.vide; prise.entier = d && (d.forme && neuve() || d.sol === undefined && E.vide); prise.p = batir(); remettre(prise.ici); $('main').replaceChildren(copieToile($('tuile-' + (o.k === 'assemblage' ? 'droite' : o.k)).firstChild)); $('palette').classList.toggle('jeter', !o.neuf); document.body.classList.add('en-prise');
 }
 const copieToile = c => { const t = el('canvas', { width: c.width, height: c.height }); t.getContext('2d').drawImage(c, 0, 0); return t; };
@@ -886,15 +888,15 @@ function lacher(annuler) {
 }
 $('tuiles').addEventListener('wheel', e => { if (prise) return tournerPrise(Math.sign(e.deltaY)); if (!e.deltaX && $('tuiles').scrollWidth > $('tuiles').clientWidth) { e.preventDefault(); $('tuiles').scrollLeft += e.deltaY; } }, { passive: false });
 function choisirFamille(f) { famille = f; $('tuiles').scrollLeft = 0; choisirOutil(null, true); }
-function choisirOutil(o, garder = false) { outil = o; fantome = null; if (!garder || o) { choix.clear(); elt = cub = -1; } if (o) derniere = null; marquerOutil(); dessinerChoix(); }
+function choisirOutil(o, garder = false) { outil = o; fantome = null; if (!garder || o) { choix.clear(); lot.clear(); elt = cub = -1; } if (o) derniere = null; marquerOutil(); dessinerChoix(); }
 function marquerOutil() {
   tournante = null; for (const k in FAMILLES) $('fam-' + k).setAttribute('aria-pressed', k === famille); const actif = !outil ? '' : outil === 'dessin' ? 'dessin' : outil.cube ? 'c-' + outil.cube : outil.t || 'sol-' + outil.sol;
   for (const b of $('tuiles').children) { b.hidden = b.dataset.famille !== famille; b.setAttribute('aria-pressed', b.id === 'tuile-' + actif); } plan.style.cursor = outil ? 'crosshair' : ''; conseil();
 }
 function conseil() {
   const c = choix.size, n = outil && (outil.cube ? BLOCS[outil.cube] : outil.t ? NOMS[outil.t] : SOL_NOMS[outil.sol]);
-  $('conseil').textContent = outil === 'dessin' ? 'Dessine ta route d\'un seul trait, bouton gauche enfoncé. Reviens près du début pour faire une boucle.' : outil && outil.cube ? `Clique pour poser : ${n}. Sur un bloc il s'empile, contre un côté il se colle.` : outil ? outil.t === 'depart' || outil.t === 'arrivee' ? `Clique sur la route pour poser ${outil.t === 'depart' ? E.ouvert ? 'le départ' : 'le départ, qui sera aussi l\'arrivée' : 'l\'arrivée'}.` : outil.t ? `Clique sur la route${S.DEHORS[outil.t] ? ' ou dans l\'herbe' : ''} pour poser : ${n}. Tu peux en poser plusieurs.` : `${n} : garde le bouton enfoncé et glisse le long de la route.`
-    : famille === 'blocs' ? cub >= 0 ? 'Glisse le bloc, même sur un autre. R le tourne, les flèches le déplacent, Suppr l\'enlève.' : 'Glisse un bloc dans la vue, ou clique-le pour en poser plusieurs. Ils s\'empilent et se collent comme des cubes.'
+  $('conseil').textContent = lot.size ? 'Glisse une des pièces : tout bouge ensemble. Maj (Shift) et clic en ajoute ou en retire. R tourne, Suppr enlève.' : !outil && plein() ? 'Toute la route est prise : glisse-la, règle-la, ou Maj et clic pour ajouter d\'autres pièces.' : outil === 'dessin' ? 'Dessine ta route d\'un seul trait, bouton gauche enfoncé. Reviens près du début pour faire une boucle.' : outil && outil.cube ? `Clique pour poser : ${n}. Sur un bloc il s'empile, contre un côté il se colle.` : outil ? outil.t === 'depart' || outil.t === 'arrivee' ? `Clique sur la route pour poser ${outil.t === 'depart' ? E.ouvert ? 'le départ' : 'le départ, qui sera aussi l\'arrivée' : 'l\'arrivée'}.` : outil.t ? `Clique sur la route${S.DEHORS[outil.t] ? ' ou dans l\'herbe' : ''} pour poser : ${n}. Tu peux en poser plusieurs.` : `${n} : garde le bouton enfoncé et glisse le long de la route.`
+    : famille === 'blocs' ? cub >= 0 ? 'Glisse le bloc, même sur un autre. R le tourne, Suppr l\'enlève. Maj et clic sur un autre : les prendre ensemble.' : 'Glisse un bloc dans la vue, ou clique-le pour en poser plusieurs. Ils s\'empilent et se collent comme des cubes.'
     : E.vide ? 'Terrain vide : glisse un premier morceau de route où tu veux, ou clique dessus.'
     : famille === 'lignes' ? E.pose && manque().length ? 'Pose le départ et l\'arrivée pour valider ton circuit.' : enchaine ? 'Deux routes pas reliées : on passe de l\'une à l\'autre par l\'herbe ou en sautant.' : 'Glisse le départ, l\'arrivée ou un checkpoint sur la route.' : famille === 'sol' ? 'Glisse un sol sur la route, ou clique-le pour peindre au pinceau.' : famille === 'types' ? 'Glisse une route, ou clique un des quatre pinceaux pour repeindre la tienne. Ce que tu ajoutes après garde le même type.' : famille === 'objets' ? 'Glisse un obstacle sur la route, ou un mur, un poteau, un bumper dans l\'herbe. R tourne un mur.' : famille === 'tunnels' ? 'Glisse un tunnel sur la route, puis règle sa longueur et sa hauteur.' : famille === 'decors' ? 'Glisse un décor dans l\'herbe, ou clique-le pour en poser plusieurs. R tourne une tribune, un écran ou un panneau.' : famille === 'plaques' ? 'Glisse une plaque sur la route. R tourne un turbo ou un réacteur.'
     : bordSeul() ? 'Bord du saut : glisse-le où tu veux. Rond violet : le tourner. Flèche bleue : le monter.'
@@ -916,7 +918,7 @@ function choisirLibre(n) { // redevient la dernière pièce posée : on peut la 
 
 /* Les sauts : deux bouts de route séparés par un vide. Chaque bord se déplace, se tourne et change de hauteur sans tordre l'autre. */
 let suite = true; // sur un circuit ouvert, toute la route après la réception suit
-const bordSeul = () => choix.size === 1 && !outil ? Ed.sautDe(E.points, E.ouvert, [...choix][0]) : null;
+const bordSeul = () => choix.size === 1 && !lot.size && !outil ? Ed.sautDe(E.points, E.ouvert, [...choix][0]) : null;
 function saisir() { // prépare le bord choisi, ou null si l'endroit choisi n'est pas au bord d'un saut
   const k = [...choix][0], s = bordSeul(); if (!s) return null; E.elements = elementsVus(); E.doux = E.bords = true; const p = batir(), t = Ed.socle(p, E.points, k, s.cote); E.points = t.points; const q = batir(); E.elements = Ed.recaler(E.elements, p, q); choix.clear(); choix.add(t.k);
   const S2 = Ed.sautDe(E.points, E.ouvert, t.k); return { s: S2, points: E.points, m: Ed.mesurerSaut(q, S2) };
@@ -933,7 +935,66 @@ function dessinerSauts(x, p) { // la trajectoire d'une voiture à la bonne vites
 /* Souris et clavier dans la vue */
 const capSouris = (a, b, h) => { const [x, z] = versM(a, b, h.y); return Math.atan2(x - h.x, z - h.z); }, ecartCap = (g, a, b) => Math.round(Ed.angle180((g.cap - capSouris(a, b, g.h)) * 180 / Math.PI) / ($('cAimant').checked ? 5 : 1)) * ($('cAimant').checked ? 5 : 1); // tourner autour de h, vers la droite
 const souris = e => { const r = plan.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-function choisirPoint(k, plusieurs) { elt = -1; derniere = null; if (plusieurs) choix.has(k) ? choix.delete(k) : choix.add(k); else if (!choix.has(k)) { choix.clear(); choix.add(k); } dessinerChoix(); conseil(); }
+function choisirPoint(k, plusieurs) { elt = -1; derniere = null; if (plusieurs) choix.has(k) ? choix.delete(k) : choix.add(k); else if (!choix.has(k)) { choix.clear(); lot.clear(); choix.add(k); } accorderLot(); }
+/* Plusieurs pièces à la fois, avec Maj. lot : les pièces prises, en plus des points de choix. 'c3' : le bloc 3 ; 'r2' : la route 2 entière ; 'e2:5' : l'objet 5 de la route 2. Les routes ont le numéro stable de Ed.routeActive ; celle qu'on modifie, entière, c'est tous ses points dans choix.
+   entiere : un clic prend toute la route au lieu d'un endroit. */
+const lot = new Set(); let entiere = lireLocal('ia-entiere', 0) === 1;
+const actif = () => Ed.routeActive(E), numero = i => i === actif() ? -1 : i, place = n => n < 0 ? actif() : n, pisteN = n => n === actif() ? courante() : pistesLibres[place(n)], objetsN = n => n === actif() ? elementsVus() : objetsDe(place(n)).map(q => q[0]);
+const plein = () => !E.vide && choix.size === E.points.length, pris = s => lot.has(s) || s === 'r' + actif() && plein(), numeros = s => s.slice(1).split(':').map(Number), duLot = t => [...lot].filter(s => s[0] === t).map(numeros), routesPrises = () => [...new Set([...duLot('r').map(q => q[0]), ...(plein() ? [actif()] : [])])];
+const montrerEntiere = () => { $('bEntiere').setAttribute('aria-pressed', entiere); $('bEntiere').textContent = entiere ? 'Clic : toute la route' : 'Clic : un endroit'; };
+$('bEntiere').onclick = () => { entiere = !entiere; ecrireLocal('ia-entiere', entiere ? 1 : 0); montrerEntiere(); };
+const touteLaRoute = () => { if (!E.vide) E.points.forEach((_, i) => choix.add(i)); };
+function quoi(a, b, t) { // la pièce sous la souris : { s : son nom dans lot, y : sa hauteur, i : l'endroit, sur la route qu'on modifie }
+  const k = elementSous(a, b), A = actif(); if (k >= 0) return { s: `e${A}:${k}`, y: Ed.lieu(piste, elementsVus()[k]).y };
+  const [o, d] = regardC(a, b), r = autreRoute(a, b, t), q = r && pistesLibres[r.n], u = r && !(r.elt >= 0) && toucher(a, b, q), v = Ed.viserCube(E.cubes, o, d), devant = u || !r && t; // le bloc compte si aucune route n'est devant
+  if (v && !(r && !u) && !(devant && devant.f < v.d + 0.5)) return { s: 'c' + v.n, y: piste.sol + o[1] + d[1] * v.d };
+  if (r) return r.elt >= 0 ? { s: `e${numero(r.n)}:${r.elt}`, y: objetsDe(r.n)[r.elt][1].y } : { s: 'r' + numero(r.n), y: q.h[u ? u.i : q.debut] };
+  return t && { s: 'r' + A, y: piste.h[t.i], i: t.i };
+}
+function enLot(points) { // ce qui était choisi seul devient le début du lot ; points : on ajoute des points, ceux de la pièce qu'on vient de poser n'en sont pas
+  if (E.cubes[cub]) lot.add('c' + cub); if (elt >= 0) lot.add(`e${actif()}:${elt}`);
+  if (derniere && derniere.libre >= 0) lot.add('r' + derniere.libre); else if (derniere && !points) for (let k = derniere.de; E.points[k]; k = (k + 1) % E.points.length) { choix.add(k); if (k === derniere.a || choix.size >= E.points.length) break; }
+  cub = elt = -1; derniere = null;
+}
+function basculer(s) { if (s !== 'r' + actif()) lot.has(s) ? lot.delete(s) : lot.add(s); else if (pris(s)) { lot.delete(s); choix.clear(); } else touteLaRoute(); }
+function accorderLot() { // s'il ne reste qu'une pièce, elle retrouve sa carte habituelle
+  if (lot.size === 1 && !choix.size) {
+    const [s] = lot, [n, k] = numeros(s); lot.clear(); if (s[0] === 'c') return choisirBloc(n); if (s[0] === 'r' && n >= 0) return choisirLibre(n);
+    if (s[0] === 'r') { rentrer(); touteLaRoute(); } else { if (n !== actif()) activer(place(n)); elt = k; }
+  }
+  dessinerChoix(); conseil();
+}
+function photoLot() { // ce qui va bouger, et le circuit tel qu'il est : voir Ed.bougerLot. Un objet suit sa route, il ne bouge de lui-même que si elle reste là
+  const A = actif(), routes = routesPrises(), points = routes.includes(A) ? [] : [...choix], sur = n => routes.map(pisteN).some(p => { const i = Ed.proche(p, n.x, n.z, n.y); return Math.hypot(p.x[i] - n.x, p.z[i] - n.z) <= p.demi[i] + 1; });
+  const objets = duLot('e').filter(([n]) => !routes.includes(n) && !(n === A && points.length)).map(([n, k]) => { const p = pisteN(n), l = objetsN(n), { x, y, z } = Ed.lieu(p, { ...l[k], u: l[k].u + (p.decal || 0) }); return { n, k, l, p, x, y, z }; });
+  return { c: JSON.parse(photo()), routes, points, cubes: duLot('c').map(q => q[0]), zones: E.zones.flatMap((q, i) => sur(q) ? [i] : []), objets };
+}
+function bougerLot(T, m) { // T : photoLot ; m : voir Ed.bougerLot. Toujours depuis la photo : rien ne s'accumule
+  const { objets, ...r } = Ed.bougerLot(T.c, T, m), listes = new Map(); Object.assign(E, r);
+  T.objets.forEach((o, j) => { const [x, z] = objets[j], i = Ed.proche(o.p, x, z, o.y), q = { ...o.l[o.k] }, d = o.p.decal || 0; placerElement(q, { i, e: S.ecart(o.p, i, x, z) }, o.p); if (d) q.u = S.borne(q.u - d, 0, E.libres[place(o.n)].points.length - 1); if (m.tour && seTourne(q.t)) q.a = Ed.angle180((q.a || 0) + m.tour * 90); if (!listes.has(o.n)) listes.set(o.n, o.l.slice()); listes.get(o.n)[o.k] = q; });
+  for (const [n, l] of listes) poserObjets(n, l);
+}
+const poserObjets = (n, l) => { if (n === actif()) E.elements = l; else E.libres = E.libres.map((F, i) => i === place(n) ? { ...F, elements: l } : F); };
+const pasLot = T => T.cubes.length ? Ed.PAS : $('cAimant').checked ? 10 : 2; // les blocs restent sur leur grille
+const tournerLot = s => modifier(() => bougerLot(photoLot(), { tour: s }));
+function copierLot() { // les copies se posent juste à côté et deviennent le choix
+  let neuf = null; const T = photoLot(), b = T.routes.length + T.cubes.length ? Ed.etendueLot(T.c, { ...T, points: [], objets: [] }) : [0, 0, 0, 0], l = Math.ceil((b[2] - b[0] + (T.routes.length ? E.largeur + 20 : 0)) / 20) * 20, s = new Set();
+  if (!modifier(() => {
+    for (const [n, k] of duLot('e')) if (!T.routes.includes(n)) { const p = pisteN(n), q = { ...objetsN(n)[k] }, d = p.decal || 0; if (Ed.LIGNES[q.t] && q.t !== 'cp') continue; const L = objetsN(n); if (L.length >= 200) throw new Error('200 objets au plus'); const i = p.place(q.u + d) + Math.round(Math.max(10, q.l || 0) / p.pas); q.u = p.u[p.ouvert ? Math.min(i, p.fin) : i % p.n] - d; poserObjets(n, [...L, q]); s.add(`e${n}:${L.length}`); }
+    const r = Ed.copierLot({ ...T.c, libres: E.libres, elements: E.elements }, T, piste); neuf = r.lot; if (neuf.routes.length) aPart(); E.libres = r.libres; E.cubes = r.cubes; if (!neuf.routes.length && !neuf.cubes.length) return;
+    const c = JSON.parse(photo()); let m; try { m = Ed.bougerLot(c, neuf, { x: l }); } catch { m = Ed.bougerLot(c, neuf, { x: -l }); } E.libres = m.libres; E.cubes = m.cubes;
+  })) return;
+  choix.clear(); lot.clear(); for (const k of s) lot.add(k); for (const n of neuf.routes) lot.add('r' + n); for (const n of neuf.cubes) lot.add('c' + n); accorderLot();
+}
+function supprimerLot() {
+  const routes = routesPrises(), cubes = new Set(duLot('c').map(q => q[0])), P = new Set(routes.includes(actif()) ? [] : choix), objets = new Map(), avant = [[...choix], [...lot]]; for (const [n, k] of duLot('e')) { if (!objets.has(n)) objets.set(n, objetsN(n)); objets.set(n, objets.get(n).map((q, i) => i === k ? null : q)); }
+  choix.clear(); lot.clear(); if (modifier(() => {
+    E.cubes = E.cubes.filter((_, i) => !cubes.has(i)); for (const [n, l] of objets) poserObjets(n, l.filter(Boolean));
+    if (P.size) { E.elements = elementsVus(); enleverPoints(P); E.elements = Ed.recaler(E.elements, piste, batir()); }
+    if (!routes.length) return; if (routes.includes(-1) && !(E.libres.find(F => F.base) || { base: E }).base.pose) throw new Error('il faut garder au moins 4 points sur la route de la course');
+    if (horsCourse()) Ed.rentrer(E, batir()); E.libres = E.libres.filter((_, i) => !routes.includes(i)); if (routes.includes(-1)) vider();
+  })) return conseil(); for (const i of avant[0]) choix.add(i); for (const s of avant[1]) lot.add(s); dessinerChoix();
+}
 const pointPres = (i, max) => { const L = lieux(piste), n = piste.n; let m = -1, d = max / piste.pas; L.forEach((l, k) => { let c = Math.abs(l - i); if (!piste.ouvert) c = Math.min(c, n - c); if (c < d) { d = c; m = k; } }); return m; };
 const surTrait = (m, a, b) => { const y = m.haut / 2, [u, v] = auDessus(m.x, m.z, m.y, y, m.N1), [s, t] = auDessus(m.x2, m.z2, m.y2, y, m.N2), X = s - u, Y = t - v, f = S.borne(((a - u) * X + (b - v) * Y) / (X * X + Y * Y || 1), 0, 1), [u0, v0] = versPx(m.x, m.z, m.y); return u !== -999 && s !== -999 && Math.hypot(u + X * f - a, v + Y * f - b) < Math.max(7, m.N ? Math.hypot(u0 - u, v0 - v) : Math.abs(v0 - v)); }; // sur le corps d'un mur
 const elementSous = (a, b) => elementsVus().findIndex((q, k) => { const o = Ed.lieu(piste, q), [u, v] = auDessus(o.x, o.z, o.y, HAUT_PASTILLE[q.t], o.N), [s, t] = versPx(o.x, o.z, o.y); if (piste.murs.some(m => m.k === k && surTrait(m, a, b))) return true; return Math.hypot(u - a, v - b) < 17 || (!Ed.LIGNES[q.t] && Math.hypot(s - a, t - b) < 14); });
@@ -953,14 +1014,18 @@ plan.onpointerdown = e => {
   if (peint) { if (t) { annuleZ.push(JSON.stringify(E.zones)); if (annuleZ.length > 60) annuleZ.shift(); geste = { type: 'zone', x: t.x, z: t.z, y: piste.h[t.i], sur: t }; peindre(t.x, t.z, geste.y); scene.zones(E.zones, true); } else geste = glisser(); return; }
   if (outil === 'dessin') { trait = [versM(a, b)]; geste = { type: 'trait' }; return; }
   if (outil && !outil.cube && !t && !e.button) { const r = surLibre(a, b); if (r) { activer(r.sur); t = survole = toucher(a, b); avant = photo(); } } // un outil agit sur la route qu'il touche
-  cub = -1; if (outil && outil.cube) return poserBloc(a, b);
+  if (outil || !e.shiftKey) cub = -1; if (outil && outil.cube) return poserBloc(a, b);
   if (outil && !outil.t) { if (!t) geste = glisser(); else geste = { type: 'sol', i: t.i }; return; }
   const h = poignees.find(h => Math.hypot(h.u - a, h.v - b) < 18);
   if (h && elt >= 0) { geste = { type: 'orienter', a, b, avant, h, cap: capSouris(a, b, h), de: elementsVus()[elt].a || 0 }; return; }
   if (h) { const m = [...choix].pop(), i = lieux(piste)[m], y = piste.h[i], [, v0] = versPx(piste.x[i], piste.z[i], y), [, v1] = versPx(piste.x[i], piste.z[i], y + 1); geste = { type: h.type, cote: h.cote, a, b, avant, px: Math.max(0.5, v0 - v1), h, cap: h.type === 'tour' && capSouris(a, b, h), de: new Map([...choix].map(k => [k, E.points[k][h.type === 'haut' ? 2 : 4] || 0])) }; return; }
+  if (entiere && !outil && !e.shiftKey) { const r = autreRoute(a, b, t); if (r && E.libres[r.n].base && !(r.elt >= 0)) { activer(r.n); t = toucher(a, b); avant = photo(); } } // la route de la course, pendant qu'on en modifie une autre
+  const la = outil ? null : quoi(a, b, t), route = la && la.s === 'r' + actif(); if (e.shiftKey && !outil) enLot(route && !entiere);
+  if (la && (e.shiftKey ? !route || entiere || lot.has(la.s) : pris(la.s) || route && entiere)) { // une pièce du lot, ou qui y entre
+    if (!e.shiftKey && !pris(la.s)) { lot.clear(); choix.clear(); touteLaRoute(); derniere = null; elt = -1; accorderLot(); } geste = { type: 'lot', a, b, avant, ...la, plus: e.shiftKey }; return; }
   const q = elementSous(a, b); if (q >= 0) { choix.clear(); derniere = null; elt = q; geste = { type: 'element', a, b, avant }; dessinerChoix(); return; }
-  const vu = !outil && !e.shiftKey && !trait ? Ed.viserCube(E.cubes, ...regardC(a, b)) : null; if (vu && !(t && t.f < vu.d + 0.5) && !autreRoute(a, b, t)) { // un bloc, si aucune route n'est devant
-    const q = E.cubes[vu.n], pose = E.cubes.some(c => c !== q && c.y + c.h === q.y && c.x < q.x + q.l && c.x + c.l > q.x && c.z < q.z + q.p && c.z + c.p > q.z); choisirBloc(vu.n); conseil(); geste = { type: 'cube', a, b, avant, y: pose ? 0 : q.y }; return; } // posé sur un autre, il retombe au sol dès qu'il le quitte
+  if (la && la.s[0] === 'c') { // un bloc seul
+    const n = +la.s.slice(1), q = E.cubes[n], pose = E.cubes.some(c => c !== q && c.y + c.h === q.y && c.x < q.x + q.l && c.x + c.l > q.x && c.z < q.z + q.p && c.z + c.p > q.z); choisirBloc(n); conseil(); geste = { type: 'cube', a, b, avant, y: pose ? 0 : q.y }; return; } // posé sur un autre, il retombe au sol dès qu'il le quitte
   if (outil && (outil.t === 'depart' || outil.t === 'arrivee')) { // après l'avoir posé, on le garde en main tant que le bouton est enfoncé
     if (!t) { geste = { ...glisser(), vide: true }; return; }
     try { E.doux = E.bords = true; poserLigne(outil.t, t, piste); voirLibres(); } catch (x) { remettre(avant); return dire(x); }
@@ -968,7 +1033,7 @@ plan.onpointerdown = e => {
   }
   if (outil && (t || S.DEHORS[outil.t])) { let lieu = t || accrocherTout(a, b, piste, outil.t, pistesLibres); if (lieu && lieu.sur >= 0) { activer(lieu.sur); avant = photo(); lieu = accrocher(a, b, piste, outil.t); } if (!lieu) return annoncer('Trop loin de la route'); if (elementsVus().length >= 200) return annoncer('200 objets au plus'); const n = objetNeuf(outil.t); placerElement(n, lieu); E.elements = [...elementsVus(), n]; choix.clear(); elt = E.elements.length - 1; geste = { type: 'element', bouge: true, a, b, avant }; essayer(); return; }
   const r = !outil && !e.shiftKey && autreRoute(a, b, t); if (r) { // une autre route : un de ses points, un de ses objets, ou toute la pièce
-    const F = E.libres[r.n]; if (r.k === undefined && r.elt === undefined && !F.base) { const deja = !!derniere && derniere.libre === r.n; choisirLibre(r.n); geste = { type: 'piece', a, b, deja }; return; }
+    const F = E.libres[r.n]; if ((entiere || r.k === undefined) && r.elt === undefined && !F.base) { const deja = !!derniere && derniere.libre === r.n; choisirLibre(r.n); geste = { type: 'piece', a, b, deja }; return; }
     activer(r.n); avant = photo(); if (r.elt >= 0) { elt = r.elt; geste = { type: 'element', a, b, avant }; dessinerChoix(); return; }
     if (r.k >= 0) { const q = F.points[r.k], k = E.points.reduce((m, v, j) => Math.hypot(v[0] - q[0], v[1] - q[1], (v[2] || 0) - (q[2] || 0)) < Math.hypot(E.points[m][0] - q[0], E.points[m][1] - q[1], (E.points[m][2] || 0) - (q[2] || 0)) ? j : m, 0); choisirPoint(k); geste = { type: 'route', a, b, i: lieux(piste)[k], k, avant }; return; }
     t = toucher(a, b);
@@ -992,12 +1057,18 @@ plan.onpointermove = e => {
   if (g.type === 'piece') { if (!prise && Math.hypot(a - g.a, b - g.b) > 5) { const d = derniere; prendre({ k: d.nom, avant: d.avant, ici: photo(), derniere: d, ...(d.ou && d.ou.tour !== undefined ? { [d.ou.pres ? 'tourLie' : 'tour']: d.ou.tour, h: d.ou.h, garde: d.ou.garde } : {}) }); } if (prise) porter(e); return; }
   if (g.type === 'sol' || (!g.bouge && Math.hypot(a - g.a, b - g.b) < 5)) return;
   if (!g.bouge) { g.bouge = true; if (g.type === 'haut' || g.type === 'tour') try { g.T = saisir(); } catch (x) { remettre(g.avant); geste = null; return dire(x); } E.doux = E.bords = true; }
-  if (g.type === 'route') { // tirer la route : le point le plus proche, ou un nouveau
+  if (g.type === 'route' && choix.has(g.k) && (lot.size || choix.size > 1)) Object.assign(g, { type: 'lot', y: piste.h[g.i] }); // un des endroits choisis emmène tout le reste
+  if (g.type === 'route') { lot.clear(); // tirer la route : le point le plus proche, ou un nouveau
     if (g.k < 0) { try { g.k = pointNeuf(g.i); } catch (x) { geste = null; return dire(x); } choix.clear(); choix.add(g.k); } if (!choix.has(g.k)) { choix.clear(); choix.add(g.k); } derniere = null;
     try { g.T = saisir(); } catch (x) { remettre(g.avant); geste = null; return dire(x); }
     g.type = 'point'; g.y = piste.h[g.i]; [g.x, g.z] = versM(g.a, g.b, g.y); g.de = new Map([...choix].map(i => [i, E.points[i].slice(0, 2)])); dessinerChoix();
   }
   if (g.type === 'cube') { const la = surPalette(e.clientX, e.clientY); if (la !== !!g.jeter) { g.jeter = la; $('palette').classList.toggle('jeter', la); } if (la) return; const q = Ed.placerCube(E.cubes[cub], E.cubes.filter((_, i) => i !== cub), ...regardC(a, b), g.y); E.cubes = E.cubes.map((c, i) => i === cub ? q : c); return essayer(); }
+  if (g.type === 'lot') {
+    if (!g.T) { if (g.s && !pris(g.s)) basculer(g.s); g.T = photoLot(); [g.x, g.z] = versM(g.a, g.b, g.y); dessinerChoix(); } const sur = surPalette(e.clientX, e.clientY); g.jeter = sur; $('palette').classList.toggle('jeter', sur); $('conseil').textContent = sur ? 'Lâche ici pour tout enlever.' : 'Lâche pour poser. Ramène-les en bas pour les enlever.'; if (sur) return;
+    const [x, z] = versM(a, b, g.y), p = pasLot(g.T); try { bougerLot(g.T, { x: Math.round((x - g.x) / p) * p, z: Math.round((z - g.z) / p) * p }); } catch { /* au bord du terrain : plus rien n'avance */ } return essayer();
+  }
+  if (g.type === 'haut' && lot.size) { g.L ||= photoLot(); bougerLot(g.L, { h: Math.round((g.b - b) / g.px * (g.L.cubes.length ? 1 : 2)) / (g.L.cubes.length ? 1 : 2) }); return essayer(); }
   const tenir = o => { try { bouger(g.T, o); } catch { /* au bord du terrain : elle n'avance plus */ } essayer(); };
   if (g.type === 'tour') return tenir({ tourne: ecartCap(g, a, b) });
   if (g.type === 'orienter') { E.elements = elementsVus(); E.elements[elt].a = Ed.angle180(g.de + ecartCap(g, a, b)); return essayer(); }
@@ -1013,13 +1084,22 @@ plan.onpointerleave = () => { survole = ailleurs = viseC = null; };
 plan.onpointerup = plan.onpointercancel = () => {
   const g = geste; geste = null; if (!g) return; if (['route', 'point', 'haut', 'penche'].includes(g.type)) setTimeout(degager);
   if (g.type === 'zone') appliquerZones();
-  if (g.type === 'piece') { if (prise) lacher(); else if (g.deja) { activer(derniere.libre); const t = toucher(g.a, g.b), k = t ? pointPres(t.i, 90) : -1; if (k >= 0) choisirPoint(k); } else if (g.i !== undefined) { const k = pointPres(g.i, 60); if (k >= 0) choisirPoint(k); } return; }
+  if (g.type === 'lot') {
+    $('palette').classList.remove('jeter'); if (g.jeter) { remettre(g.avant); essayer(); return supprimer(); } if (g.T) { empiler(g.avant); appliquerCircuit(); return accorderLot(); }
+    if (g.plus) { basculer(g.s); return accorderLot(); } lot.clear(); choix.clear(); if (g.i === undefined) lot.add(g.s); else if (entiere) touteLaRoute(); else choix.add(Math.max(0, pointPres(g.i, Infinity))); return accorderLot(); // un simple clic sur une des pièces : elle seule
+  }
+  if (g.type === 'piece') { if (prise) lacher(); else if (g.deja && !entiere) { activer(derniere.libre); const t = toucher(g.a, g.b), k = t ? pointPres(t.i, 90) : -1; if (k >= 0) choisirPoint(k); } else if (g.i !== undefined) { const k = pointPres(g.i, 60); if (k >= 0) choisirPoint(k); } return; }
   if (g.type === 'cube') { if (!g.bouge) return; if (g.tire) { const n = cub; choisirOutil(null); choisirBloc(n); } $('palette').classList.remove('jeter'); empiler(g.avant); if (g.jeter) { E.cubes = E.cubes.filter((_, i) => i !== cub); cub = -1; } return appliquerCircuit(); }
   if (g.jeter) { $('palette').classList.remove('jeter'); empiler(g.avant); E.elements = E.elements.filter((_, i) => i !== elt); elt = -1; return appliquerCircuit(); }
-  if (g.vide) { choix.clear(); elt = -1; derniere = null; dessinerChoix(); conseil(); }
-  if (g.type === 'route') { if (g.k >= 0) { if (g.plus) choisirPoint(g.k, true); return; } const k = pointPres(g.i, 24); if (k >= 0) return choisirPoint(k, g.plus); try { const j = pointNeuf(g.i), c = g.plus ? [...choix].map(i => i >= j ? i + 1 : i) : []; choix.clear(); for (const i of [...c, j]) choix.add(i); derniere = null; empiler(g.avant); appliquerCircuit(); } catch (x) { remettre(g.avant); dire(x); } }
+  if (g.vide) { choix.clear(); lot.clear(); elt = -1; derniere = null; dessinerChoix(); conseil(); }
+  if (g.type === 'route') { if (g.k >= 0) { if (g.plus) choisirPoint(g.k, true); return; } const k = pointPres(g.i, 24); if (k >= 0) return choisirPoint(k, g.plus); try { const j = pointNeuf(g.i), c = g.plus ? [...choix].map(i => i >= j ? i + 1 : i) : []; choix.clear(); if (!g.plus) lot.clear(); for (const i of [...c, j]) choix.add(i); derniere = null; empiler(g.avant); appliquerCircuit(); } catch (x) { remettre(g.avant); dire(x); } }
   if (g.type === 'sol' && survole) { const n = outil.sol; modifier(() => { const P = E.points; E.points = Ed.peindreSol(piste, P, g.i, survole.i, n); if (n === 1) { E.sauts ||= true; E.points = Ed.elancer(E.points, P, E.largeur, E.ouvert); } }, true); reglagesVoiture(); }
-  if (g.type === 'cadre') { const L = lieux(piste); L.forEach((l, i) => { const [u, v] = versPx(piste.x[l], piste.z[l], piste.h[l]); if (u >= Math.min(g.a, g.a2) && u <= Math.max(g.a, g.a2) && v >= Math.min(g.b, g.b2) && v <= Math.max(g.b, g.b2)) choix.add(i); }); derniere = null; dessinerChoix(); conseil(); }
+  if (g.type === 'cadre') { // les endroits de la route, les blocs, les routes à part entières, et les objets dont la route reste là
+    const dans = ([u, v]) => u >= Math.min(g.a, g.a2) && u <= Math.max(g.a, g.a2) && v >= Math.min(g.b, g.b2) && v <= Math.max(g.b, g.b2), en = (q, i) => dans(versPx(q.x[i], q.z[i], q.h[i])), A = actif();
+    if (!piste.vide) { lieux(piste).forEach((l, i) => { if (en(piste, l)) choix.add(i); }); if (entiere && choix.size) touteLaRoute(); } E.cubes.forEach((q, n) => { if (dans(versPx(q.x + q.l / 2, q.z + q.p / 2, piste.sol + q.y + q.h / 2))) lot.add('c' + n); });
+    pistesLibres.forEach((q, i) => { if (E.libres[i].points.every((_, k) => en(q, q.place(k + (q.decal || 0))))) lot.add('r' + numero(i)); else objetsDe(i).forEach(([, o, h], k) => { if (dans(auDessus(o.x, o.z, o.y, h, o.N))) lot.add(`e${numero(i)}:${k}`); }); });
+    if (!choix.size && !piste.vide) elementsVus().forEach((q, k) => { const o = Ed.lieu(piste, q); if (dans(auDessus(o.x, o.z, o.y, HAUT_PASTILLE[q.t], o.N))) lot.add(`e${A}:${k}`); }); accorderLot();
+  }
   if (g.type === 'trait') { const t = trait; trait = null; if (modifier(() => { const c = Ed.tracer(t); Object.assign(E, { points: c.points, ouvert: c.ouvert, elements: [], zones: [], pose: true, vide: false }); })) { choisirOutil(null); reglagesCircuit(); compterZones(); } }
   if (g.bouge) { if (g.type === 'point' || g.type === 'haut' || g.type === 'penche' || g.type === 'element' || g.type === 'tour' || g.type === 'orienter') { empiler(g.avant); appliquerCircuit(); if (g.ligne) demander() ? choisirOutil(null) : 0; } }
 };
@@ -1027,7 +1107,8 @@ plan.oncontextmenu = e => e.preventDefault();
 plan.addEventListener('wheel', e => { e.preventDefault(); if (prise) return tournerPrise(Math.sign(e.deltaY)); if (geste && geste.type === 'element' && seTourne(elementsVus()[elt].t)) return tournerObjet(Math.sign(e.deltaY) * 15); const [a, b] = souris(e), [x, z] = versM(a, b, C.y), d = S.borne(Cb.dist * Math.exp(e.deltaY * 0.0012), 25, 3000), k = S.borne(1 - d / Cb.dist, -1, 1); Cb.dist = d; if (Math.hypot(x - Cb.x, z - Cb.z) < d * 3) { Cb.x += (x - Cb.x) * k; Cb.z += (z - Cb.z) * k; } }, { passive: false });
 plan.onkeydown = e => {
   if (!enEdition()) return; const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], g = $('cAimant').checked ? 10 : 2;
-  if (d && choix.size) { e.preventDefault(); modifier(() => { for (const i of choix) { E.points[i][0] = borneP(E.points[i][0] + d[0] * g); E.points[i][1] = borneP(E.points[i][1] + d[1] * g); } }); }
+  if (d && lot.size) { e.preventDefault(); modifier(() => { const T = photoLot(), p = pasLot(T); bougerLot(T, { x: d[0] * p, z: d[1] * p }); }); }
+  else if (d && choix.size) { e.preventDefault(); modifier(() => { for (const i of choix) { E.points[i][0] = borneP(E.points[i][0] + d[0] * g); E.points[i][1] = borneP(E.points[i][1] + d[1] * g); } }); }
   else if (d && E.cubes[cub]) { e.preventDefault(); modifier(() => { const q = E.cubes[cub]; reglerBloc({ x: q.x + d[0] * Ed.PAS, z: q.z + d[1] * Ed.PAS }); }); }
   else if (d && elt >= 0) { e.preventDefault(); modifier(() => { E.elements = elementsVus(); const q = E.elements[elt], i = piste.place(q.u) - d[1]; placerElement(q, { i: piste.ouvert ? S.borne(i, 0, piste.n - 1) : (i + piste.n) % piste.n, e: q.e + d[0] * 0.5 }); }); }
   if (e.ctrlKey && e.key === 'a') { e.preventDefault(); $('bTout').click(); }
@@ -1036,27 +1117,36 @@ addEventListener('keydown', e => {
   if (!enEdition() || $('dCircuits').open || e.target.closest('input:not([type=range],[type=checkbox],[type=radio])')) return;
   if (prise) { if (e.key === 'Escape') { geste = null; lacher(true); } if (e.key.toLowerCase() === 'r') tournerPrise(e.shiftKey ? -1 : 1); return; }
   if (e.key === 'Escape') { if (!$('options').hidden || !$('aide').hidden) { $('options').hidden = $('aide').hidden = true; return; } cub = -1; choisirOutil(null); derniere = null; dessinerChoix(); }
-  if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey && !e.altKey) { const s = e.shiftKey ? -15 : 15; if (E.cubes[cub]) tournerBloc(); else if (elt >= 0 && seTourne(elementsVus()[elt].t)) tournerObjet(s); else if (bordSeul()) modifier(() => { bouger(saisir(), { tourne: s }); }); return; }
+  if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey && !e.altKey) { const s = e.shiftKey ? -15 : 15; if (geste && geste.type === 'lot') return; if (lot.size || plein()) tournerLot(s / 15); else if (E.cubes[cub]) tournerBloc(); else if (elt >= 0 && seTourne(elementsVus()[elt].t)) tournerObjet(s); else if (bordSeul()) modifier(() => { bouger(saisir(), { tourne: s }); }); return; }
   if (e.key === 'Delete' || (e.key === 'Backspace' && !e.target.closest('input'))) { e.preventDefault(); supprimer(); }
 });
 const tournerBloc = () => { const g = geste; if (g && !g.bouge) return; const f = () => { const q = E.cubes[cub]; reglerBloc({ l: q.p, p: q.l, x: q.x + (q.l - q.p) / 2, z: q.z + (q.p - q.l) / 2 }); }; if (g) { f(); essayer(); } else modifier(f); };
 function tournerObjet(s) { const avant = geste ? null : photo(); E.elements = elementsVus(); E.elements[elt].a = Ed.angle180((E.elements[elt].a || 0) + s); if (geste) { geste.bouge = true; return essayer(); } empiler(avant); appliquerCircuit(); } // pendant un glissement, le geste s'enregistre à la fin
-$('bTout').onclick = () => { if (E.vide) return; cub = -1; choisirOutil(null); derniere = null; E.points.forEach((_, i) => choix.add(i)); dessinerChoix(); conseil(); };
+$('bTout').onclick = () => { if (E.vide) return; cub = -1; choisirOutil(null); derniere = null; touteLaRoute(); dessinerChoix(); conseil(); };
+function enleverPoints(c) { if (E.points.length - c.size < 4) throw new Error('il faut garder au moins 4 points' + (E.pose ? ', ou choisir toute la route' : '')); E.points = E.points.filter((_, i) => !c.has(i)); if (E.ouvert && E.points[E.points.length - 1][3]) E.points[E.points.length - 1][3] = 0; }
 function supprimer() {
+  if (lot.size) return supprimerLot();
   if (E.cubes[cub]) { const k = cub; cub = -1; return modifier(() => { E.cubes = E.cubes.filter((_, i) => i !== k); }); }
   if (elt >= 0) { const k = elt; elt = -1; return modifier(() => { E.elements = elementsVus().filter((_, i) => i !== k); }); }
   if (derniere) { const d = derniere; empiler(photo()); remettre(d.avant); derniere = null; choix.clear(); return appliquerCircuit(); } if (!choix.size) return; if (E.pose && choix.size === E.points.length) { choix.clear(); return modifier(vider); } if (E.points.length - choix.size < 4) return annoncer('Il faut garder au moins 4 points' + (E.pose ? ', ou choisir toute la route' : ''));
-  const c = new Set(choix); choix.clear(); modifier(() => { E.points = E.points.filter((_, i) => !c.has(i)); if (E.ouvert && E.points[E.points.length - 1][3]) E.points[E.points.length - 1][3] = 0; }, true); conseil();
+  const c = new Set(choix); choix.clear(); modifier(() => enleverPoints(c), true); conseil();
 }
 
 /* La carte de droite : les réglages de ce qui vient d'être posé ou choisi */
 function dessinerChoix() {
-  const L = [...choix].filter(i => E.points[i]), q = E.points[L[L.length - 1]], B = $('choix'), v = elementsVus()[elt], d = derniere, k = E.cubes[cub]; if (d || q || v) cub = -1; B.hidden = !d && !q && !v && !k; if (B.hidden) return;
+  const L = [...choix].filter(i => E.points[i]), q = E.points[L[L.length - 1]], B = $('choix'), v = elementsVus()[elt], d = derniere, k = E.cubes[cub]; if (d || v || k && !q) lot.clear(); if (d || q || v || lot.size) cub = -1; B.hidden = !d && !q && !v && !k && !lot.size; if (B.hidden) return;
   const r = (nom, val, a, b, pas, texte, mettre) => reglage(nom, val, a, b, pas, texte, x => { mettre(x); essayer(); }, () => appliquerCircuit(), memoriser), tete = (t, mot = 'Supprimer', f = supprimer) => el('div', { className: 'tete' }, el('h3', { textContent: t }), el('button', { id: 'bSuppr', textContent: mot, onclick: f }));
   if (d) { const lien = d.libre >= 0 && E.ouvert ? [el('button', { id: 'bSauter', className: 'large', textContent: 'Relier par un saut', title: 'La route saute de son bout jusqu\'à cette pièce, sans la bouger', onclick: () => relierParSaut(d.libre) })] : []; const l = [...Object.entries(PIECES[d.nom].r), ...(d.ou && d.ou.tour !== undefined && d.ou.x !== undefined ? [['tour', DEG('Tourner la pièce', d.ou.tour, -180, 180, d.ou.tour % 15 ? 1 : 15)]] : []), ...(d.libre >= 0 ? [['h', ['Hauteur au-dessus du sol', d.ou.h || 0, 0, 60, 0.5, v => nb(v, v % 1 ? 1 : 0) + ' m']]] : [])].map(([c, r]) => reglage(r[0], c === 'tour' || c === 'h' ? r[1] : valeurs[d.nom][c], r[2], r[3], r[4], r[5], x => reglerPiece(c, x), () => { const g = derniere; appliquerCircuit(); derniere = g; }, null, 'piece')), rang = Object.keys(PIECES[d.nom].r).indexOf('devers'), vus = (_, i) => i < 2 || i === rang, devant = l.filter(vus), ensuite = l.filter((_, i) => !vus(_, i)); const note = d.libre >= 0 ? [el('p', { className: 'note', textContent: 'Route à part : les voitures peuvent rouler dessus. Reclique-la pour en modifier un seul endroit.' }), el('button', { id: 'bPoints', className: 'large', textContent: 'Régler toute la route', title: 'Hauteur, inclinaison jusqu\'à 90° et largeur de tous ses points à la fois', onclick: () => { activer(d.libre); $('bTout').click(); } })] : []; return B.replaceChildren(tete(PIECES[d.nom].nom, 'Enlever'), ...note, ...lien, ...devant, ...(ensuite.length ? [el('details', { open: plusOuvert, ontoggle: e => { plusOuvert = e.target.open; } }, el('summary', { textContent: 'Plus de réglages' }), ...ensuite)] : [])); }
+  const teintes = (c, f) => el('div', { className: 'teintes' }, ...Vue3D.COUL_CUBES.map((t, i) => { const b = el('button', { title: ['Vert', 'Blanc', 'Noir', 'Rouge', 'Bleu', 'Jaune', 'Pierre'][i], onclick: () => modifier(() => f(i)) }); b.style.background = t; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', i === c); return b; }));
+  const ensemble = () => { // ce qu'on peut faire d'un lot, ou d'une route entière
+    const R = routesPrises(), cubes = duLot('c').map(q => E.cubes[q[0]]), tout = R.length > E.libres.length, sol = solBas(), H = [...R.flatMap(n => (n === actif() ? E : E.libres[place(n)]).points), ...L.map(i => E.points[i])].map(q => (q[2] || 0) - sol).concat(cubes.map(q => q.y)), bas = Math.min(...H); let T = null;
+    return [el('div', { className: 'rang' }, ...(R.length || cubes.length || duLot('e').length ? [el('button', { id: 'bCopierLot', textContent: 'Copier', onclick: copierLot })] : []), el('button', { id: 'bTournerLot', textContent: 'Tourner', title: 'Un quart de tour à droite (R)', onclick: () => tournerLot(1) })),
+      ...(tout || !H.length ? [] : [r('Monter ensemble', bas, 0, Ed.HAUT, cubes.length ? 1 : 0.5, x => x ? nb(x, x % 1 ? 1 : 0) + ' m du sol' : 'posé au sol', x => { T ||= photoLot(); bougerLot(T, { h: x - bas }); })]), ...(cubes.length ? [teintes(cubes.every(q => q.c === cubes[0].c) ? cubes[0].c : -1, c => { const K = new Set(duLot('c').map(q => q[0])); E.cubes = E.cubes.map((q, i) => K.has(i) ? { ...q, c } : q); })] : [])];
+  };
+  const n = lot.size + (plein() ? 1 : 0), titre = [n ? n + (n > 1 ? ' pièces' : ' pièce') : '', L.length && !plein() ? L.length + (L.length > 1 ? ' endroits' : ' endroit') : ''].filter(Boolean).join(' et '); if (lot.size && !q) return B.replaceChildren(tete(titre), ...ensemble());
   if (!v && !q) { // un bloc
     const m = x => nb(x) + ' m', maj = c => x => reglerBloc({ [c]: x }); return B.replaceChildren(tete(BLOCS[k.t]), r('Largeur', k.l, Ed.PAS, Ed.COTE, Ed.PAS, m, maj('l')), r('Longueur', k.p, Ed.PAS, Ed.COTE, Ed.PAS, m, maj('p')), ...(k.t === 'bassin' ? [] : [r('Hauteur', k.h, 1, Ed.HAUT, 1, m, maj('h'))]), r('Au-dessus du sol', k.y, 0, Ed.HAUT, 1, x => x ? m(x) : 'posé au sol', maj('y')),
-      el('div', { className: 'teintes' }, ...Vue3D.COUL_CUBES.map((c, i) => { const b = el('button', { title: ['Vert', 'Blanc', 'Noir', 'Rouge', 'Bleu', 'Jaune', 'Pierre'][i], onclick: () => modifier(() => reglerBloc({ c: i })) }); b.style.background = c; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', i === k.c); return b; })),
+      teintes(k.c, c => reglerBloc({ c })),
       el('button', { id: 'bEmpiler', className: 'large', textContent: 'Copier dessus', onclick: () => copierBloc({ y: k.y + (k.t === 'bassin' ? 1 : k.h) }) }), el('button', { className: 'large', textContent: 'Copier à côté', onclick: () => copierBloc({ x: k.x + k.l }) }),
       el('p', { className: 'note', textContent: k.t === 'bassin' ? 'L\'eau freine comme l\'herbe. Deux bassins collés n\'en font qu\'un.' : 'Solide : on s\'y cogne, et on peut rouler dessus sur un circuit avec sauts. Une route à la hauteur de son dessus se pose dessus.' }));
   }
@@ -1084,8 +1174,9 @@ function dessinerChoix() {
       b('Hauteur ' + qui, h, 0, Ed.HAUT, 0.5, x => nb(x, x % 1 ? 1 : 0) + ' m', x => ({ h: x - h })), b('Direction ' + qui, a, -180, 180, 1, x => x ? nb(Math.abs(x)) + '° vers la ' + (x > 0 ? 'droite' : 'gauche') : c > 0 ? 'dans l\'axe' : 'sans changement', x => ({ tourne: x - a })),
       ...(E.ouvert && c > 0 ? [el('label', { className: 'coche' }, el('input', { type: 'checkbox', id: 'cSuite', checked: suite, onchange: e => { suite = e.target.checked; } }), ' Toute la route qui suit bouge avec')] : []), el('details', { open: plusOuvert, ontoggle: e => { plusOuvert = e.target.open; } }, el('summary', { textContent: 'Plus de réglages' }), ...reglages.slice(1)));
   }
-  B.replaceChildren(tete(L.length > 1 ? L.length + ' endroits choisis' : E.pose ? 'Cet endroit' : E.ouvert && L[0] === E.points.length - 1 ? 'Arrivée' : L[0] ? 'Cet endroit' : E.ouvert ? 'Départ' : 'Départ et arrivée'),
-    ...reglages,
+  if (lot.size) return B.replaceChildren(tete(titre), ...ensemble(), el('details', { open: plusOuvert, ontoggle: e => { plusOuvert = e.target.open; } }, el('summary', { textContent: 'Régler la route choisie' }), ...reglages));
+  B.replaceChildren(tete(plein() ? 'Toute la route' : L.length > 1 ? L.length + ' endroits choisis' : E.pose ? 'Cet endroit' : E.ouvert && L[0] === E.points.length - 1 ? 'Arrivée' : L[0] ? 'Cet endroit' : E.ouvert ? 'Départ' : 'Départ et arrivée'),
+    ...(plein() ? ensemble() : [el('button', { id: 'bToute', className: 'large', textContent: 'Prendre toute la route', onclick: () => { touteLaRoute(); dessinerChoix(); conseil(); } })]), ...reglages,
     ...(L.length === 1 && L[0] && !E.ouvert && !E.pose ? [el('button', { id: 'bDepart', textContent: 'Mettre le départ ici', onclick: () => { const k = L[0]; modifier(() => { E.elements = elementsVus(); Object.assign(E, Ed.departIci(E.points, E.elements, k)); if (Array.isArray(E.sauts)) E.sauts = true; choix.clear(); choix.add(0); }); } })] : []));
 }
 let plusOuvert = false;
@@ -1119,7 +1210,7 @@ const tailler = () => { const t = $('toile'); if (t.clientWidth && t.clientHeigh
 const lireSauts = s => Array.isArray(s) ? (s.length === 2 && s.every(f => f > 0 && f < 1) ? s.map(Number) : true) : !!s;
 function chargerCircuit(c) {
   const pts = Ed.lirePoints(copie(c.points)); if (!pts) return annoncer('Ce circuit est illisible');
-  empiler(photo()); Object.assign(E, { points: pts, largeur: S.borne(+c.largeur || 14, 8, 26), nom: String(c.nom), zones: lireZones(c.zones), cubes: Ed.lireCubes(c.cubes), sauts: lireSauts(c.sauts), ouvert: !!c.ouvert, strict: !!c.strict, doux: !!c.doux, bords: !!c.bords, pose: !!c.pose, vide: !!c.vide, absolu: !!c.absolu, sautsLibres: !!c.sautsLibres, libres: lireLibres(c.libres), elements: Ed.lireElements(c.elements), toursIA: lireTours(c.toursIA ?? E.toursIA) }); relire(); choix.clear(); elt = cub = -1; derniere = null; compterZones(); appliquerCircuit('Circuit : ' + E.nom); reglagesCircuit(); choisirOutil(null); if ($('dCircuits').open) $('dCircuits').close(); cadrer();
+  empiler(photo()); Object.assign(E, { points: pts, largeur: S.borne(+c.largeur || 14, 8, 26), nom: String(c.nom), zones: lireZones(c.zones), cubes: Ed.lireCubes(c.cubes), sauts: lireSauts(c.sauts), ouvert: !!c.ouvert, strict: !!c.strict, doux: !!c.doux, bords: !!c.bords, pose: !!c.pose, vide: !!c.vide, absolu: !!c.absolu, sautsLibres: !!c.sautsLibres, libres: lireLibres(c.libres), elements: Ed.lireElements(c.elements), toursIA: lireTours(c.toursIA ?? E.toursIA) }); relire(); choix.clear(); lot.clear(); elt = cub = -1; derniere = null; compterZones(); appliquerCircuit('Circuit : ' + E.nom); reglagesCircuit(); choisirOutil(null); if ($('dCircuits').open) $('dCircuits').close(); cadrer();
 }
 const NOUVEAU = { nom: 'Mon circuit', largeur: 14, ouvert: true, doux: true, bords: true, pose: true, vide: true, elements: [], points: [[0, 60, 0], [0, 40, 0], [0, 20, 0], [0, 0, 0]] };
 const CARTES = { site: 'Circuits du site', vrais: 'Vrais circuits' }; let cartes = 'site'; // l'onglet ouvert dans la fenêtre Circuits
@@ -1361,7 +1452,7 @@ $('pouces').onpointerup = $('pouces').onpointercancel = e => { pouces.delete(e.p
 /* ---------- Départ ---------- */
 const observeur = new ResizeObserver(() => { tailler(); dessinerCourbe(); }), hauteurs = new ResizeObserver(() => { for (const [n, q] of [['--barre', $('barre')], ['--entete', document.querySelector('header')]]) $('vue').style.setProperty(n, q.offsetHeight + 'px'); }); // --barre et --entete : ce qui flotte sur la vue se range au-dessus de l'une et sous l'autre
 hauteurs.observe($('barre')); hauteurs.observe(document.querySelector('header'));
-refaireNuancier(); montrerLier(); voirLibres(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); changerPhysique(); verifierRecord(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); etaitPret = pretCourse(); observeur.observe($('vue'));
+refaireNuancier(); montrerLier(); montrerEntiere(); voirLibres(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); changerPhysique(); verifierRecord(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); etaitPret = pretCourse(); observeur.observe($('vue'));
 document.fonts?.ready.then(() => { scene.piste(piste); scene.tableau(...scene.lignesEcran); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
 requestAnimationFrame(trame);

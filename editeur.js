@@ -434,6 +434,32 @@
     return { points, ouvert: !ferme };
   }
 
+  /* ---------- Plusieurs pièces à la fois ---------- */
+  // Chaque route a un numéro qui ne change pas quand on passe de l'une à l'autre (activer, rentrer) : -1 pour celle de la course, sinon sa place dans c.libres.
+  const routeActive = c => c.libres.findIndex(F => F.base), routeDe = (c, n) => { const b = routeActive(c); return n === b ? c : c.libres[n < 0 ? b : n]; }, auSol = c => Math.min(...[c, ...c.libres].flatMap(F => F.points.map(q => q[2] || 0)));
+  /* lot : { routes: numéros des routes entières, points: numéros des points de la route qu'on modifie, cubes, zones: leurs places dans c, objets: [{ x, z }] }. m : { x, z : déplacement, h : hauteur en plus, tour : quarts de tour vers la droite }.
+     Tout bouge d'un bloc. Rend { points, libres, cubes, zones, objets } changés, sans toucher à c ; refuse de sortir du terrain. */
+  function etendueLot(c, lot) { // [x min, z min, x max, z max]
+    const P = [...lot.routes.flatMap(n => routeDe(c, n).points), ...lot.points.map(i => c.points[i]), ...lot.cubes.flatMap(i => { const q = c.cubes[i]; return [[q.x, q.z], [q.x + q.l, q.z + q.p]]; }), ...(lot.objets || []).map(q => [q.x, q.z])], X = P.map(q => q[0]), Z = P.map(q => q[1]); return [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)];
+  }
+  function bougerLot(c, lot, { x = 0, z = 0, h = 0, tour = 0 }) {
+    const entieres = new Set(lot.routes.map(n => routeDe(c, n))), C = new Set(lot.cubes), Z = new Set(lot.zones), K = new Set(lot.points), t = (tour % 4 + 4) % 4, co = [1, 0, -1, 0][t], si = [0, 1, 0, -1][t];
+    const [x0, z0, x1, z1] = etendueLot(c, lot), cx = surPas((x0 + x1) / 2), cz = surPas((z0 + z1) / 2), f = (a, b) => [cx + x + (a - cx) * co - (b - cz) * si, cz + z + (a - cx) * si + (b - cz) * co]; // autour d'un coin de la grille : les blocs y restent
+    const H = [...[...entieres].flatMap(F => F.points), ...lot.points.map(i => c.points[i])].map(q => q[2] || 0).concat(lot.cubes.map(i => c.cubes[i].y)); if (H.length) h = borne(h, -Math.min(...H), HAUT - Math.max(...H));
+    const dehors = (a, b) => { if (Math.abs(a) > LIMITE || Math.abs(b) > LIMITE) throw new Error('ces pièces sortiraient du terrain'); }, pt = q => { const n = q.slice(), [a, b] = f(q[0], q[1]); dehors(a, b); n[0] = r1(a); n[1] = r1(b); if (h) n[2] = r1((q[2] || 0) + h); return n; };
+    const route = P => { const Q = P.map(pt), z = Q[Q.length - 1]; caps.set(z[0] + ',' + z[1], capFinal(P) - t * Math.PI / 2); return Q; };
+    const r = { points: entieres.has(c) ? route(c.points) : K.size ? c.points.map((q, i) => K.has(i) ? pt(q) : q) : c.points, libres: c.libres.map(F => entieres.has(F) ? { ...F, points: route(F.points), c0: F.c0 - t * Math.PI / 2, c1: F.c1 - t * Math.PI / 2 } : F) };
+    const monte = h - (h ? auSol({ ...c, ...r }) - auSol(c) : 0); // l'herbe suit la route la plus basse, et la hauteur d'un bloc part de l'herbe
+    r.cubes = c.cubes.map((q, i) => { if (!C.has(i)) return q; const [a, b] = f(q.x + q.l / 2, q.z + q.p / 2), [l, p] = t & 1 ? [q.p, q.l] : [q.l, q.p]; dehors(a - l / 2, b - p / 2); dehors(a + l / 2, b + p / 2); return { ...q, x: surPas(a - l / 2), z: surPas(b - p / 2), l, p, y: Math.round(borne(q.y + monte, 0, HAUT)) }; });
+    r.zones = (c.zones || []).map((q, i) => { if (!Z.has(i)) return q; const [a, b] = f(q.x, q.z); return { ...q, x: a, z: b, ...(q.y === undefined ? {} : { y: q.y + h }) }; }); r.objets = (lot.objets || []).map(q => f(q.x, q.z)); return r;
+  }
+  // Ajoute une copie des routes entières et des blocs du lot, à la même place. piste : celle de la route qu'on modifie. Les lignes ne sont pas copiées. Rend { libres, cubes, lot } : lot désigne les copies.
+  function copierLot(c, lot, piste) {
+    if (c.cubes.length + lot.cubes.length > MAX_CUBES) throw new Error(`${MAX_CUBES} blocs au plus`); if (c.libres.filter(F => !F.base).length + lot.routes.length > 60) throw new Error('60 morceaux détachés au plus');
+    const neuves = lot.routes.map(n => { const F = routeDe(c, n), ici = F === c, { base, elements, boucle, ...G } = ici ? { points: c.points, ...capsDe(c.points, piste), nom: 'assemblage', o: {}, elements: c.elements, boucle: !c.ouvert } : F, l = (elements || []).filter(q => !LIGNES[q.t]); return { ...G, points: G.points.map(q => q.slice()), ...(l.length ? { elements: l.map(q => ({ ...q })) } : {}), ...(base ? base.ouvert ? {} : { boucle: true } : boucle ? { boucle: true } : {}) }; });
+    return { libres: [...c.libres, ...neuves], cubes: [...c.cubes, ...lot.cubes.map(i => ({ ...c.cubes[i] }))], lot: { routes: neuves.map((_, i) => c.libres.length + i), points: [], cubes: lot.cubes.map((_, i) => c.cubes.length + i), zones: [] } };
+  }
+
   /* ---------- Vérifications ---------- */
   // Chaque trou : sa longueur et la vitesse qu'il faut pour le passer (km/h), en suivant la même chute que la voiture.
   function sauts(p) {
@@ -511,6 +537,6 @@
     return m;
   }
 
-  G.Editeur = { CUBES, PAS, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
+  G.Editeur = { routeActive, etendueLot, bougerLot, copierLot, CUBES, PAS, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);
