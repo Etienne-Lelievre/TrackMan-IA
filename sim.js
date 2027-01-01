@@ -277,8 +277,9 @@
       return { de, vers, long, entree, avance, trajet, lien, coupe: entree >= 0 && (lien > 0 || trajet / 0.75 < avance * pas) }; // lien : la route s'arrête en chemin, l'entrée est donc sur la suivante, et la viser est le seul moyen d'avancer
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], liens, vide: !!o.vide, demi, u, place: v => Math.max(debut, place(v)), dev: un(dev, dev), bosse: un(bosse, bosse), gardes, ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds, ...toits] : null, tunnels, decors, cubes, dessus, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], liens, vide: !!o.vide, demi, u, dev: un(dev, dev), bosse: un(bosse, bosse), gardes, ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds, ...toits] : null, tunnels, decors, cubes, dessus, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
       tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || bosse[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + bosse[i] + Math.abs(Math.tan(pente[i])) * pas) };
+    Object.defineProperty(p, 'place', { value: v => Math.max(debut, place(v)) }); // à part des données : une piste doit pouvoir être copiée vers un autre fil de calcul (ouvrier.js), une fonction non
     // Le bout de route ajouté avant le début n'est là que si le départ est tout près de lui, pour les voitures qui attendent ; de même après la fin.
     if (sansDebut) trou.fill(1, 0, debut); if (sansFin) trou.fill(1, fini + 1);
     p.ch3 = !!(p.ch || annexes && annexes.some(q => q.ch));
@@ -981,6 +982,9 @@
   function rejouer(piste, auto, cerveau, tour, options) { // refait le tour n° `tour` d'une IA, seule en piste depuis le départ : son temps, 0 si elle ne le finit pas
     const m = new Monde(piste, auto, [cerveau], options), v = m.voitures[0]; while (!m.fini && v.tours < tour) m.pas(); return v.tours >= tour ? v.dernierTour : 0;
   }
+  // Ce que l'évolution retient de chaque voiture, une fois la génération finie.
+  const resumer = m => m.voitures.map(v => ({ cerveau: v.cerveau, dist: v.dist, tours: v.tours, meilleurTour: v.meilleurTour, numeroMeilleur: v.numeroMeilleur, raccourcis: v.raccourcis, coupe: v.coupe, bilan: m.bilan(v) }));
+  const essayer = (piste, auto, cerveaux, options) => { const m = new Monde(piste, auto, cerveaux, options); while (!m.fini) m.pas(); return resumer(m); }; // une génération entière, d'un coup. Les voitures ne se touchent pas : par petits groupes, chacune fait exactement la même course
   const recompense = v => v.points; // total des réglages de l'onglet Récompenses
 
   // Les circuits fournis : [x, z, hauteur]
@@ -1004,6 +1008,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { CARROSSERIE, CUBES, BARRIERE, PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, equerre, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
+  G.Sim = { CARROSSERIE, CUBES, BARRIERE, PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, equerre, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, resumer, essayer, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

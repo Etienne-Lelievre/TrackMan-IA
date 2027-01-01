@@ -18,18 +18,20 @@ Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraîn
 | `scene.js` | La 3D : stade, circuit, voitures |
 | `effets.js` | Fumée, traces de pneus, poussière et couleur des pneus selon le sol |
 | `app.js` | L'interface : apprentissage, éditeur, réglages, courses |
+| `ouvrier.js` | La vitesse Turbo : les générations calculées sur les autres cœurs du processeur |
 | `sauvegarde.js` | Le fichier d'export et sa relecture |
 | `three.min.js`, `GLTFLoader.js` | [three.js](https://threejs.org), licence MIT |
 
 ## Essayer et vérifier
 
-Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Avec Node :
+Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. La vitesse Turbo demande en plus un petit serveur local, par exemple `python3 -m http.server`. Avec Node :
 
 ```
 node test-sauvegarde.js     # l'export se relit à l'identique
 node test-editeur.js        # pièces, dévers, sols, turbos, blocs, murs, circuits ouverts, types de route, blocs cubiques
 node test-circuits.js       # circuits tout faits et vrais circuits : virages, sauts et croisements
 node test-tours.js          # nombre de tours des IA
+node test-turbo.js          # en Turbo, les résultats sont exactement ceux du calcul normal
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers, tunnels, décors, barrières, routes bombées, blocs cubiques
 node test-obstacles.js      # obstacles d'équerre sur les routes en pente, penchées ou verticales
