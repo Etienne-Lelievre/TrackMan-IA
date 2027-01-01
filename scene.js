@@ -220,7 +220,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const lisse = Float64Array.from(p.courbe, (_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += p.courbe[(i + k + n) % n]; return s / 13; });
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
       const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
-      const jaune = coul('#f5bb12'), terrains = SOLS.map(c => c && coul(c)), tremplin = i => { for (let k = 1; k <= 7 && !(nu && i + k >= i1) && !(p.ouvert && i + k > p.fin); k++) if (p.trou[(i + k) % n]) return k & 1 ? jaune : gris; return p.sols && terrains[p.sols[i]] || gris; };
+      const terrains = SOLS.map(c => c && coul(c)), dessus = i => p.sols && terrains[p.sols[i]] || gris;
       // Le dessus de la route est une seule surface, celle sur laquelle roulent les voitures (voir surface dans sim.js). Chaque tronçon est découpé dans sa largeur, là où la couleur change et au moins tous les 2 m :
       // rien n'est posé par-dessus, donc rien ne scintille ni ne dépasse, même en plein dévers. couches : [bord gauche, bord droit, couleur], la dernière gagne ; un bord est fixe ou fonction de i.
       const V = (q, i) => typeof q === 'function' ? q(i) : q;
@@ -228,9 +228,9 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const tp = [], tn = [], tl = [], td = [], tc = [], tg = [], plaque = (q, a, b, d, f, N) => { const v = [a, b, d, b, f, d], w = v.map(c => { const x = c[0] - q.x, z = c[2] - q.z; if (q.raide) { const i = q.i, k = Math.hypot(p.ch[i], dev(i)), C = Math.cos(q.a), N = Math.sin(q.a), u = x * p.dx[i] + z * p.dz[i], t = ((z * p.dx[i] - x * p.dz[i]) * p.ch[i] - (c[1] - S.lieu(p, i, q.e)[1]) * dev(i)) / k; return [t * C - u * N, u * C + t * N]; } return [z * q.dx - x * q.dz, x * q.dx + z * q.dz]; }); if (w.every(c => c[0] > q.l) || w.every(c => c[0] < -q.l) || w.every(c => c[1] > q.long) || w.every(c => c[1] < -q.long)) return; for (let k = 0; k < 6; k++) { tp.push(...v[k]); tl.push(...w[k]); tn.push(...N[[0, 1, 2, 1, 3, 2][k]]); td.push(q.l, q.long); tc.push(...fonds[q.t]); tg.push(GENRES.indexOf(q.t)); } }, fonds = Object.fromEntries(GENRES.map(k => [k, coul(PLAQUES[k]).toArray()]));
       for (let i = i0; i < i1; i++) {
         const s = (i + 1) % n; if (p.trou[i] || p.trou[s]) continue;
-        const couches = [[moins(B), B, beton], [moins(D), D, tremplin(i)]], vib = vibreur(i);
+        const couches = [[moins(B), B, beton], [moins(D), D, dessus(i)]], vib = vibreur(i);
         if (!(p.sols && p.sols[i])) couches.push([j => ligne(j) - 1.5, j => ligne(j) + 1.5, gomme]);
-        const bombe = p.bosse && (p.bosse[i] > 0.05 || p.bosse[s] > 0.05), garde = [0, 1].map(f => p.gardes && p.gardes[f][i]); if (bombe && !(p.sols && p.sols[i]) && !p.trou[(i + 7) % n]) couches.splice(2, 1, [j => -0.42 * D(j), j => 0.42 * D(j), clair]); // le milieu clair montre la bosse
+        const bombe = p.bosse && (p.bosse[i] > 0.05 || p.bosse[s] > 0.05), garde = [0, 1].map(f => p.gardes && p.gardes[f][i]); if (bombe && !(p.sols && p.sols[i])) couches.splice(2, 1, [j => -0.42 * D(j), j => 0.42 * D(j), clair]); // le milieu clair montre la bosse
         for (const c of [-1, 1]) { const a = d => j => c * (D(j) + d), paire = (u, v, q) => couches.push(c < 0 ? [a(v), a(u), q] : [a(u), a(v), q]); if (garde[(c + 1) / 2]) { paire(-0.5, 0.4, vert); continue; } paire(-0.4, -0.1, blanc); if (vib) paire(0, 1.2, vib); }
         const bords = couches.flatMap(([a, b]) => [[V(a, i), V(a, s)], [V(b, i), V(b, s)]]), N = Math.ceil(B(i) * (bombe ? 2 : 1)); for (let k = 1; k < N; k++) { const t = 2 * k / N - 1; bords.push([t * B(i), t * B(s)]); }
         bords.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
