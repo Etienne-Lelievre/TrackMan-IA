@@ -469,7 +469,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         maille(pos, mat, uv, col);
       };
       const plein = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, vertexColors: true }), lueur = c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, toneMapped: false }), CYAN = '#5fdcff';
-      // Tribunes lisses, sans sièges ni public : de larges gradins unis, du bleu sombre au bleu clair
+      // Tribunes lisses, sans sièges ni public : de larges gradins unis, du bleu ardoise au gris clair
       const gradins = (...teintes) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(4, 256, x => { teintes.forEach((c, k) => { const h = 256 / teintes.length; x.fillStyle = c; x.fillRect(0, 256 - (k + 1) * h, 4, h); }); }) });
       const ruban = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, map: motif(2048, 64, x => { // panneaux lumineux, marques inventées
         [['IA CIRCUIT', '#1d4fc4', '#fff'], ['NEURONE', '#0b151d', '#6fe0ff'], ['TURBO 300', '#e9f1f8', '#1d4fc4'], ['VIRAGE', '#0b151d', '#fff']].forEach(([m, f, e], k) => { x.fillStyle = f; x.fillRect(k * 512, 0, 512, 64); x.fillStyle = e; x.font = '700 52px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(m, k * 512 + 256, 35); });
@@ -478,8 +478,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const verre = (o = 1) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: vitrage, roughness: 0.15, metalness: 0.3, transparent: o < 1, opacity: o });
       // Bord du terrain, puis deux étages de tribunes séparés par des loges vitrées
       bande([[0, 0], [0, 3]], ruban, 96, 3); bande([[0, 3], [5, 3]], plein('#eef3f6'));
-      bande([[5, 3], [42, 24, 0.85]], gradins('#1c2d55', '#223a6e', '#294888', '#3156a2'), 64, 0); bande([[42, 24], [42, 31]], verre(), 6, 7); bande([[42, 31, 0.5], [38, 31, 0.8]], plein('#dfe5ea')); bande([[38, 31], [38, 34]], ruban, 96, 3);
-      bande([[38, 34], [92, 72, 0.85]], gradins('#3156a2', '#4169b3', '#557ec2', '#6d95d0', '#88add9', '#a5c4e2'), 64, 0); bande([[92, 72, 0.8], [104, 72, 0.8]], plein('#dfe5ea'));
+      bande([[5, 3], [42, 24, 0.85]], gradins('#2b3a54', '#364765', '#435677', '#516689'), 64, 0); bande([[42, 24], [42, 31]], verre(), 6, 7); bande([[42, 31, 0.5], [38, 31, 0.8]], plein('#dfe5ea')); bande([[38, 31], [38, 34]], ruban, 96, 3);
+      bande([[38, 34], [92, 72, 0.85]], gradins('#516689', '#647899', '#788ba9', '#8e9fb9', '#a5b3c9', '#bdc8d9'), 64, 0); bande([[92, 72, 0.8], [104, 72, 0.8]], plein('#dfe5ea'));
       // La coque : une courbe du sol jusqu'au bord du toit, opaque en bas, transparente au-dessus des tribunes
       const courbe = new THREE.SplineCurve([[98, -0.45], [108, 20], [115, 46], [112, 70], [97, 88], [73, 97], [45, 95]].map(q => new THREE.Vector2(...q))).getPoints(24).map(q => [q.x, q.y]), epaule = 14;
       bande(courbe.slice(0, epaule + 1), verre(), 8, 8); bande(courbe.slice(epaule), verre(0.28), 8, 8);
