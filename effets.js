@@ -18,12 +18,12 @@
   // v.sale : couleur sur les pneus, déjà multipliée par sa part (4e nombre). Ainsi d'un sol à l'autre, ou vers la route, le fondu est direct.
   const salir = (v, but, dt, fondu = FONDU) => { const s = v.sale ||= new Float32Array(4), k = 1 - Math.exp(-dt / fondu); for (let i = 0; i < 4; i++) s[i] += ((but ? but[i] : 0) - s[i]) * k; };
 
-  // Une liste qui tourne en rond dans la mémoire de la carte graphique : le plus récent remplace le plus ancien, et seul ce qui a changé est envoyé.
+  // Une liste qui tourne en rond dans la mémoire de la carte graphique : le plus récent remplace le plus ancien, seul ce qui a changé est envoyé, et seul ce qui a déjà servi est dessiné.
   class Anneau {
-    constructor(geo, taille, sommets, champs) { this.taille = taille; this.sommets = sommets; this.i = 0; this.a = {}; for (const [k, n] of Object.entries(champs)) { const a = this.a[k] = new THREE.BufferAttribute(new Float32Array(taille * sommets * n), n); a.usage = THREE.DynamicDrawUsage; geo.setAttribute(k, a); } this.vider(); }
-    vider() { this.a.ne.array.fill(-1e9); this.de = 0; this.nb = this.taille; }
-    suivant() { const i = this.i; if (!this.nb) this.de = i; this.nb++; this.i = (i + 1) % this.taille; return i * this.sommets; }
-    envoyer() { if (!this.nb) return; const tout = this.de + this.nb > this.taille; for (const a of Object.values(this.a)) { const n = a.itemSize * this.sommets; a.updateRange.offset = tout ? 0 : this.de * n; a.updateRange.count = tout ? -1 : this.nb * n; a.needsUpdate = true; } } // nb revient à 0 une fois l'image dessinée
+    constructor(geo, taille, sommets, champs) { this.geo = geo; this.taille = taille; this.sommets = sommets; this.a = {}; for (const [k, n] of Object.entries(champs)) { const a = this.a[k] = new THREE.BufferAttribute(new Float32Array(taille * sommets * n), n); a.usage = THREE.DynamicDrawUsage; geo.setAttribute(k, a); } this.vider(); }
+    vider() { this.i = this.de = this.nb = this.pleins = 0; this.geo.setDrawRange(0, 0); }
+    suivant() { const i = this.i; if (!this.nb) this.de = i; this.nb++; this.pleins = Math.max(this.pleins, i + 1); this.i = (i + 1) % this.taille; return i * this.sommets; }
+    envoyer() { if (!this.nb) return; this.geo.setDrawRange(0, this.pleins * (this.sommets === 4 ? 6 : 1)); const tout = this.de + this.nb > this.taille; for (const a of Object.values(this.a)) { const n = a.itemSize * this.sommets; a.updateRange.offset = tout ? 0 : this.de * n; a.updateRange.count = tout ? -1 : this.nb * n; a.needsUpdate = true; } } // nb revient à 0 une fois l'image dessinée
   }
 
   class Effets {
