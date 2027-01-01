@@ -649,7 +649,7 @@
       const S = v.sol; for (let k = 0; k < 16; k += 4) { const h = v.nx * S[k + 1] + v.ny * S[k + 2] + v.nz * S[k + 3]; if (h < -0.2 && S[k] + CARROSSERIE * h < 0) return true; } return false;
     }
     /* Le moteur physique. La voiture est un solide posé sur 4 roues : (x, y, z) est le point du sol sous son milieu, n le haut de la caisse, u sa vitesse, w sa rotation, N la pente du sol sous ses roues.
-       Au sol, la conduite (gaz, volant, dérapage) agit dans le plan de la route ; les ressorts, la gravité et les chocs font le reste. En l'air, elle ne fait que tomber. */
+       Au sol, la conduite (gaz, volant, dérapage) agit dans le plan de la route ; les ressorts, la gravité et les chocs font le reste. En l'air, elle ne fait que tomber, et un coup de frein arrête sa rotation. */
     // Repère de la caisse : f vers l'avant, r vers la droite. Vue du ciel, f suit exactement l'angle a.
     repere(v) {
       if (this.piste.ch3 || v.vrille) { // sur un mur ou en vrille, l'angle vu du ciel ne dit plus si le nez monte : le sens de la caisse (fx, fy, fz) est gardé en entier. fa : l'angle qui lui correspond
@@ -741,9 +741,11 @@
     }
     bouger(v) {
       const p = this.piste, S = v.sol, C = CAISSE, enVol = v.vol, px = v.x, py = v.y, pz = v.z, R = this.repere(v);
-      if (enVol) { // elle ne fait que tomber. En l'air rien ne la tourne, ni commande ni air : elle garde l'inclinaison du décollage et la vrille prise en sortant par un côté, tout autre élan de rotation s'éteint en 5 degrés au plus. Couchée sur le sol, elle retombe sur ses roues.
+      if (enVol) { // elle ne fait que tomber. En l'air rien ne la tourne, ni volant ni air : elle garde l'inclinaison du décollage et la vrille prise en sortant par un côté, tout autre élan de rotation s'éteint en 5 degrés au plus. Couchée sur le sol, elle retombe sur ses roues.
         v.uy -= GRAVITE * (v.agit > 0 ? v.effets[0] ? REACTEUR[0] : v.effets[1] ? REACTEUR[1] : 1 : 1) * DT; const k = v.roues ? 80 * DT : 0, f = 1 - 20 * DT, o = v.roues ? 0 : v.vrille * 20 * DT;
         v.wx = v.wx * f + R.fx * o + (v.ny * v.Nz - v.nz * v.Ny) * k; v.wy = v.wy * f + R.fy * o + (v.nz * v.Nx - v.nx * v.Nz) * k; v.wz = v.wz * f + R.fz * o + (v.nx * v.Ny - v.ny * v.Nx) * k;
+        // Comme dans Trackmania, un coup de frein arrête net toute rotation, jusqu'au sol ; sa trajectoire ne change pas. Il reste une vrille infime : tant qu'elle n'est pas nulle, le sens de la caisse est gardé en entier (repere), même sur la tranche.
+        if (!v.roues && v.gaz < -1 / 3 && !(v.agit > 0 && v.effets[3])) { v.wx = v.wy = v.wz = 0; if (v.vrille) v.vrille = 1e-9; }
       } else {
         this.leviers(R, v);
         for (let k = 0; k < 4; k++) if (S[k * 4] < C.course) { const f = C.raideur * (C.course - S[k * 4]) - C.frein * this.vers(k * 10, v.ux, v.uy, v.uz, v.wx, v.wy, v.wz); if (f > 0) this.pousser(v, k * 10, f * DT); }
