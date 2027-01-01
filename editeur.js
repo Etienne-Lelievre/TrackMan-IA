@@ -32,7 +32,7 @@
   const lireCubes = l => (Array.isArray(l) ? l : []).filter(q => q && Object.hasOwn(CUBES, q.t) && Number.isFinite(q.x) && Number.isFinite(q.z)).slice(0, MAX_CUBES).map(q => { const [l, p, h, c] = CUBES[q.t], n = (v, d, a, b) => nombre(v, [d, a, b]), L = Math.max(PAS, surPas(n(q.l, l, PAS, COTE))), W = Math.max(PAS, surPas(n(q.p, p, PAS, COTE)));
     return { t: q.t, x: borne(surPas(q.x), -LIMITE, LIMITE - L), z: borne(surPas(q.z), -LIMITE, LIMITE - W), y: Math.round(n(q.y, 0, 0, HAUT)), l: L, p: W, h: q.t === 'bassin' ? 1 : Math.round(n(q.h, h, 1, HAUT)), c: Math.round(n(q.c, c, 0, COULEURS - 1)) }; });
   /* Où va le bloc q quand on le vise ? oeil et dir : le regard ; autres : les blocs déjà là ; y : sa hauteur s'il n'en touche aucun.
-     Sur le dessus d'un bloc, il se pose dessus ; contre un côté, il se colle à côté, au même niveau. */
+     Sur le dessus d'un bloc, il se pose dessus ; contre un côté, il se colle à côté, au même niveau. S'il en chevauche un de même dessus, il se range contre lui. */
   function viserCube(cubes, oeil, dir) { // le premier bloc sur le regard : { n, d (distance), axe (0 x, 1 y, 2 z), sens }
     let m = null; cubes.forEach((q, n) => {
       const a = [q.x, q.y, q.z], b = [q.x + q.l, q.y + (S.CUBES[q.t].bas ?? q.h), q.z + q.p]; let t0 = 0, t1 = Infinity, axe = 1;
@@ -40,7 +40,14 @@
       if (t0 > 0 && t0 <= t1 && (!m || t0 < m.d)) m = { n, d: t0, axe, sens: dir[axe] < 0 ? 1 : -1 };
     }); return m;
   }
-  function placerCube(q, cubes, oeil, dir, y = 0) {
+  function ranger(r, cubes) { // contre le bloc de même dessus le plus proche, aligné sur lui s'il l'est presque ; r lui-même s'il ne gêne personne ou si tout est pris alentour. Un bassin se colle aussi à celui qu'il touche presque
+    const eau = q => q.t === 'bassin', jeu = Math.min(8, r.l / 4, r.p / 4), l = cubes.filter(c => eau(c) === eau(r) && c.y + c.h === r.y + r.h), sur = (q, m) => l.some(c => q.x < c.x + c.l + m && c.x < q.x + q.l + m && q.z < c.z + c.p + m && c.z < q.z + q.p + m), libre = q => q.x >= -LIMITE && q.z >= -LIMITE && q.x + q.l <= LIMITE && q.z + q.p <= LIMITE && !sur(q, 0);
+    if (!sur(r, eau(r) ? jeu + 1 : 0)) return r;
+    const cale = (v, t, a, u) => [a, a + u - t].find(w => Math.abs(w - v) <= jeu) ?? v, loin = q => Math.hypot(q.x - r.x, q.z - r.z);
+    return l.flatMap(c => [...[c.x - r.l, c.x + c.l].map(x => ({ ...r, x, z: cale(r.z, r.p, c.z, c.p) })), ...[c.z - r.p, c.z + c.p].map(z => ({ ...r, z, x: cale(r.x, r.l, c.x, c.l) }))].filter(q => (q.x < c.x + c.l && c.x < q.x + q.l) !== (q.z < c.z + c.p && c.z < q.z + q.p))).filter(q => loin(q) <= 2 * Math.max(r.l, r.p) && libre(q)).sort((a, b) => loin(a) - loin(b))[0] || r;
+  }
+  const placerCube = (q, cubes, ...vue) => ranger(viserPlace(q, cubes, ...vue), cubes);
+  function viserPlace(q, cubes, oeil, dir, y = 0) {
     const v = viserCube(cubes, oeil, dir), au = d => oeil.map((o, j) => o + dir[j] * d), pose = (x, z, y) => ({ ...q, x: borne(surPas(x - q.l / 2), -LIMITE, LIMITE - q.l), z: borne(surPas(z - q.p / 2), -LIMITE, LIMITE - q.p), y: borne(y, 0, HAUT) });
     if (!v) { const d = (y - oeil[1]) / Math.min(-0.02, dir[1]), [x, , z] = au(d); return pose(x, z, y); }
     const c = cubes[v.n], [x, , z] = au(v.d); if (v.axe === 1) return pose(x, z, v.sens > 0 ? c.y + (c.t === 'bassin' ? 0 : c.h) : Math.max(0, c.y - q.h));
