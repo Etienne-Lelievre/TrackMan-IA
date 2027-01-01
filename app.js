@@ -279,7 +279,7 @@ const tactile = matchMedia('(pointer: coarse)'); // un téléphone ou une tablet
 let scene, choixPerf = lireLocal('ia-perf', null), allege = choixPerf ?? tactile.matches, lent = 0;
 function alleger(oui) { allege = choixPerf = oui; lent = 0; ecrireLocal('ia-perf', oui); $('cPerf').checked = oui; scene.alleger(oui); mettreModele(E.modele); tailler(); }
 function surveiller(fps) { // appelée deux fois par seconde. Moins de 25 images par seconde pendant 4 secondes : on allège, puis on réduit la finesse de l'image, cran par cran
-  lent = fps < 25 && (vitesse === 1 || vitesse === 2) && !enPause && !enEdition() && !peint ? lent + 1 : 0; if (lent < 8) return; lent = 0;
+  lent = fps < 25 && vitesse > 0 && vitesse <= 2 && !enPause && !enEdition() && !peint ? lent + 1 : 0; if (lent < 8) return; lent = 0;
   if (!allege) { if (choixPerf === null) { alleger(true); annoncer('Ça rame : mode performance activé', 5); } } else if (scene.finesse > 0.6) { scene.finesse -= 0.15; tailler(); }
 }
 try { scene = new Vue3D.Scene3D($('toile'), allege); } catch (e) {
@@ -306,7 +306,7 @@ function avancer(dt) {
   if (tourFait()) return finRecord();
   if (monde.fini) {
     if (mode !== 'entrainement') { if (mode !== 'fini') finCourse(); return; }
-    repos += dt; if (vitesse > 2 || repos > 0.7) { repos = 0; if (enFond()) montrerGen(); else { finGen(); lancerGen(); } } else { monde.t += dt; } // laisse les dernières finir leur glissade
+    if (vitesse === 0.5) dt /= 2; repos += dt; if (vitesse > 2 || repos > 0.7) { repos = 0; if (enFond()) montrerGen(); else { finGen(); lancerGen(); } } else { monde.t += dt; } // laisse les dernières finir leur glissade
     return;
   }
   const t0 = performance.now();
@@ -1454,7 +1454,7 @@ function onglet(k) { // null : quitte seulement le plan
   const edite = k === 'circuit' || peint; scene.zones(E.zones, peint); if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('touches').hidden = $('chiffres').hidden = edite || !Ed.pret(piste); $('barre').hidden = edite; montrerPouces(); montrerEdition();
   if (!edite && !Ed.pret(piste)) annoncer('Circuit pas fini. ' + PAS_FINI, 8); if (edite) { cadrer(); Object.assign(C, Cb); } else if (avant === 'circuit') scene.vue.pret = false; if (k === 'progres') dessinerCourbe(); if (k === 'points') { compterZones(); dessinerDetail(); }
 }
-const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max'], [PLUS, 'Max+'], [TURBO, 'Turbo']];
+const VIT = [[0.5, '×0,5'], [1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max'], [PLUS, 'Max+'], [TURBO, 'Turbo']];
 $('vitesses').append(...VIT.map(([v, t]) => el('label', {}, el('input', { type: 'radio', name: 'vitesse', id: 'v' + v, checked: v === 1, onchange: () => choisirVitesse(v) }), t)));
 function choisirVitesse(v) {
   const avant = vitesse; vitesse = v; $('v' + v).checked = true; if (avant === v) return;

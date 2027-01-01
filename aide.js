@@ -6,7 +6,7 @@ const TEXTES = {
   // En haut et en bas de la vue
   'Génération': "Un essai de toute la foule. Toutes les voitures partent ensemble, les meilleures servent de modèles pour la foule suivante, et ça recommence. Plus le nombre est grand, plus les IA ont eu d'essais pour apprendre.",
   'En piste': "Les voitures qui roulent encore. Une voiture est retirée quand elle sort de la piste ou quand elle n'avance plus. La génération suivante commence quand il n'y en a plus, ou quand le temps est écoulé.",
-  'Vitesse de la simulation': "Accélère le temps, pas les voitures. En ×5, tout se passe 5 fois plus vite à l'écran. Max calcule aussi vite que possible sur ton appareil. Les IA apprennent pareil, mais plus tôt.",
+  'Vitesse de la simulation': "Change la vitesse du temps, pas celle des voitures. ×0,5 : au ralenti, pour bien voir. ×5 : 5 fois plus vite. Max calcule aussi vite que possible sur ton appareil. Les IA apprennent pareil, mais plus tôt.",
   'Rayons': "Affiche les yeux de la voiture suivie. Chaque trait mesure la distance jusqu'au bord de la route ou à un obstacle. Cocher ou décocher ne change que l'image, pas la conduite.",
   // Progrès
   'Cerveau en direct': "À gauche, ce que la voiture voit. Au milieu, ses neurones qui calculent. À droite, ce qu'elle décide. Bleu : valeur positive. Rouge : valeur négative. Plus un trait est épais, plus cette information compte en ce moment.",
