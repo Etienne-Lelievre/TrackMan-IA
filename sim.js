@@ -23,7 +23,7 @@
   // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins (frein : si les freins sont à part), et de la vitesse maximale. libre : la voiture y glisse, voir GLACE.
   const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.2, gaz: 0.5, frein: 0.25, vitesse: 1, libre: true }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 },
     { nom: 'Herbe', adherence: 0.7, gaz: 0.7, vitesse: 0.7 }, { nom: 'Sable', adherence: 0.55, gaz: 0.6, vitesse: 0.65 }, { nom: 'Neige', adherence: 0.42, gaz: 0.7, vitesse: 0.9 }, { nom: 'Plastique', adherence: 0.8, gaz: 1.2, vitesse: 1.15 }, { nom: 'Bois', adherence: 0.5, gaz: 1, vitesse: 1 }];
-  const RAIDE = 60, COLLE = [10, 22], DECOLLE = 1, TENUE = 2; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
+  const RAIDE = 60, COLLE = [10, 22]; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
   const EPAVE = 5; // une voiture éliminée finit sa chute : ses secondes de physique en plus, juste pour l'image
   const CHOC = 0.5; // m/s : aller moins vite que ça contre un obstacle n'est pas un choc
   const MUR = { epais: 0.5, haut: 2 }, BARRIERE = { cote: 0.6, haut: 0.9 }; // murs posés sur le circuit ; barrières d'une route à barrières : le milieu du mur est à `cote` mètres du bord de la route
@@ -43,7 +43,7 @@
   const DEHORS = { mur: 1, poteau: 1, bumper: 1, tourniquet: 1, mobile: 1, ...Object.fromEntries(Object.keys(DECORS).filter(k => !DECORS[k].rangee).map(k => [k, 1])) }, QUILLES = { ecart: 18, cotes: [-0.5, 0.5, 0], r: 0.6, haut: 2.5 }, CHICANE = { ecart: 40, part: 0.55 };
 
   /* ---------- Piste ---------- */
-  // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut décoller, quitter la route et retomber plus loin, comme dans Trackmania. 
+  // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut quitter la route et la rejoindre plus loin, comme dans Trackmania. Sans : la même physique, elle décolle aussi, mais sortir de la largeur de la route l'élimine.
   // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite, 90 au plus : un mur), largeur (0 : celle du circuit), barrières jusqu'au point suivant (0 ou 1), bosse au milieu (hauteur en mètres : la route est bombée, son milieu plus haut que ses bords), hauteur du looping qui va jusqu'au point suivant (0 : pas de looping, voir LOOPING)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
   // o.pose : le départ et l'arrivée sont des éléments ('depart', 'arrivee') qu'on pose où on veut ; sinon ils sont aux deux bouts de la route. p.debut et p.fin : ces deux bouts ; p.manque : ce qui n'est pas encore posé. o.vide : aucune route n'est encore construite.
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
@@ -346,8 +346,8 @@
     if (cases && grille) { // les piliers à éviter dans l'herbe, par case de 8 m
       p.poteaux = new Map(); for (const q of [p, ...(annexes || [])].flatMap(q => piliers(q, 0, q.n))) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
     }
-    if (!sauts) { // sans les sauts, les voitures en course suivent la route sans ces calculs. Une voiture éliminée, elle, peut en tomber : voir epave(). À part des données, comme place
-      Object.defineProperty(p, 'epaves', { value: cases && { ...p, sauts: true } }); p.cases = p.haut = p.dessus = p.poteaux = null;
+    if (!sauts) { // sans les sauts, une voiture en course ne quitte la route que par le haut, sans ces calculs : elle peut retomber sur un toit (dessus). Une voiture éliminée, elle, peut en tomber : voir epave(). À part des données, comme place
+      Object.defineProperty(p, 'epaves', { value: cases && { ...p, sauts: true } }); p.cases = p.haut = p.poteaux = null;
     }
     return p;
   }
@@ -637,13 +637,13 @@
         this.bouger(v);
         let mi = v.idx, md = Infinity;
         for (let k = -5, i = v.idx < 5 ? v.idx - 5 + p.n : v.idx - 5; k <= 5; k++, i = i + 1 === p.n ? 0 : i + 1) { if (p.ouvert && (v.idx + k < 0 || v.idx + k >= p.n)) continue; const ex = v.x - p.x[i], ez = v.z - p.z[i], d = ex * ex + ez * ez + (p.looping ? (v.y - p.h[i]) ** 2 : 0); if (d < md) { md = d; mi = i; } }
-        if (v.herbe || !v.vol && p.sauts) mi = v.idx; // dans l'herbe, elle garde le morceau de route qu'elle a quitté ; sur la route, ses roues le donnent
+        if (p.sauts && (v.herbe || !v.vol)) mi = v.idx; // dans l'herbe, elle garde le morceau de route qu'elle a quitté ; sur la route, ses roues le donnent
         v.idx = mi;
         let g = abscisse(p, mi, v.x, v.y, v.z) - avant;
         if (g > p.L / 2) g -= p.L; else if (g < -p.L / 2) g += p.L;
         if (!p.sauts) v.dist += g; v.tTour += DT; v.vMax = Math.max(v.vMax, v.v);
         const cote = lateral(p, mi, v.x, v.y, v.z), e = Math.abs(cote), demi = p.demi[mi]; if (!v.vol) v.sommeEcart += (v.herbe ? Math.min(e, demi) : e) * DT;
-        let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi || v.decolle > DECOLLE) || !!p.pres && this.heurter(v, mi, p);
+        let perdue = (p.sauts ? this.voler(v, mi, e) : e > demi || this.surLeToit(v)) || !!p.pres && this.heurter(v, mi, p);
         const apart = v.herbe && !v.vol ? v.annexe : null, k = v.iAnnexe; if (apart) { if (apart.pres && this.heurter(v, k, apart)) perdue = true; if (apart.turbos && apart.turbos[k]) this.plaques(v, apart, k, lateral(apart, k, v.x, v.y, v.z)); } // sur une route à part
         if (p.turbos && p.turbos[mi] && !v.vol && !v.herbe) this.plaques(v, p, mi, cote);
         const pres = Z && Z[mi]; if (pres && e <= demi && !v.vol && !v.herbe) for (const k of pres) { // chaque zone compte une fois par tour
@@ -773,7 +773,7 @@
         for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = M.nx; v.sol[k + 2] = M.ny; v.sol[k + 3] = M.nz; } return;
       }
       const q = surface(p, i, v.x, v.z), l = 1 / Math.sqrt(1 + q.gx * q.gx + q.gz * q.gz);
-      v.y = v.py = q.y; v.nx = v.pnx = v.Nx = -q.gx * l; v.ny = v.pny = v.Ny = l; v.nz = v.pnz = v.Nz = -q.gz * l; v.ux = v.uy = v.uz = v.wx = v.wy = v.wz = v.mou = v.envol = v.decolle = v.vrille = 0; v.roues = 4; v.vol = false;
+      v.y = v.py = q.y; v.nx = v.pnx = v.Nx = -q.gx * l; v.ny = v.pny = v.Ny = l; v.nz = v.pnz = v.Nz = -q.gz * l; v.ux = v.uy = v.uz = v.wx = v.wy = v.wz = v.mou = v.vrille = 0; v.roues = 4; v.vol = false;
       for (let k = 0; k < 16; k += 4) { v.sol[k] = 0; v.sol[k + 1] = v.nx; v.sol[k + 2] = l; v.sol[k + 3] = v.nz; }
       const R = this.repere(v); v.ux = R.fx * v.v; v.uy = R.fy * v.v; v.uz = R.fz * v.v; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
     }
@@ -811,20 +811,11 @@
       const d = v.a - a0, c = Math.cos(d), s = Math.sin(d); v.a = a0;
       if (d) { this.tournerNez(v, R, R.fx * c - R.rx * s, R.fz * c - R.rz * s, R.fy * c - R.ry * s); this.repere(v); this.cap(v, R); }
       // Vitesse : v.v dans le plan du sol, plus ce qui l'écarte du sol (bosse) ou l'y enfonce (creux)
-      const fuite = v.ux * Nx + v.uy * Ny + v.uz * Nz, h = p.sauts ? Math.max(serre && appui > 0.1 ? Math.min(fuite, 0) : fuite, -1) : 0; // plaquée dans un looping, elle n'y rebondit pas
-      if (!p.sauts) this.lacher(v, R, fuite);
+      const fuite = v.ux * Nx + v.uy * Ny + v.uz * Nz, h = Math.max(serre && appui > 0.1 ? Math.min(fuite, 0) : fuite, -1); // plaquée dans un looping, elle n'y rebondit pas
       v.ux = R.dx * v.v + Nx * h; v.uy = R.dy * v.v + Ny * h; v.uz = R.dz * v.v + Nz * h;
       // Le poids se déporte : elle plonge au freinage et penche vers l'extérieur des virages
       const tp = (v.v - v0) * CAISSE.centre / CAISSE.tangage, tr = v.v * (d + v.glisse - g0) * CAISSE.centre / CAISSE.roulis;
       v.wx += R.rx * tp + R.fx * tr; v.wy += R.ry * tp + R.fy * tr; v.wz += R.rz * tp + R.fz * tr;
-    }
-    // Sans les sauts, la voiture est posée de force sur la route. Mais dans un virage pris du mauvais côté du dévers, la route se dérobe sous elle : ce n'est pas la route qui peut la faire tourner, seuls son poids et l'air l'y retiennent, TENUE fois.
-    // decolle : la hauteur, en m, qu'elle aurait prise au-dessus de la route ; à DECOLLE, elle est éjectée. fuite : sa vitesse vers l'extérieur de la route. Sur une bosse, ou quand une ligne droite se redresse, elle colle toujours.
-    lacher(v, R, fuite) {
-      const p = this.piste, i = v.idx; let tourne = false;
-      if (fuite > 0 || v.envol > 0) for (let k = 0; k < 8 && !tourne; k++) { const j = p.ouvert ? Math.min(p.n - 1, i + k) : (i + k) % p.n; tourne = p.courbe[j] * (v.Nx * p.dz[j] - v.Nz * p.dx[j]) > 0.005; } // dans les 15 m
-      if (!tourne) { v.decolle = v.envol = 0; return; }
-      v.envol += fuite * Math.abs(v.Nx * R.dz - v.Nz * R.dx) / (Math.hypot(R.dx, R.dz) || 1) - TENUE * GRAVITE * v.appui * DT; v.decolle += v.envol * DT; if (v.decolle <= 0) { v.decolle = 0; v.envol = Math.max(0, v.envol); }
     }
     // Pour chaque roue, dans L (10 nombres) : sa place depuis le centre de gravité, la pente du sol dessous, de quoi une poussée de 1 fait tourner la voiture, et la masse que cette poussée déplace.
     leviers(R, v) {
@@ -857,9 +848,6 @@
       const w = Math.sqrt(v.wx * v.wx + v.wy * v.wy + v.wz * v.wz); if (w > 8) { v.wx *= 8 / w; v.wy *= 8 / w; v.wz *= 8 / w; }
       v.x += v.ux * DT; v.y += v.uy * DT; v.z += v.uz * DT; if (w > 1e-4) this.pivoter(v, R, v.wx * DT, v.wy * DT, v.wz * DT);
       if (p.ch3 || p.annexes) this.sonderTout(v, R, px, py, pz); else this.sonder(v, R, px, py, pz);
-      if (!p.sauts) { // sans les sauts, elle colle à la route
-        const g = (S[0] + S[4] + S[8] + S[12]) / 4; v.x -= g * v.Nx; v.y -= g * v.Ny; v.z -= g * v.Nz; for (let k = 0; k < 16; k += 4) S[k] -= g;
-      }
       // Chocs : aucune roue ne s'enfonce dans le sol de plus que la butée
       const choc = enVol && v.roues ? -(v.ux * v.Nx + v.uy * v.Ny + v.uz * v.Nz) : 0;
       if (Math.min(S[0], S[4], S[8], S[12]) < -C.butee) {
@@ -899,7 +887,7 @@
       if (!v.herbe && !v.vol && p.plat[v.idx]) { // le cas le plus fréquent : tout à plat, loin des bords
         surface(p, v.idx, v.x, v.z); const m = T.i;
         if (p.plat[m] && T.plein && (!p.sauts || Math.abs(T.e) < p.demi[m] - 0.4)) {
-          let n = 0; for (let k = 0; k < 4; k++) { const g = S[k * 4] = v.y + R.ry * ROUES[k][0] + R.fy * ROUES[k][1] - T.y; S[k * 4 + 1] = S[k * 4 + 3] = 0; S[k * 4 + 2] = 1; if (g < CAISSE.course || !p.sauts) n++; }
+          let n = 0; for (let k = 0; k < 4; k++) { const g = S[k * 4] = v.y + R.ry * ROUES[k][0] + R.fy * ROUES[k][1] - T.y; S[k * 4 + 1] = S[k * 4 + 3] = 0; S[k * 4 + 2] = 1; if (g < CAISSE.course) n++; }
           v.roues = n; v.Nx = v.Nz = v.mou = 0; v.Ny = 1; if (n && p.sauts) v.idx = m; return;
         }
       }
@@ -913,10 +901,10 @@
             const b = a + 1 === p.n ? 0 : a + 1, l1 = (x - p.x[b]) * p.dx[b] + (z - p.z[b]) * p.dz[b]; if (l1 > 0 || l1 < -4 || !b && p.ouvert) continue;
             carreau(p, a, b, x, z, l0, l1); if (T.plein && T.y > H && Math.abs(T.e) <= p.demi[T.i] + BORDURE && porte(v, x, y, z, px, py, pz)) { H = T.y; gx = T.gx; gz = T.gz; m = T.i; }
           }
-          if (p.dessus) { const s = socle(p, v, x, y, z, px, py, pz); if (H < s.y) { H = s.y; gx = s.gx; gz = s.gz; m = s.dur ? -2 : -1; } } else if (H < p.sol) { H = p.sol; gx = gz = 0; m = -1; }
         }
+        if (p.dessus) { const s = socle(p, v, x, y, z, px, py, pz); if (H < s.y) { H = s.y; gx = s.gx; gz = s.gz; m = s.dur ? -2 : -1; } } else if (H < p.sol) { H = p.sol; gx = gz = 0; m = -1; }
         const c = 1 / Math.sqrt(1 + gx * gx + gz * gz), g = (y - H) * c; S[k * 4] = g; S[k * 4 + 1] = -gx * c; S[k * 4 + 2] = c; S[k * 4 + 3] = -gz * c;
-        if (g < CAISSE.course || !p.sauts) { nb++; X -= gx * c; Y += c; Z -= gz * c; if (m < 0) herbe += m + 2; else if (route < 0 || k > 1) route = m; }
+        if (g < CAISSE.course) { nb++; X -= gx * c; Y += c; Z -= gz * c; if (m < 0) herbe += m + 2; else if (route < 0 || k > 1) route = m; }
       }
       v.roues = nb; if (!nb) return;
       const c = 1 / Math.sqrt(X * X + Y * Y + Z * Z); v.Nx = X * c; v.Ny = Y * c; v.Nz = Z * c; v.mou = herbe / nb;
@@ -947,9 +935,9 @@
         }
         if ((m < 0 || p.looping && g > 0.5) && l) chercher(p, l); // tombée d'un looping, elle est loin de la route où elle était
         if (p.annexes) for (const q of p.annexes) { const l = q.cases.get(cle); if (l) chercher(q, l); }
-        let dur = false; if (p.sauts) { const s = p.dessus && socle(p, v, x, y, z, px, py, pz), a = s ? s.gx : 0, b = s ? s.gz : 0, c = 1 / Math.sqrt(1 + a * a + b * b), d = (y - (s ? s.y : p.sol)) * c; if (d < g) { g = d; nx = -a * c; ny = c; nz = -b * c; m = -1; sur = null; dur = !!s && s.dur; } }
+        let dur = false; if (p.sauts || p.dessus) { const s = p.dessus && socle(p, v, x, y, z, px, py, pz), a = s ? s.gx : 0, b = s ? s.gz : 0, c = 1 / Math.sqrt(1 + a * a + b * b), d = (y - (s ? s.y : p.sol)) * c; if (d < g) { g = d; nx = -a * c; ny = c; nz = -b * c; m = -1; sur = null; dur = !!s && s.dur; } }
         S[k * 4] = g; S[k * 4 + 1] = nx; S[k * 4 + 2] = ny; S[k * 4 + 3] = nz;
-        if (g < CAISSE.course || !p.sauts) { nb++; X += nx; Y += ny; Z += nz; if (!sur) herbe += dur ? 0 : 1; else if (sur !== p) { annexe = sur; iAnnexe = m; } else if (route < 0 || k > 1) route = m; }
+        if (g < CAISSE.course) { nb++; X += nx; Y += ny; Z += nz; if (!sur) herbe += dur ? 0 : 1; else if (sur !== p) { annexe = sur; iAnnexe = m; } else if (route < 0 || k > 1) route = m; }
       }
       v.roues = nb; if (!nb) return;
       const c = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); v.Nx = X * c; v.Ny = Y * c; v.Nz = Z * c; v.mou = herbe / nb; v.annexe = annexe; v.iAnnexe = iAnnexe;
