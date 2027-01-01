@@ -23,11 +23,12 @@ Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraîn
 | `aide.js` | Les points d'interrogation : tous les textes d'explication sont en haut du fichier |
 | `ouvrier.js` | Les vitesses Max+ et Turbo, à cocher dans l'onglet IA : les générations calculées sur les autres cœurs du processeur |
 | `sauvegarde.js` | Le fichier d'export et sa relecture |
+| `ciel.jpg`, `ciel-leger.jpg` | La photo du ciel, et la même en plus petit pour le mode performance. D'après [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) de Poly Haven, licence CC0 |
 | `three.min.js`, `GLTFLoader.js` | [three.js](https://threejs.org), licence MIT |
 
 ## Essayer et vérifier
 
-Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Les vitesses Max+ et Turbo demandent en plus un petit serveur local, par exemple `python3 -m http.server`. Avec Node :
+Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Les vitesses Max+ et Turbo, et la photo du ciel, demandent en plus un petit serveur local, par exemple `python3 -m http.server`. Avec Node :
 
 ```
 node test-sauvegarde.js     # l'export se relit à l'identique
