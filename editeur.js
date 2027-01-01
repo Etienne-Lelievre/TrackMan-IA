@@ -55,7 +55,7 @@
   }
 
   /* ---------- Éléments posés sur la route ---------- */
-  const lieu = (p, q) => { const i = p.place(q.u), e = q.e || 0; if (Math.abs(e) > p.demi[i] + S.BORDURE) return { i, x: p.x[i] - p.dz[i] * e, z: p.z[i] + p.dx[i] * e, y: p.sol }; const [x, y, z] = S.lieu(p, i, e); return { i, x, y, z }; }; // un mur peut être à côté de la route, dans l'herbe
+  const lieu = (p, q) => { const i = p.place(q.u), e = q.e || 0; if (Math.abs(e) > p.demi[i] + S.BORDURE) return { i, x: p.x[i] - p.dz[i] * e, z: p.z[i] + p.dx[i] * e, y: p.sol }; const [x, y, z] = S.lieu(p, i, e); return { i, x, y, z, N: LIGNES[q.t] || S.DECORS[q.t] || S.TUNNELS[q.t] ? null : S.equerre(p, i, e) }; }; // un mur peut être à côté de la route, dans l'herbe
   function proche(p, x, z, y) { // morceau de route le plus proche ; y, si on le donne, départage deux étages
     let m = 0, d = Infinity; for (let i = 0; i < p.n; i++) { const c = (p.x[i] - x) ** 2 + (p.z[i] - z) ** 2 + (y === undefined ? -p.h[i] / 100 : 4 * (p.h[i] - y) ** 2); if (c < d) { d = c; m = i; } } return m;
   }
