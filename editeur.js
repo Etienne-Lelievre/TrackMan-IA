@@ -1,16 +1,18 @@
 /* Les opérations de l'éditeur de circuit : pièces, transformations, sauts, relecture.
    Aucun accès à la page ici : ce fichier tourne aussi sous Node (voir test-editeur.js).
-   Un point : [x, z, hauteur, sol jusqu'au suivant, dévers, largeur], voir creerPiste dans sim.js. */
+   Un point : [x, z, hauteur, sol jusqu'au suivant, dévers, largeur, barrières jusqu'au suivant, bosse au milieu], les deux derniers seulement s'ils servent, voir creerPiste dans sim.js. */
 'use strict';
 (function (G) {
-  const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 1500, HAUT = 80, DEVERS = 90;
+  const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 1500, HAUT = 80, DEVERS = 90, BOSSE = 2.5;
   const r1 = x => Math.round(x * 10) / 10;
-  const point = (x, z, h = 0, sol = 0, devers = 0, largeur = 0) => [r1(borne(x, -LIMITE, LIMITE)), r1(borne(z, -LIMITE, LIMITE)), r1(borne(h, 0, HAUT)), sol, devers, largeur];
+  const point = (x, z, h = 0, sol = 0, devers = 0, largeur = 0, genre) => [r1(borne(x, -LIMITE, LIMITE)), r1(borne(z, -LIMITE, LIMITE)), r1(borne(h, 0, HAUT)), sol, devers, largeur, ...(genre || [])];
+  // Le genre d'une route : [barrières, bosse au milieu], ou rien pour une route simple.
+  const genre = q => q[6] || q[7] ? [q[6] ? 1 : 0, borne(q[7] || 0, 0, BOSSE)] : [], avecGenre = (q, g) => { const n = q.slice(0, 6); while (n.length < 6) n.push(0); return [...n, ...genre([...n, ...g])]; };
 
   /* ---------- Relecture d'un circuit enregistré ou importé ---------- */
   function lirePoints(l) { // null si illisible
     if (!Array.isArray(l) || l.length < 4 || l.length > MAX_POINTS || !l.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
-    return l.map(q => { const p = q.slice(0, 6); if (p[3] && !(p[3] === 1 || S.SOLS[p[3]])) p[3] = 0; if (p[4]) p[4] = borne(p[4], -DEVERS, DEVERS); if (p[5]) p[5] = borne(p[5], 6, 40); return p; });
+    return l.map(q => { const p = [...q.slice(0, 6), ...genre(q)]; if (p[3] && !(p[3] === 1 || S.SOLS[p[3]])) p[3] = 0; if (p[4]) p[4] = borne(p[4], -DEVERS, DEVERS); if (p[5]) p[5] = borne(p[5], 6, 40); return p; });
   }
   const angle180 = a => ((Math.round(a) + 180) % 360 + 360) % 360 - 180;
   // Les objets : [taille d'origine, minimum, maximum]. HAUTS et VITESSES : ceux dont la hauteur ou la vitesse se règle ; TOURNE : ceux qu'on oriente.
@@ -22,6 +24,28 @@
   const nombre = (v, [d, a, b]) => borne(Number.isFinite(+v) && v !== null ? +v : d, a, b);
   const lireElements = l => !Array.isArray(l) ? null : l.filter(q => q && Object.hasOwn(TAILLES, q.t) && Number.isFinite(q.u) && q.u >= 0).slice(0, 202)
     .map(q => ({ t: q.t, u: q.u, ...(TOURNE[q.t] && +q.a ? { a: angle180(+q.a) } : {}), ...(HAUTS[q.t] ? { h: nombre(q.h, HAUTS[q.t]) } : {}), ...(VITESSES[q.t] ? { v: nombre(q.v, VITESSES[q.t]) } : {}), e: LIGNES[q.t] ? 0 : borne(+q.e || 0, ...(S.DEHORS[q.t] ? [-ECART, ECART] : [-20, 20])), l: LIGNES[q.t] ? 0 : borne(+q.l || TAILLES[q.t][0], TAILLES[q.t][1], TAILLES[q.t][2]) }));
+
+  /* ---------- Blocs cubiques ---------- */
+  // Leur taille d'origine : [selon x, selon z, hauteur, couleur]. Ils s'alignent tous les PAS mètres ; les hauteurs, tous les mètres.
+  const CUBES = { tour: [24, 24, 24, 0], treillis: [8, 8, 24, 2], dalle: [32, 16, 4, 2], plateau: [40, 40, 4, 0], ile: [40, 40, 4, 0], bassin: [40, 40, 1, 1], cube: [8, 8, 8, 4] }, PAS = 4, MAX_CUBES = 300, COULEURS = 7, COTE = 200;
+  const surPas = v => Math.round(v / PAS) * PAS;
+  const lireCubes = l => (Array.isArray(l) ? l : []).filter(q => q && Object.hasOwn(CUBES, q.t) && Number.isFinite(q.x) && Number.isFinite(q.z)).slice(0, MAX_CUBES).map(q => { const [l, p, h, c] = CUBES[q.t], n = (v, d, a, b) => nombre(v, [d, a, b]), L = Math.max(PAS, surPas(n(q.l, l, PAS, COTE))), W = Math.max(PAS, surPas(n(q.p, p, PAS, COTE)));
+    return { t: q.t, x: borne(surPas(q.x), -LIMITE, LIMITE - L), z: borne(surPas(q.z), -LIMITE, LIMITE - W), y: Math.round(n(q.y, 0, 0, HAUT)), l: L, p: W, h: q.t === 'bassin' ? 1 : Math.round(n(q.h, h, 1, HAUT)), c: Math.round(n(q.c, c, 0, COULEURS - 1)) }; });
+  /* Où va le bloc q quand on le vise ? oeil et dir : le regard ; autres : les blocs déjà là ; y : sa hauteur s'il n'en touche aucun.
+     Sur le dessus d'un bloc, il se pose dessus ; contre un côté, il se colle à côté, au même niveau. */
+  function viserCube(cubes, oeil, dir) { // le premier bloc sur le regard : { n, d (distance), axe (0 x, 1 y, 2 z), sens }
+    let m = null; cubes.forEach((q, n) => {
+      const a = [q.x, q.y, q.z], b = [q.x + q.l, q.y + (S.CUBES[q.t].bas ?? q.h), q.z + q.p]; let t0 = 0, t1 = Infinity, axe = 1;
+      for (let j = 0; j < 3; j++) { const i = 1 / (dir[j] || 1e-9), u = Math.min((a[j] - oeil[j]) * i, (b[j] - oeil[j]) * i), v = Math.max((a[j] - oeil[j]) * i, (b[j] - oeil[j]) * i); if (u > t0) { t0 = u; axe = j; } t1 = Math.min(t1, v); }
+      if (t0 > 0 && t0 <= t1 && (!m || t0 < m.d)) m = { n, d: t0, axe, sens: dir[axe] < 0 ? 1 : -1 };
+    }); return m;
+  }
+  function placerCube(q, cubes, oeil, dir, y = 0) {
+    const v = viserCube(cubes, oeil, dir), au = d => oeil.map((o, j) => o + dir[j] * d), pose = (x, z, y) => ({ ...q, x: borne(surPas(x - q.l / 2), -LIMITE, LIMITE - q.l), z: borne(surPas(z - q.p / 2), -LIMITE, LIMITE - q.p), y: borne(y, 0, HAUT) });
+    if (!v) { const d = (y - oeil[1]) / Math.min(-0.02, dir[1]), [x, , z] = au(d); return pose(x, z, y); }
+    const c = cubes[v.n], [x, , z] = au(v.d); if (v.axe === 1) return pose(x, z, v.sens > 0 ? c.y + (c.t === 'bassin' ? 0 : c.h) : Math.max(0, c.y - q.h));
+    const r = pose(x, z, c.y); if (v.axe) r.z = v.sens > 0 ? c.z + c.p : c.z - q.p; else r.x = v.sens > 0 ? c.x + c.l : c.x - q.l; return r;
+  }
 
   /* ---------- Éléments posés sur la route ---------- */
   const lieu = (p, q) => { const i = p.place(q.u), e = q.e || 0; if (Math.abs(e) > p.demi[i] + S.BORDURE) return { i, x: p.x[i] - p.dz[i] * e, z: p.z[i] + p.dx[i] * e, y: p.sol }; const [x, y, z] = S.lieu(p, i, e); return { i, x, y, z }; }; // un mur peut être à côté de la route, dans l'herbe
@@ -52,7 +76,7 @@
     if (P.length + suite.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     const f = suite[suite.length - 1], nette = [f, ...suite].some(q => Math.abs(q[0]) >= LIMITE || Math.abs(q[1]) >= LIMITE); if (nette) throw new Error('cette pièce sort du terrain');
     if (suite.some(q => q[2] >= HAUT && P[P.length - 1][2] < HAUT)) throw new Error(`la route monte à ${HAUT} m au plus`);
-    caps.set(f[0] + ',' + f[1], cap); return [...P, ...suite];
+    caps.set(f[0] + ',' + f[1], cap); const g = genre(P[P.length - 1]); return [...P, ...suite.map(q => g.length && q.length < 7 ? avecGenre(q, g) : q)]; // la route garde son genre
   }
 
   /* ---------- Pièces posées sur une portion existante, entre le point k et le suivant ---------- */
@@ -66,7 +90,7 @@
     if (P.length + profil.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     const de = P[k], vers = P[(k + 1) % P.length], plat = q => q[3] === 1 ? 0 : q[3] || 0;
     const neufs = profil.map(([d, h, sol = 0, e = 0]) => { const f = (debut + d) / long, i = (i0 + Math.round((debut + d) / p.pas)) % p.n;
-      return point(p.x[i] - p.dz[i] * e, p.z[i] + p.dx[i] * e, (de[2] || 0) + ((vers[2] || 0) - (de[2] || 0)) * f + h, sol || plat(de), Math.round((de[4] || 0) + ((vers[4] || 0) - (de[4] || 0)) * f), de[5] && vers[5] ? Math.round(de[5] + (vers[5] - de[5]) * f) : 0); });
+      return point(p.x[i] - p.dz[i] * e, p.z[i] + p.dx[i] * e, (de[2] || 0) + ((vers[2] || 0) - (de[2] || 0)) * f + h, sol || plat(de), Math.round((de[4] || 0) + ((vers[4] || 0) - (de[4] || 0)) * f), de[5] && vers[5] ? Math.round(de[5] + (vers[5] - de[5]) * f) : 0, genre([...Array(6), de[6], (de[7] || 0) + ((vers[7] || 0) - (de[7] || 0)) * f])); });
     return [...P.slice(0, k + 1), ...neufs, ...P.slice(k + 1)];
   }
   const PROFILS = {
@@ -96,16 +120,19 @@
   function poserSur(p, P, i, profil) {
     const m = profil[profil.length - 1][0] / p.pas, de = p.debut, a = p.ouvert ? p.fin : p.n; if (a - de < m + 12) throw new Error(`cette pièce fait ${Math.round(m * p.pas)} m, le circuit est trop court`);
     const d = Math.round(borne(i - m / 2, de + 4, a - 4 - m)), places = P.map((_, j) => p.place(j)), avant = P.filter((_, j) => !j || places[j] < d - 5), fin = p.ouvert ? P.length - 1 : -1, apres = P.filter((_, j) => j && (places[j] > d + m + 5 && places[j] > d || j === fin));
-    const solEn = k => p.trou[k] ? 1 : p.sols ? p.sols[k] : 0, neufs = profil.map(([l, h, sol = 0, e = 0], j) => { const k = Math.min(p.n - 1, d + Math.round(l / p.pas)), s = solEn(k); return point(p.x[k] - p.dz[k] * e, p.z[k] + p.dx[k] * e, p.base[k] + h, sol || (s === 1 && j < profil.length - 1 ? 0 : s), Math.round(p.angle[k]), largeurEn(p, k)); });
+    const solEn = k => p.trou[k] ? 1 : p.sols ? p.sols[k] : 0, neufs = profil.map(([l, h, sol = 0, e = 0], j) => { const k = Math.min(p.n - 1, d + Math.round(l / p.pas)), s = solEn(k); return point(p.x[k] - p.dz[k] * e, p.z[k] + p.dx[k] * e, p.base[k] + h, sol || (s === 1 && j < profil.length - 1 ? 0 : s), Math.round(p.angle[k]), largeurEn(p, k), genreEn(p, k)); });
     if (avant.length + neufs.length + apres.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     return { points: [...avant, ...neufs, ...apres], de: avant.length, a: avant.length + neufs.length - 1 };
   }
+  const genreEn = (p, i) => genre([...Array(6), (p.points[Math.min(p.points.length - 1, Math.floor(p.u[i]))] || [])[6], p.bosse ? Math.round(p.bosse[i] * 10) / 10 : 0]);
   const largeurEn = (p, i) => { const l = Math.round(p.demi[i] * 2); return l === p.largeur ? 0 : l; };
+  // f prolonge P par une route de ce genre, quel que soit celui de P.
+  function enGenre(P, g, f) { const b = P[P.length - 1], n = avecGenre(b, [g[0], P.length < 3 ? g[1] : b[7]]); return f([...P.slice(0, -1), n]).map((q, j) => j < P.length ? q : avecGenre(q, g)); }
   // Pose une pièce de route après le point k ; toute la suite du circuit la suit, comme un train. cap : direction de la route au point k.
   function inserer(P, elements, k, cap, f) {
     const b = P[k]; if (b[3] === 1) throw new Error('il y a un trou juste après cet endroit, choisis un autre point'); caps.set(b[0] + ',' + b[1], cap);
     const T = f(P.slice(0, k + 1)), z = T[T.length - 1], nb = T.length - k - 1, t = capFinal(T) - cap, C = Math.cos(t), N = Math.sin(t); if (P.length + nb > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
-    if (k < P.length - 1) for (let j = k + 1; j < T.length; j++) T[j][3] = T[j][3] || b[3] || 0;
+    if (k < P.length - 1) for (let j = k + 1; j < T.length; j++) T[j][3] = T[j][3] || b[3] || 0; if (k < P.length - 1 && !z[6] !== !b[6]) T[T.length - 1] = avecGenre(z, [b[6], z[7]]); // après la pièce, la route redevient ce qu'elle était
     const suite = P.slice(k + 1).map(q => { const x = q[0] - b[0], y = q[1] - b[1], n = q.slice(); n[0] = r1(z[0] + x * C + y * N); n[1] = r1(z[1] + y * C - x * N); n[2] = r1(borne((q[2] || 0) + z[2] - (b[2] || 0), 0, HAUT)); return n; });
     if (suite.some(q => Math.abs(q[0]) > LIMITE || Math.abs(q[1]) > LIMITE)) throw new Error('le circuit sortirait du terrain');
     return { points: [...T, ...suite], elements: elements && elements.map(q => q.u > k ? { ...q, u: q.u + nb } : q), de: k, a: k + nb };
@@ -115,14 +142,17 @@
   function couper(p, P, i, loin = 8) { // loin : si un point est plus près que ça, c'est lui, en mètres
     const k = Math.min(P.length - 1, Math.floor(p.u[i])), tous = P.map((_, j) => j), pres = tous.find(j => Math.abs(p.place(j) - i) * p.pas < loin); if (pres !== undefined) return { points: P, j: pres };
     if (P.length >= MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
-    return { points: [...P.slice(0, k + 1), point(p.x[i], p.z[i], p.base[i], P[k][3] || 0, Math.round(p.angle[i]), largeurEn(p, i)), ...P.slice(k + 1)], j: k + 1 };
+    return { points: [...P.slice(0, k + 1), point(p.x[i], p.z[i], p.base[i], P[k][3] || 0, Math.round(p.angle[i]), largeurEn(p, i), genreEn(p, i)), ...P.slice(k + 1)], j: k + 1 };
   }
   // Change le sol entre deux morceaux de la route.
+  // sol au-delà de 10 : un genre de route (GENRES), et le sol reste ce qu'il était.
+  const GENRES = [[0, 0], [1, 0], [0, 1.2], [1, 1.2]];
   function peindreSol(p, P, i0, i1, sol) {
     const de = p.debut, a = p.fin; if (i0 > i1) [i0, i1] = [i1, i0];
     if (!p.ouvert && i1 - i0 > p.n / 2) return peindreSol(p, peindreSol(p, P, i1, a, sol, true), 0, i0, sol); // le trait passe par le départ
     i0 = borne(i0, de, a); i1 = borne(i1, de, a); const boucle = !p.ouvert && i1 >= p.n - 5, fin = boucle ? { points: P, j: P.length } : couper(p, P, i1), debut = couper(p, fin.points, i0), plus = debut.points.length - fin.points.length;
     const Q = debut.points.map(q => q.slice()), z = fin.j + plus; if (z <= debut.j) throw new Error('fais un trait plus long sur la route');
+    if (sol >= 10) { const [b, h] = GENRES[sol - 10]; for (let j = debut.j; j < z; j++) Q[j] = avecGenre(Q[j], [b, h]); if (!boucle && Q[z]) Q[z] = avecGenre(Q[z], [Q[z][6], h || Q[z][7]]); return Q; }
     for (let j = debut.j; j < z; j++) { while (Q[j].length < 4) Q[j].push(0); Q[j][3] = sol; } return sol === 1 ? Q.filter((_, j) => j <= debut.j || j >= z) : Q; // rien ne tient dans un trou
   }
 
@@ -169,7 +199,7 @@
     const vus = new Set(), choix = [];
     for (const g of [15, 35, 60, 90, 130, 180]) {
       const ia = Math.max(deb, i - Math.round((long + g) / p.pas)), ib = Math.min(fin, i + Math.round((long + g) / p.pas)), k = ia + ',' + ib; if (vus.has(k) || p.trou[ia] || p.trou[ib]) continue; vus.add(k);
-      const pres = c => { let m = -1; places.forEach((l, j) => { if (Math.abs(l - c) * p.pas < 8 && !(P[j][3] === 1 && c === ia)) m = j; }); return m; }, ja = pres(ia), jb = pres(ib), neuf = c => point(p.x[c], p.z[c], p.base[c], p.sols ? p.sols[c] : 0, Math.round(p.angle[c]), largeurEn(p, c));
+      const pres = c => { let m = -1; places.forEach((l, j) => { if (Math.abs(l - c) * p.pas < 8 && !(P[j][3] === 1 && c === ia)) m = j; }); return m; }, ja = pres(ia), jb = pres(ib), neuf = c => point(p.x[c], p.z[c], p.base[c], p.sols ? p.sols[c] : 0, Math.round(p.angle[c]), largeurEn(p, c), genreEn(p, c));
       const A = ja >= 0 ? P[ja] : neuf(ia), B = jb >= 0 ? P[jb] : neuf(ib), avant = [...P.filter((_, j) => places[j] < ia - 4 && j !== ja), A], apres = [B, ...P.filter((_, j) => places[j] > ib + 4 && j !== jb)]; if (A === B) continue;
       cle(A, cap(ja >= 0 ? places[ja] : ia)); const reste = [avant.slice(0, -1), apres.slice(1)], r = relier(avant, n0, phi, reste, 30); if (!r) continue; cle(n1, sortie);
       const s = relier([...r.Q, ...N], B, cap(jb >= 0 ? places[jb] : ib), [...reste, r.Q.slice(avant.length - 1)], 30); if (!s) continue;
@@ -190,15 +220,15 @@
   function bloc(f, x = 0, z = 0, tour = 0) {
     const a = tour * RAD, faire = h => { caps.set('0.01,0', a); const Q = f([[0.01 - Math.sin(a) * 20, -Math.cos(a) * 20, h], [0.01, 0, h]]).slice(1); return { Q, c: capFinal(Q), bas: Math.min(...Q.map(q => q[2] || 0)) }; };
     let r; try { r = faire(40); if (r.bas > 39.9) r = null; } catch { r = null; } r ||= faire(0); // une pièce qui descend part d'en haut
-    const [mx, mz] = milieu(r.Q); return { points: dedans(r.Q.map(q => point(q[0] - mx + x, q[1] - mz + z, (q[2] || 0) - r.bas, q[3] || 0, q[4] || 0, q[5] || 0))), c0: a, c1: r.c };
+    const [mx, mz] = milieu(r.Q); return { points: dedans(r.Q.map(q => point(q[0] - mx + x, q[1] - mz + z, (q[2] || 0) - r.bas, q[3] || 0, q[4] || 0, q[5] || 0, genre(q)))), c0: a, c1: r.c };
   }
   function caler(F, q, cap, fin) { // déplace et tourne F d'un bloc pour que son entrée (ou sa sortie, avec fin) arrive en q, dans la direction cap
     const t = cap - (fin ? F.c1 : F.c0), C = Math.cos(t), N = Math.sin(t), s = fin ? bout(F) : tete(F);
-    return { points: dedans(F.points.map(p => { const x = p[0] - s[0], z = p[1] - s[1]; return point(q[0] + x * C + z * N, q[1] + z * C - x * N, (p[2] || 0) + (q[2] || 0) - (s[2] || 0), p[3] || 0, p[4] || 0, p[5] || 0); })), c0: F.c0 + t, c1: F.c1 + t, elements: objets(F) };
+    return { points: dedans(F.points.map(p => { const x = p[0] - s[0], z = p[1] - s[1]; return point(q[0] + x * C + z * N, q[1] + z * C - x * N, (p[2] || 0) + (q[2] || 0) - (s[2] || 0), p[3] || 0, p[4] || 0, p[5] || 0, genre(p)); })), c0: F.c0 + t, c1: F.c1 + t, elements: objets(F) };
   }
-  const copier = F => P => { const b = P[P.length - 1], n = point(b[0], b[1], b[2] || 0, tete(F)[3], b[4] || 0, b[5] || 0), G = caler(F, b, capFinal(P)); n[0] = b[0]; n[1] = b[1]; return ajouter([...P.slice(0, -1), n], G.points.slice(1), G.c1); }; // F comme une pièce ordinaire
+  const copier = F => P => { const b = P[P.length - 1], n = point(b[0], b[1], b[2] || 0, tete(F)[3], b[4] || 0, b[5] || 0, genre([...Array(6), tete(F)[6], b[7]])), G = caler(F, b, capFinal(P)); n[0] = b[0]; n[1] = b[1]; return ajouter([...P.slice(0, -1), n], G.points.slice(1), G.c1); }; // F comme une pièce ordinaire
   const retourner = F => ({ ...inverser(F.points, objets(F), true), c0: F.c1 + Math.PI, c1: F.c0 + Math.PI }), aTrou = F => F.points.some(q => q[3] === 1);
-  const coller = (F, G) => { if (F.points.length + G.points.length - 1 > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`); const j = bout(F).slice(); while (j.length < 4) j.push(0); j[3] = tete(G)[3] || 0; caps.set(bout(G)[0] + ',' + bout(G)[1], G.c1); return { points: [...F.points.slice(0, -1), j, ...G.points.slice(1)], c0: F.c0, c1: G.c1, elements: [...objets(F), ...decaler(objets(G), F.points.length - 1)] }; };
+  const coller = (F, G) => { if (F.points.length + G.points.length - 1 > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`); const j = bout(F).slice(); while (j.length < 4) j.push(0); j[3] = tete(G)[3] || 0; if (!j[6] !== !tete(G)[6]) j.splice(0, 9, ...avecGenre(j, [tete(G)[6], j[7]])); caps.set(bout(G)[0] + ',' + bout(G)[1], G.c1); return { points: [...F.points.slice(0, -1), j, ...G.points.slice(1)], c0: F.c0, c1: G.c1, elements: [...objets(F), ...decaler(objets(G), F.points.length - 1)] }; };
   // Comble le petit vide entre la sortie de F et l'entrée de G sans les bouger. Rend les points de F jusqu'à G, ou null si ça ferait un détour ou un virage trop serré.
   function combler(F, G, o, boucle) {
     const a = bout(F), b = tete(G), d = ecartXZ(a, b); if (d > 30) return null; caps.set(a[0] + ',' + a[1], F.c1);
@@ -231,14 +261,14 @@
   /* La piste d'un morceau, pour le dessiner et pour y rouler : un bout de route droite invisible de chaque côté donne la bonne direction à ses extrémités. decal : le numéro de son premier point sur cette piste.
      Un morceau : { points, c0, c1, nom, o } et, si besoin, elements (ce qui est posé dessus) et boucle (il se referme sur lui-même). */
   function pisteLibre(F, largeur, sol = 0, herbe = sol) { // sol : la hauteur ajoutée au morceau ; herbe : jusqu'où descendent ses piliers
-    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0], d = F.boucle ? 0 : 1, P = (d ? [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)] : F.points).map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; });
+    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0, ...genre(p)], d = F.boucle ? 0 : 1, P = (d ? [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)] : F.points).map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; }); if (d) for (const j of [0, P.length - 2]) if (P[j][6]) P[j][6] = 0; // pas de barrières au-delà de ses bouts
     const p = S.creerPiste(P, largeur, true, { ouvert: !!d, doux: true, bords: true, pose: true, elements: decaler(objets(F), d), sol: herbe, trace: true, solide: true }); p.decal = d; p.ligneA = p.arrivee; p.debut = p.depart = d ? p.place(1) : 0; p.fin = p.arrivee = d ? p.place(P.length - 2) : p.n - 1; for (let i = 0; i < p.n; i++) if (i < p.depart || i > p.arrivee) p.trou[i] = 1; return p; // rien au-delà de ses bouts
   }
   const sautsLus = s => Array.isArray(s) ? s.length === 2 && s.every(f => f > 0 && f < 1) ? s.map(Number) : true : !!s;
   function lireLibres(l) { // relecture : ce qui est illisible est laissé de côté
     let course = false; return (Array.isArray(l) ? l : []).slice(0, 61).map(F => { if (!F || !Array.isArray(F.points) || F.points.length < (F.boucle || F.base ? 4 : 2) || F.points.length > MAX_POINTS || ![F.c0, F.c1].every(Number.isFinite) || !F.points.every(q => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite))) return null;
       const b = !course && F.base, el = lireElements(F.elements); course ||= !!b; if (b) return { points: lirePoints(F.points), c0: F.c0, c1: F.c1, nom: 'assemblage', o: {}, elements: el, base: { ouvert: !!b.ouvert, pose: !!b.pose, doux: !!b.doux, bords: !!b.bords, sauts: sautsLus(b.sauts) } };
-      return { points: F.points.map(q => point(q[0], q[1], q[2], q[3] === 1 || S.SOLS[q[3]] ? q[3] : 0, borne(q[4] || 0, -DEVERS, DEVERS), q[5] ? borne(q[5], 6, 40) : 0)), c0: F.c0, c1: F.c1, nom: typeof F.nom === 'string' ? F.nom : 'assemblage', o: F.o && typeof F.o === 'object' ? F.o : {}, ...(el && el.length ? { elements: el } : {}), ...(F.boucle ? { boucle: true } : {}) }; }).filter(Boolean);
+      return { points: F.points.map(q => point(q[0], q[1], q[2], q[3] === 1 || S.SOLS[q[3]] ? q[3] : 0, borne(q[4] || 0, -DEVERS, DEVERS), q[5] ? borne(q[5], 6, 40) : 0, genre(q))), c0: F.c0, c1: F.c1, nom: typeof F.nom === 'string' ? F.nom : 'assemblage', o: F.o && typeof F.o === 'object' ? F.o : {}, ...(el && el.length ? { elements: el } : {}), ...(F.boucle ? { boucle: true } : {}) }; }).filter(Boolean);
   }
   // Les objets de F, aux mêmes places le long de G : le même morceau, avec d'autres réglages ou plus de points.
   function reporter(l, F, G, largeur) {
@@ -381,7 +411,7 @@
   }
   function inverser(P, elements, ouvert) {
     const n = P.length, nu = i => ouvert ? n - 1 - i : (n - i) % n; // nouveau numéro du point i, et l'inverse
-    const points = P.map((_, i) => { const k = nu(i), q = P[k], s = [q[0], q[1], q[2] || 0, (ouvert && !k ? 0 : P[(k + n - 1) % n][3]) || 0, -(q[4] || 0) || 0, q[5] || 0]; return s; });
+    const points = P.map((_, i) => { const k = nu(i), q = P[k], s = [q[0], q[1], q[2] || 0, (ouvert && !k ? 0 : P[(k + n - 1) % n][3]) || 0, -(q[4] || 0) || 0, q[5] || 0, ...genre([...Array(6), (ouvert && !k ? q : P[(k + n - 1) % n])[6], q[7]])]; return s; });
     return { points, elements: elements && elements.map(q => ({ ...q, u: ouvert ? n - 1 - q.u : (n - q.u) % n, ...(q.a ? { a: angle180(-q.a) } : {}), e: -(q.e || 0) || 0 })) };
   }
   const departIci = (P, elements, k) => ({ points: [...P.slice(k), ...P.slice(0, k)], elements: elements && elements.map(q => ({ ...q, u: (q.u - k + P.length) % P.length })) });
@@ -413,7 +443,7 @@
   const COURT = 40, pret = p => !p.vide && !p.manque.length && !(p.ouvert && p.L < COURT); // un circuit où on peut rouler
   // Le premier morceau devient le circuit : assez de points pour être retouché et relu, dont un tout près de chaque bout, qui garde sa direction.
   function etoffer(F, largeur) {
-    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0], piste = P => S.creerPiste(P, largeur, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true }); let P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)];
+    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0, ...genre(p)], piste = P => S.creerPiste(P, largeur, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true }); let P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)];
     const pointA = f => { const p = piste(P); P = couper(p, P, p.trou[f(p)] ? p.place(1) : f(p), 3).points; }, m = p => Math.ceil(Math.min(9, (p.place(P.length - 2) - p.place(1)) * p.pas / 3) / p.pas); pointA(p => p.place(1) + m(p)); pointA(p => p.place(P.length - 2) - m(p));
     while (P.length < 6) { const p = piste(P); let k = 1; for (let j = 1; j < P.length - 2; j++) if (p.place(j + 1) - p.place(j) > p.place(k + 1) - p.place(k)) k = j; const n = P.length; pointA(p => (p.place(k) + p.place(k + 1)) >> 1); if (P.length === n) break; }
     P = P.slice(1, -1); caps.set(bout(F)[0] + ',' + bout(F)[1], F.c1); return P;
@@ -469,10 +499,11 @@
     }
     if (p.trou[p.depart]) dit('Le départ est au-dessus d\'un trou.', p.depart); if (p.ouvert && !p.manque.length && p.L < COURT) dit(`L'arrivée est trop près du départ : il faut au moins ${COURT} m entre les deux.`, p.arrivee); if (p.ouvert && p.trou[p.arrivee]) dit('L\'arrivée est au-dessus d\'un trou.', p.arrivee);
     for (const q of elements || []) { const i = p.place(q.u); if (p.trou[i] && !S.DEHORS[q.t]) if (q.t !== 'depart' && q.t !== 'arrivee') dit(q.t === 'cp' ? 'Un checkpoint est au-dessus d\'un trou : il faudra le traverser en vol.' : 'Un objet est au-dessus d\'un trou.', i); }
+    { const gene = pres(i => i >= p.debut && i <= p.fin && !p.trou[i] && p.cubes.some(q => p.x[i] > q.x && p.x[i] < q.x2 && p.z[i] > q.z && p.z[i] < q.z2 && p.h[i] < q.haut - 0.1 && p.h[i] + S.CARROSSERIE > q.bas)); if (gene !== undefined) dit('Un bloc est en travers de la route : déplace-le, ou monte la route à la hauteur de son dessus.', gene); }
     for (const b of p.blocs) if (b.r * 2 + 3.6 > p.demi[b.i] * 2 - Math.max(0, Math.abs(S.ecart(p, b.i, b.x, b.z)) + b.r - p.demi[b.i])) dit('Un bloc bouche presque toute la route.', b.i);
     return m;
   }
 
-  G.Editeur = { MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
+  G.Editeur = { CUBES, PAS, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

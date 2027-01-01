@@ -12,6 +12,7 @@
   const BITUME = 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);'; // le grain de la route
   const BRUIT = `float hach(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
     float bruit(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,0)),f.x),mix(hach(i+vec2(0,1)),hach(i+vec2(1,1)),f.x),f.y);}`;
+  const PROFIL = [[0.3, 0], [0.42, S.BARRIERE.haut - 0.12], [0.55, S.BARRIERE.haut], [1.48, S.BARRIERE.haut], [1.6, S.BARRIERE.haut - 0.12], [1.6, 0]]; // coupe d'une barrière : distance au bord de la route, hauteur
   // Ajoute du grain à une matière d'après la position dans le monde ; code : GLSL qui modifie diffuseColor.
   function grain(mat, cle, code, uni = {}) {
     mat.customProgramCacheKey = () => cle;
@@ -26,6 +27,9 @@
   // Couleurs de ce qu'on pose sur la route. PLAQUES : dans l'ordre des motifs de matTurbo. Bandeau bleu : un obstacle fixe ; jaune : il bouge ou renvoie la voiture.
   const PLAQUES = { turbo: '#f25500', super: '#c4101e', reacteur: '#0b7f93', moteur: '#2b343c', freins: '#a8326b', volant: '#5d3a9b', regule: '#1d5fb8', ralenti: '#8a6410', reinit: '#1f7d3c' }, GENRES = Object.keys(PLAQUES), JAUNE = '#f0ae10', BETON = '#c2c5c3', BLEU = '#1769c2';
   const SOLS = [null, null, '#9c6a3c', '#c4e9f7', '#4a3a26', '#4f8a3a', '#d8bd85', '#eef3f6', '#2f86b5', '#b98a54'];
+
+  const TROUEE = 'if(vise.w>0.){vec3 d=vise.xyz-cameraPosition,r=vMonde-cameraPosition;float L=length(d),t=dot(r,d)/L;if(t<L-2.&&length(r-d/L*t)<vise.w*(.97+.06*hach(gl_FragCoord.xy)))discard;}'; // ce qui se met entre la caméra et la voiture suivie s'efface, voir vise
+  const COUL_CUBES = ['#17804a', '#e9edee', '#262c32', '#d42a22', '#1769c2', '#f0ae10', '#d8bd85']; // la couleur c d'un bloc
 
   /* ---------- Outils de géométrie ---------- */
   function fusion(liste) { // liste de géométries -> une seule, positions et normales seulement
@@ -171,7 +175,7 @@
     // Les matières ne sont pas libérées exprès : three.js jetterait leur programme et le recompilerait à chaque retouche du circuit.
     vider(G) { G.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [].concat(o.material || [])) if (m.map) m.map.dispose(); }); G.clear(); }
     piste(p, edite) { // edite : pendant l'édition, le stade ne bouge pas tant que le circuit y tient
-      this.p = p; this.ySol = p.sol; this.vider(this.groupePiste); this.route(p, this.groupePiste);
+      this.p = p; this.ySol = p.sol; this.vider(this.groupePiste); this.route(p, this.groupePiste); this.cubes(p, this.groupePiste);
       const b = this.bornes(p), sol = p.sol; this.centre = new V3((b[0] + b[2]) / 2, 0, (b[1] + b[3]) / 2); this.etendue = Math.max(b[2] - b[0], b[3] - b[1]);
       const s = this.bStade, change = !s || b.some((v, i) => v !== s.b[i]); this.stadeVieux = !!edite && change && !!s && b[0] > s.b[0] - 80 && b[1] > s.b[1] - 80 && b[2] < s.b[2] + 80 && b[3] < s.b[3] + 80; if (!edite || change && !this.stadeVieux) this.rangerStade(true); this.groupeStade.position.y = sol - this.bStade.y;
       this.vue.pret = false;
@@ -180,17 +184,18 @@
       for (const G of [...this.groupeLibres.children]) if (!l.includes(G.userData.p)) { this.vider(G); this.groupeLibres.remove(G); } const la = new Set(this.groupeLibres.children.map(G => G.userData.p));
       l.forEach((p, k) => { if (la.has(p)) return; const G = new THREE.Group(); G.userData.p = p; this.route(p, G, p.entiere ? false : 'cp'); G.traverse(o => { if (o.material && !o.material.polygonOffset) Object.assign(o.material, { polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 + k % 6 }); }); this.groupeLibres.add(G); }); // un peu en arrière : là où elle croise une autre route à la même hauteur, l'image ne scintille pas
       this.bLibres = l.length ? l.map(p => p.bornes) : null; }
-    bornes(p) { return [...(this.bLibres || []), ...[...p.murs, ...p.ronds].map(q => [Math.min(q.x, q.x2), Math.min(q.z, q.z2), Math.max(q.x, q.x2), Math.max(q.z, q.z2)])].reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
+    bornes(p) { return [...(this.bLibres || []), ...[...p.murs, ...p.ronds, ...p.cubes].map(q => [Math.min(q.x, q.x2), Math.min(q.z, q.z2), Math.max(q.x, q.x2), Math.max(q.z, q.z2)])].reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], p.bornes); }
     route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. Rien tant que le terrain est vide. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
       if (p.vide) return;
       const i0 = nu ? p.debut : 0, i1 = nu && p.ouvert ? p.fin : p.ouvert ? p.n - 1 : p.n, n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = p.sol;
       const pos = [], col = [], nor = [];
       const raide = i => p.ch !== null && p.ch[i] < 1, lieu3 = (i, e, y) => { const c = p.ch ? p.ch[i] : 1, d = dev(i), u = e * c + y * d; return [p.x[i] - p.dz[i] * u, p.h[i] + y * c - e * d, p.z[i] + p.dx[i] * u]; }; // une route penchée à plus de 60° quelque part : l'épaisseur se compte à angle droit de la route
       const normale = (i, e) => { if (raide(i)) { const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, u = lieu3(p.trou[a] ? i : a, e, 0), v = lieu3(p.trou[b] ? i : b, e, 0), T = v.map((q, k) => q - u[k]), R = [-p.dz[i] * p.ch[i], -dev(i), p.dx[i] * p.ch[i]], N = [R[1] * T[2] - R[2] * T[1], R[2] * T[0] - R[0] * T[2], R[0] * T[1] - R[1] * T[0]], l = Math.hypot(...N) || 1; return N.map(q => q / l); }
-        const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, t = Math.tan(p.pente[i]) - (p.dev && !p.trou[a] && !p.trou[b] ? e * (dev(b) - dev(a)) / (2 * p.pas) : 0), d = dev(i), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
-      const pt = (i, e, y) => raide(i) ? lieu3(i, e, y) : [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i), p.z[i] + p.dx[i] * e];
+        const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, R = e / p.demi[i], bos = p.bosse && Math.abs(R) < 1, t = Math.tan(p.pente[i]) - (p.dev && !p.trou[a] && !p.trou[b] ? e * (dev(b) - dev(a)) / (2 * p.pas) : 0) + (bos ? (1 - R * R) * (p.bosse[b] - p.bosse[a]) / (2 * p.pas) : 0), d = dev(i) + (bos ? 2 * p.bosse[i] * R / p.demi[i] : 0), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
+      const pt = (i, e, y) => raide(i) ? lieu3(i, e, y) : [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i) + (p.bosse && Math.abs(e) < p.demi[i] ? p.bosse[i] * (1 - (e / p.demi[i]) ** 2) : 0), p.z[i] + p.dx[i] * e];
       const facette = (a, b, d, f, c, N) => { pos.push(...a, ...b, ...d, ...b, ...f, ...d); nor.push(...N[0], ...N[1], ...N[2], ...N[1], ...N[3], ...N[2]); for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b); };
-      const gris = coul('#5a5d62'), gomme = coul('#484b50'), beton = coul('#c2c5c3'), flanc = coul('#7b858b'), blanc = coul('#ffffff'), rouge = coul('#d42a22');
+      const pan = (c, a, b, d, f, q, N, M) => c > 0 ? facette(a, b, d, f, q, [N, N, M, M]) : facette(b, a, f, d, q, [N, N, M, M]); // à gauche, la facette se retourne : vue de dehors, elle doit prendre la lumière
+      const gris = coul('#5a5d62'), gomme = coul('#484b50'), beton = coul('#c2c5c3'), flanc = coul('#7b858b'), blanc = coul('#ffffff'), creme = coul('#e9edee'), clair = coul('#8f9599'), vert = coul('#1f8a4c'), rouge = coul('#d42a22');
       const lisse = Float64Array.from(p.courbe, (_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += p.courbe[(i + k + n) % n]; return s / 13; });
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
       const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
@@ -204,8 +209,9 @@
         const s = (i + 1) % n; if (p.trou[i] || p.trou[s]) continue;
         const couches = [[moins(B), B, beton], [moins(D), D, tremplin(i)]], vib = vibreur(i);
         if (!(p.sols && p.sols[i])) couches.push([j => ligne(j) - 1.5, j => ligne(j) + 1.5, gomme]);
-        for (const c of [-1, 1]) { const a = d => j => c * (D(j) + d), paire = (u, v, q) => couches.push(c < 0 ? [a(v), a(u), q] : [a(u), a(v), q]); paire(-0.4, -0.1, blanc); if (vib) paire(0, 1.2, vib); }
-        const bords = couches.flatMap(([a, b]) => [[V(a, i), V(a, s)], [V(b, i), V(b, s)]]), N = Math.ceil(B(i)); for (let k = 1; k < N; k++) { const t = 2 * k / N - 1; bords.push([t * B(i), t * B(s)]); }
+        const bombe = p.bosse && (p.bosse[i] > 0.05 || p.bosse[s] > 0.05), garde = [0, 1].map(f => p.gardes && p.gardes[f][i]); if (bombe && !(p.sols && p.sols[i]) && !p.trou[(i + 7) % n]) couches.splice(2, 1, [j => -0.42 * D(j), j => 0.42 * D(j), clair]); // le milieu clair montre la bosse
+        for (const c of [-1, 1]) { const a = d => j => c * (D(j) + d), paire = (u, v, q) => couches.push(c < 0 ? [a(v), a(u), q] : [a(u), a(v), q]); if (garde[(c + 1) / 2]) { paire(-0.5, 0.4, vert); continue; } paire(-0.4, -0.1, blanc); if (vib) paire(0, 1.2, vib); }
+        const bords = couches.flatMap(([a, b]) => [[V(a, i), V(a, s)], [V(b, i), V(b, s)]]), N = Math.ceil(B(i) * (bombe ? 2 : 1)); for (let k = 1; k < N; k++) { const t = 2 * k / N - 1; bords.push([t * B(i), t * B(s)]); }
         bords.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
         const plaques = p.turbos && p.turbos[i] || [];
         for (let k = 0, a = bords[0]; k < bords.length - 1; k++) {
@@ -215,7 +221,12 @@
           for (const q of plaques) if (Math.abs(m + o) < D(i) + D(s)) plaque(q, pt(i, a[0], 0), pt(i, b[0], 0), pt(s, a[1], 0), pt(s, b[1], 0), N);
           a = b;
         }
-        for (const c of [-1, 1]) { const cote = i => raide(i) ? [-p.dz[i] * p.ch[i] * c, -dev(i) * c, p.dx[i] * p.ch[i] * c] : [-p.dz[i] * c, 0, p.dx[i] * c], N = cote(i), M = cote(s); facette(pt(i, c * B(i), 0), pt(i, c * B(i), -1.6), pt(s, c * B(s), 0), pt(s, c * B(s), -1.6), flanc, [N, N, M, M]); } // les flancs
+        for (const c of [-1, 1]) { const cote = i => raide(i) ? [-p.dz[i] * p.ch[i] * c, -dev(i) * c, p.dx[i] * p.ch[i] * c] : [-p.dz[i] * c, 0, p.dx[i] * c], N = cote(i), M = cote(s); pan(c, pt(i, c * B(i), 0), pt(i, c * B(i), -1.6), pt(s, c * B(s), 0), pt(s, c * B(s), -1.6), garde[(c + 1) / 2] ? creme : flanc, N, M); } // les flancs
+        for (const f of [0, 1]) if (garde[f]) { // la barrière, comme dans Trackmania : une bordure blanche épaisse, d'un seul tenant
+          const c = f ? 1 : -1, L = (j, [d, y]) => pt(j, c * (D(j) + d), y), U = j => [-p.dz[j] * c, 0, p.dx[j] * c], nor = (j, u, v) => { const a = v[0] - u[0], b = v[1] - u[1], l = Math.hypot(a, b), V = U(j), N = normale(j, 0); return [0, 1, 2].map(k => V[k] * -b / l + N[k] * a / l); };
+          for (let k = 1; k < PROFIL.length; k++) { const u = PROFIL[k - 1], v = PROFIL[k], m = nor(i, u, v), o = nor(s, u, v); pan(c, L(i, u), L(i, v), L(s, u), L(s, v), creme, m, o); }
+          for (const [j, autre, w] of [[i, (i + n - 1) % n, -1], [s, s, 1]]) if (!p.gardes[f][autre] || p.ouvert && (w < 0 ? !i : s === n - 1)) { const N = [p.dx[j] * w, 0, p.dz[j] * w]; for (let k = 1; k < PROFIL.length; k++) { const u = PROFIL[k - 1], v = PROFIL[k]; pan(c * w, L(j, [v[0], 0]), L(j, v), L(j, [u[0], 0]), L(j, u), creme, N, N); } } // ses deux bouts
+        }
         if (p.h[i] + B(i) * Math.abs(dev(i)) - 1.6 > sol) { const N = normale(i, 0).map(q => -q); facette(pt(i, B(i), -1.6), pt(i, -B(i), -1.6), pt(s, B(s), -1.6), pt(s, -B(s), -1.6), flanc, [N, N, N, N]); } // le dessous
         for (const [j, autre, c] of [[i, (i + n - 1) % n, -1], [s, (s + 1) % n, 1]]) if (p.trou[autre]) { const N = [p.dx[j] * c, 0, p.dz[j] * c]; facette(pt(j, -B(j), 0), pt(j, -B(j), -1.6), pt(j, B(j), 0), pt(j, B(j), -1.6), flanc, [N, N, N, N]); } // le bout, au bord d'un saut
       }
@@ -294,7 +305,48 @@
       const l = this._tunnel ||= {}; if (l[nom]) return l[nom]; const o = { vertexColors: true, side: THREE.DoubleSide };
       const m = nom === 'neon' ? new THREE.MeshBasicMaterial({ ...o, toneMapped: false }) : nom === 'verre' ? new THREE.MeshStandardMaterial({ ...o, transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.08, envMapIntensity: 1.1 }) : new THREE.MeshStandardMaterial({ ...o, roughness: 0.85, envMapIntensity: nom === 'dedans' ? 0.55 : 0.35, flatShading: nom === 'roche' });
       // vise : xyz, ce que la caméra suit ; w, le rayon de la trouée en mètres (0 : aucune ; négatif : les tunnels disparaissent, pour peindre la route)
-      return l[nom] = grain(m, 'tunnel-' + nom, `if(vise.w<0.)discard;if(vise.w>0.){vec3 d=vise.xyz-cameraPosition,r=vMonde-cameraPosition;float L=length(d),t=dot(r,d)/L;if(t<L-2.&&length(r-d/L*t)<vise.w*(.97+.06*hach(gl_FragCoord.xy)))discard;}` + (nom === 'neon' || nom === 'verre' ? '' : 'diffuseColor.rgb*=.9+.16*bruit(vMonde.xz*.5+vMonde.y*.7);'), { vise: this.vise });
+      return l[nom] = grain(m, 'tunnel-' + nom, 'if(vise.w<0.)discard;' + TROUEE + (nom === 'neon' || nom === 'verre' ? '' : 'diffuseColor.rgb*=.9+.16*bruit(vMonde.xz*.5+vMonde.y*.7);'), { vise: this.vise });
+    }
+    /* Les blocs cubiques. Chaque forme (sorte, taille, couleur) n'est construite qu'une fois, puis copiée partout où elle sert. */
+    cubes(p, G) {
+      const de = new Map(), bassins = p.cubes.filter(q => q.t === 'bassin');
+      for (const q of p.cubes) { // un bassin contre un autre n'a pas de rebord entre les deux : ils ne font qu'un
+        const colle = q.t === 'bassin' ? [[q.x, 'x2', 'z'], [q.x2, 'x', 'z'], [q.z, 'z2', 'x'], [q.z2, 'z', 'x']].map(([v, c, d]) => bassins.some(b => b !== q && b.y === q.y && b[c] === v && b[d] <= q[d] && b[d + '2'] >= q[d + '2']) ? 1 : 0).join('') : '', k = [q.t, q.l, q.p, q.h, q.c, q.y > 0, colle].join();
+        if (de.has(k)) de.get(k).l.push(q); else de.set(k, { l: [q], colle });
+      }
+      const memo = this._cubes ||= new Map(); if (memo.size > 300) memo.clear();
+      for (const [k, { l, colle }] of de) { if (!memo.has(k)) memo.set(k, this.formeCube(l[0], colle)); for (const [f, mat] of [[memo.get(k).dur, this.matCube(false)], [memo.get(k).eau, this.matCube(true)]]) if (f) { const g = new THREE.BufferGeometry(); for (const a in f) g.setAttribute(a, new THREE.BufferAttribute(f[a], 3)); this.semer(g, null, l.map(q => [q.x, q.bas, q.z, 0, 1, 1, 1]), mat, G); const m = G.children[G.children.length - 1]; m.castShadow = f === memo.get(k).dur; m.receiveShadow = true; } }
+      if (G.userData.cubes) { const b = G.userData.boite = new THREE.Box3(); for (const q of p.cubes) { b.expandByPoint(new V3(q.x, q.bas, q.z)); b.expandByPoint(new V3(q.x2, q.haut + (S.CUBES[q.t].arbres ? 4 : 0), q.z2)); } }
+    }
+    matCube(eau) { const k = eau ? '_eau' : '_cube'; return this[k] ||= eau ? grain(new THREE.MeshLambertMaterial({ vertexColors: true }), 'eau', 'diffuseColor.rgb*=.86+.2*bruit(q*.12)+.12*bruit(q*.9+3.);') : grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8, envMapIntensity: 0.4 }), 'cube', TROUEE + 'diffuseColor.rgb*=.9+.14*bruit(vMonde.xz*.4+vMonde.y*.5);', { vise: this.vise }); }
+    formeCube({ t, l, p, h, c, y }, colle) { // la forme, son coin en (0, 0, 0) : { dur, eau }, des listes de facettes
+      const listes = { dur: [[], [], []], eau: [[], [], []] }, teinte = COUL_CUBES[c], noir = '#23292e', herbe = '#4c8a34', fond = '#14191d';
+      const face = (a, b, d, f, n, q, dans = 'dur') => { const [P, N, C] = listes[dans], k = coul(q), r = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], s = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], bon = (r[1] * s[2] - r[2] * s[1]) * n[0] + (r[2] * s[0] - r[0] * s[2]) * n[1] + (r[0] * s[1] - r[1] * s[0]) * n[2] > 0; for (const v of bon ? [a, b, d, b, f, d] : [a, d, b, b, d, f]) { P.push(...v); N.push(...n); C.push(k.r, k.g, k.b); } }; // a, b, d, f : les coins, en N ; n : la normale
+      const pave = (x0, y0, z0, x1, y1, z1, q) => { for (const [n, s] of [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]]) { const m = [x0, y0, z0], M = [x1, y1, z1], u = (n + 1) % 3, w = (n + 2) % 3, v = (i, j) => { const r = [0, 0, 0]; r[n] = s ? M[n] : m[n]; r[u] = i ? M[u] : m[u]; r[w] = j ? M[w] : m[w]; return r; }, N = [0, 0, 0]; N[n] = s ? 1 : -1; face(v(0, 0), v(1, 0), v(0, 1), v(1, 1), N, q); } };
+      // Les quatre côtés : lieu(u, y, d) donne le point à u m du coin, à la hauteur y, d m en retrait.
+      const cotes = [[l, (u, y, d) => [u, y, d], [0, 0, -1]], [l, (u, y, d) => [u, y, p - d], [0, 0, 1]], [p, (u, y, d) => [d, y, u], [-1, 0, 0]], [p, (u, y, d) => [l - d, y, u], [1, 0, 0]]];
+      const pan = ([, L, n], u0, u1, y0, y1, d, q) => face(L(u0, y0, d), L(u1, y0, d), L(u0, y1, d), L(u1, y1, d), n, q);
+      const poutre = (C, u0, y0, u1, y1, e, d0, d1, q) => { const [, L, n] = C, a = u1 - u0, b = y1 - y0, k = Math.hypot(a, b) || 1, x = -b / k * e / 2, z = a / k * e / 2, N = ([i, j]) => { const o = L(0, 0, 0), v = L(i, j, 0); return [v[0] - o[0], v[1] - o[1], v[2] - o[2]]; }; face(L(u0 + x, y0 + z, d0), L(u1 + x, y1 + z, d0), L(u0 - x, y0 - z, d0), L(u1 - x, y1 - z, d0), n, q); for (const s of [1, -1]) face(L(u0 + x * s, y0 + z * s, d0), L(u1 + x * s, y1 + z * s, d0), L(u0 + x * s, y0 + z * s, d1), L(u1 + x * s, y1 + z * s, d1), N([x * s / e * 2, z * s / e * 2]), q); };
+      const bas = y > 0 ? 0 : -0.3, haut = h - 0.15, cases = L => Math.max(1, Math.round(L / 8)); // haut : le même dessus que dans sim.js
+      const treillis = (C, y0, y1, plein) => { const w = C[0], N = cases(w), e = Math.min(0.6, (y1 - y0) * 0.14); if (plein) pan(C, 0, w, y0, y1, 0.7, fond); for (let k = 0; k < N; k++) { const a = w * k / N, b = w * (k + 1) / N; poutre(C, a, y0, b, y1, e, 0.1, 0.5, noir); poutre(C, a, y1, b, y0, e, 0.12, 0.5, noir); if (k) poutre(C, a, y0, a, y1, e, 0.06, 0.5, noir); } };
+      const panneau = (C, y0, y1, q) => { const w = C[0], N = Math.max(1, Math.round(w / 2)), a = coul(q), sombre = '#' + a.clone().multiplyScalar(0.72).convertLinearToSRGB().getHexString(); for (let k = 0; k < N; k++) pan(C, w * k / N, w * (k + 1) / N, y0, y1, 0.3, k & 1 ? q : sombre); };
+      const coins = (e, y0, y1, q) => { for (const x of [0, l - e]) for (const z of [0, p - e]) pave(x, y0, z, x + e, y1, z + e, q); }, ceinture = (C, y, e, q) => poutre(C, 0, y, C[0], y, e, 0, 0.8, q), dessus = (q, d = 0) => face([d, haut, d], [l - d, haut, d], [d, haut, p - d], [l - d, haut, p - d], [0, 1, 0], q), dessous = q => { if (y > 0) face([0, 0, 0], [l, 0, 0], [0, 0, p], [l, 0, p], [0, -1, 0], q); };
+      if (t === 'bassin') {
+        const H = 0.3, e = 0.7, [x0, x1, z0, z1] = [...colle].map(v => +v ? 0 : e), m = '#e9edee', eau = S.CUBES.bassin.bas; face([0, eau, 0], [l, eau, 0], [0, eau, p], [l, eau, p], [0, 1, 0], '#0a86b4', 'eau');
+        if (x0) pave(0, bas, 0, e, H, p, teinte); if (x1) pave(l - e, bas, 0, l, H, p, teinte); if (z0) pave(0, bas, 0, l, H, e, teinte); if (z1) pave(0, bas, p - e, l, H, p, teinte);
+      } else if (t === 'tour') { // un étage sur trois est un treillis noir, le bas toujours
+        const N = Math.max(1, Math.round(h / 8)), e = Math.min(1.4, h * 0.3); coins(1.1, bas, haut, noir); dessus(herbe); dessous(noir); cotes.forEach(C => { for (let k = 0; k < N; k++) { const a = k ? haut * k / N : bas, b = haut * (k + 1) / N; if (N > 1 && k % 3 === 0) treillis(C, a, b, true); else panneau(C, a, b, teinte); if (k && (k % 3 < 2)) ceinture(C, a, 0.7, noir); } ceinture(C, haut - e / 2, e, noir); });
+      } else if (t === 'treillis') {
+        const N = Math.max(1, Math.round(h / 8)); coins(0.7, bas, haut, teinte); dessus(teinte); dessous(teinte); cotes.forEach(C => { for (let k = 0; k < N; k++) { treillis(C, k ? haut * k / N : 0, haut * (k + 1) / N); ceinture(C, haut * k / N + 0.3, 0.6, teinte); } ceinture(C, haut - 0.3, 0.6, teinte); });
+      } else if (t === 'dalle') {
+        coins(0.9, bas, haut, teinte); dessus(teinte); dessous(teinte); cotes.forEach(C => { if (h >= 3) treillis(C, bas, haut, true); else pan(C, 0, C[0], bas, haut, 0, teinte); ceinture(C, haut - 0.4, 0.8, teinte); if (h >= 3) ceinture(C, 0.3, 0.6, teinte); });
+      } else if (t === 'cube') {
+        pave(0.25, bas, 0.25, l - 0.25, haut, p - 0.25, teinte); coins(0.8, bas, haut, '#ffffff'); cotes.forEach(C => { ceinture(C, haut - 0.4, 0.8, '#ffffff'); ceinture(C, 0.4, 0.8, '#ffffff'); }); dessus('#ffffff'); face([0.8, haut + 0.02, 0.8], [l - 0.8, haut + 0.02, 0.8], [0.8, haut + 0.02, p - 0.8], [l - 0.8, haut + 0.02, p - 0.8], [0, 1, 0], teinte);
+      } else { // plateau et plateau avec mare
+        const e = Math.min(0.9, h * 0.4); dessus(herbe); dessous(noir); cotes.forEach(C => { panneau(C, bas, haut, teinte); ceinture(C, haut - e / 2, e, '#3f7a2c'); });
+        if (S.CUBES[t].rond) { const R = S.CUBES[t].rond * Math.min(l, p), x = l / 2, z = p / 2, P = (a, r, y) => [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; for (let k = 0; k < 36; k++) { const a = k / 18 * Math.PI, b = (k + 1) / 18 * Math.PI; face(P(a, 0, h), P(b, R, h), P(a, R, h), P(a, R, h), [0, 1, 0], '#0a86b4', 'eau'); face(P(a, R, h + 0.1), P(b, R, h + 0.1), P(a, R + 1, h + 0.1), P(b, R + 1, h + 0.1), [0, 1, 0], '#e9edee'); for (const [r, s] of [[R, -1], [R + 1, 1]]) face(P(a, r, haut), P(b, r, haut), P(a, r, h + 0.1), P(b, r, h + 0.1), [Math.cos(a) * s, 0, Math.sin(a) * s], '#e9edee'); } }
+      }
+      return Object.fromEntries(Object.entries(listes).map(([k, [P, N, C]]) => [k, P.length ? { position: new Float32Array(P), normal: new Float32Array(N), color: new Float32Array(C) } : null]));
     }
     /* Les décors : chaque sorte est une seule forme, copiée partout où il en faut. Au repos elle mesure 1 m de haut (ou de large pour un rocher). */
     decors(p, G) {
@@ -575,7 +627,7 @@
     dessiner() { this.r.render(this.s, this.cam); }
     /* ---------- Maquettes de l'éditeur : une pièce seule, photographiée pour sa tuile ---------- */
     maquette(p, nu, fleche) {
-      const G = new THREE.Group(); G.userData.sol = p.sol; this.route(p, G, nu); if (!fleche) return G;
+      const G = new THREE.Group(); G.userData.sol = p.sol; this.route(p, G, nu); if (p.cubes.length) { G.userData.cubes = true; this.cubes(p, G); } if (!fleche) return G;
       const i = p.arrivee, m = new THREE.Mesh(new THREE.ConeGeometry(7, 13, 4), new THREE.MeshBasicMaterial({ color: '#ffb400', toneMapped: false })); m.geometry.rotateY(Math.PI / 4); m.geometry.scale(1, 1, 0.3); m.geometry.rotateX(Math.PI / 2);
       m.position.set(p.x[i] + p.dx[i] * 7, p.h[i] + 1.5, p.z[i] + p.dz[i] * 7); m.rotation.y = Math.atan2(p.dx[i], p.dz[i]); G.add(m); return G;
     }
@@ -627,5 +679,5 @@
     tous.forEach(g => { g.translate(-c.x, -b.min.y, -c.z); g.scale(k, k, k); });
     r.triangles = tous.reduce((s, g) => s + g.attributes.position.count / 3, 0); return r;
   }
-  window.Vue3D = { PLAQUES, SOLS, JAUNE, BLEU, Scene3D, MODELES, lireGLB, ajuster };
+  window.Vue3D = { COUL_CUBES, PLAQUES, SOLS, JAUNE, BLEU, Scene3D, MODELES, lireGLB, ajuster };
 })();
