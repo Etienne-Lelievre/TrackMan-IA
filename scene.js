@@ -435,104 +435,77 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       M.count = liste.length; M.castShadow = !mat; M.frustumCulled = false; G.add(M);
     }
 
-    /* ---------- Le stade, façon Trackmania : deux grandes tribunes sous deux lames de toit droites, deux petites tribunes ouvertes aux bouts, le tout blanc, bleu et verre ----------
-       Deux repères. Le tour du terrain : recul r vers l'extérieur et hauteur. Les lames : u le long du terrain, w le recul depuis son long côté. */
+    /* ---------- Le stade : une arène fermée, sombre et vitrée, enveloppée de lames blanches qui partent du sol, tournent en spirale et passent par-dessus les tribunes jusqu'à un anneau de lumière ---------- */
     montrerStade(oui) { this.sansStade = !oui; if (this.tribunes) { this.tribunes.visible = oui; this.ombreToit.w = oui ? 1 : 0; } } // sans : l'herbe seule, à perte de vue
     stade(b) {
       const P = this.groupeStade, G = this.tribunes = new THREE.Group(), y0 = this.ySol, cx = this.centre.x, cz = this.centre.z; P.add(G);
-      const A = Math.max(260, (b[2] - b[0]) / 2 + 150), B = Math.max(230, (b[3] - b[1]) / 2 + 150), R = Math.min(A, B) * 0.7, sens = A >= B ? 1 : -1, LONG = Math.max(A, B) + 95, LARGE = Math.min(A, B); // au moins 150 m d'herbe autour du circuit
+      const A = Math.max(260, (b[2] - b[0]) / 2 + 150), B = Math.max(230, (b[3] - b[1]) / 2 + 150), R = Math.min(A, B) * 0.7, sens = A >= B ? 1 : -1; // au moins 150 m d'herbe autour du circuit
       this.demiStade = B + 25;
       const motif = (l, H, dessin) => { const c = document.createElement('canvas'); c.width = l; c.height = H; dessin(c.getContext('2d')); const t = image(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
-      // Tour du terrain : rectangle aux coins arrondis. x, z, la direction vers l'extérieur, et l'envergure des grandes tribunes, de 0,5 au bout à 1 au milieu
-      const tour = [], loinU = Math.max(A, B) - R + R * Math.sqrt(1 - 0.85 ** 2);
-      const point = (x, z, a) => { const u = (sens > 0 ? x - cx : z - cz) / loinU, v = Math.abs(sens > 0 ? Math.sin(a) : Math.cos(a)); tour.push([x, z, Math.cos(a), Math.sin(a), v > 0.7 ? 0.5 + 0.5 * Math.sqrt(Math.max(0, 1 - u * u)) : 1, v]); };
+      // Tour du terrain : rectangle aux coins arrondis. x, z, la direction vers l'extérieur, et la vague du haut du stade : 1 au milieu des longs côtés, -1 aux deux bouts
+      const tour = [], vague = (x, z) => { const u = ((x - cx) / A) ** 2, v = ((z - cz) / B) ** 2; return sens * (v - u) / (u + v); }, point = (x, z, a) => tour.push([x, z, Math.cos(a), Math.sin(a), vague(x, z)]);
       [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([sx, sz], c) => {
         const X = cx + sx * (A - R), Z = cz + sz * (B - R); for (let k = 0; k <= 24; k++) { const a = (c + k / 24) * Math.PI / 2; point(X + Math.cos(a) * R, Z + Math.sin(a) * R, a); }
         const a = (c + 1) * Math.PI / 2, L = 2 * (c % 2 ? B - R : A - R); for (let k = 1; k < 16; k++) point(X + Math.cos(a) * R - Math.sin(a) * L * k / 16, Z + Math.sin(a) * R + Math.cos(a) * L * k / 16, a); // le côté droit qui suit
       });
       const N = tour.length, arc = [0]; for (let i = 0; i < N; i++) { const q = tour[(i + 1) % N]; arc.push(arc[i] + Math.hypot(q[0] - tour[i][0], q[1] - tour[i][1])); }
-      const T = arc[N], cotes = i => tour[i][5] + tour[(i + 1) % N][5] > 1.7, bouts = i => tour[i][5] + tour[(i + 1) % N][5] < 1.2; // entre les deux, les coins restent ouverts
-      // L'ombre des deux lames sur l'herbe et les allées, plus légère sous le verre
-      this.ombreToit = new THREE.Vector4(-SOLEIL.x / SOLEIL.y * 88, -SOLEIL.z / SOLEIL.y * 88, sens, this.sansStade ? 0 : 1);
-      const uniOmbre = { toit: { value: new THREE.Vector4(cx, cz, LARGE, LONG) }, ombre: { value: this.ombreToit } }, OMBRAGE = `
-        {vec2 k=q-toit.xy-ombre.xy;k=abs(ombre.z>0.?k:k.yx);float w=k.y-toit.z-30.,l=88.*clamp((toit.w-k.x)/110.,0.,1.);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.47,.58),smoothstep(-2.,2.,w)*smoothstep(-2.,2.,l-w)*(w<28.?.45:1.)*ombre.w);}`;
+      const T = arc[N], lieu = (o, [r, y]) => [o[0] + o[2] * r, y0 + y + o[4] * 9 * S.borne((y - 34) / 40, 0, 1), o[1] + o[3] * r]; // un point du stade : recul et hauteur ; la vague ne touche que le haut
+      const au = d => { d = (d % T + T) % T; let i = 0, j = N; while (j - i > 1) { const m = i + j >> 1; if (arc[m] <= d) i = m; else j = m; } const f = (d - arc[i]) / (arc[j] - arc[i]), p = tour[i], q = tour[j % N]; return p.map((w, k) => w + (q[k] - w) * f); };
+      // L'ombre du stade. Dedans : tout ce que le soleil n'atteint pas par l'ouverture du toit. Dehors : celle de la coque, prise à six hauteurs
+      this.ombreToit = new THREE.Vector4(-SOLEIL.x / SOLEIL.y, -SOLEIL.z / SOLEIL.y, R, this.sansStade ? 0 : 1);
+      const uniOmbre = { toit: { value: new THREE.Vector4(cx, cz, A, B) }, ombre: { value: this.ombreToit } }, distance = (h, d) => `vec2 e=abs(q-toit.xy-ombre.xy*${h})-(toit.zw-ombre.z);float d=length(max(e,0.))+min(max(e.x,e.y),0.)-ombre.z-${d};`, SOMBRE = 'diffuseColor.rgb*=mix(vec3(1.),vec3(.5,.56,.66),';
+      const DEDANS = `{${distance('94.', '45.')}${SOMBRE}smoothstep(-3.,3.,d)*ombre.w);}`, OMBRAGE = `{float m=1e5;for(int i=0;i<6;i++){${distance('float(i)*17.', '110.')}m=min(m,d);}${SOMBRE}(1.-smoothstep(-3.,3.,m))*ombre.w);}`;
       const disque = (d, y, mat) => { const s = new THREE.Shape(tour.map(p => new THREE.Vector2(p[0] + p[2] * d, -(p[1] + p[3] * d)))), m = new THREE.Mesh(new THREE.ShapeGeometry(s), mat); m.rotation.x = -Math.PI / 2; m.position.y = y0 + y; m.receiveShadow = true; P.add(m); };
       // Pelouse, au même niveau que la route la plus basse : le décalage de profondeur (polygonOffset) laisse la route gagner sans la surélever
-      disque(0.5, 0, grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }), 'pelouse', TONTE + OMBRAGE, uniOmbre));
+      disque(0.5, 0, grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }), 'pelouse', TONTE + DEDANS, uniOmbre));
       const maille = (pos, mat, uv, col) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); G.add(new THREE.Mesh(g, mat)); };
-      const lieu = (o, [r, y, , brut]) => { const R = r > 38 && !brut ? 38 + (r - 38) * o[4] : r; return [o[0] + o[2] * R, y0 + (y > 34 ? 34 + (y - 34) * o[4] : y), o[1] + o[3] * R]; }; // l'envergure ne touche que l'étage du haut ; brut : sans elle
-      // Bande qui suit un profil de points [recul, hauteur, lumière] sur la zone choisie ; un motif de lu mètres sur lv mètres, ou sur toute la bande si lv vaut 0
-      const bande = (pts, mat, zone, lu = 9, lv = 9) => {
+      // Bande qui fait tout le tour en suivant un profil de points [recul, hauteur, lumière] ; un motif de lu mètres sur lv mètres, ou sur toute la bande si lv vaut 0
+      const bande = (pts, mat, lu = 9, lv = 9) => {
         const pos = [], uv = [], col = [], nu = Math.round(T / lu), V = [0]; for (let k = 1; k < pts.length; k++) V.push(V[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
-        for (let i = 0; i < N; i++) if (!zone || zone(i)) for (let k = 1; k < pts.length; k++) {
+        for (let i = 0; i < N; i++) for (let k = 1; k < pts.length; k++) {
           const p = tour[i], q = tour[(i + 1) % N], a = pts[k - 1], z = pts[k], u = arc[i] / T * nu, v = arc[i + 1] / T * nu, [va, vz] = [V[k - 1], V[k]].map(x => x / (lv || V[V.length - 1])), la = a[2] ?? 1, lz = z[2] ?? 1;
           pos.push(...lieu(p, a), ...lieu(q, a), ...lieu(p, z), ...lieu(q, a), ...lieu(q, z), ...lieu(p, z)); uv.push(u, va, v, va, u, vz, v, va, v, vz, u, vz); for (const l of [la, la, lz, la, lz, lz]) col.push(l, l, l);
         }
         maille(pos, mat, uv, col);
       };
-      const flancs = (pts, zone, mat) => { const pos = [], tri = THREE.ShapeUtils.triangulateShape(pts.map(q => new THREE.Vector2(q[0], q[1])), []); for (let i = 0; i < N; i++) if (zone(i) !== zone((i + N - 1) % N)) for (const t of tri) for (const k of t) pos.push(...lieu(tour[i], pts[k])); maille(pos, mat); }; // les bouts d'une tribune
-      const uni = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }), plein = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, vertexColors: true }), lueur = c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, toneMapped: false });
-      // 64 m sur 16 m : 16 rangs, deux escaliers, des sièges bleus avec des blocs blancs et des rangs clairs
-      const sieges = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(2048, 512, x => {
-        const h = hasard(5), HABITS = ['#ffffff', '#dfe7f2', '#22303a', '#d42a22', '#ffc81e', '#8fd4ff', '#e2b199']; x.fillStyle = '#4a555f'; x.fillRect(0, 0, 2048, 512);
-        for (let r = 0; r < 16; r++) for (let k = 0; k < 124; k++) {
-          const X = 48 + k * 16 + (k > 61 ? 32 : 0), Y = r * 32, t = X % 1024 / 1024;
-          x.fillStyle = X > 1024 && t > 0.3 && t < 0.72 ? '#f2f5f8' : X < 1024 && (r === 3 || r === 12) ? '#8fd4ff' : '#2a58c4'; x.fillRect(X + 1, Y + 6, 14, 24); x.fillStyle = '#00000030'; x.fillRect(X + 1, Y + 25, 14, 5);
-          if (h() < 0.24) { x.fillStyle = HABITS[h() * 7 | 0]; x.fillRect(X + 2, Y + 11, 12, 16); x.fillStyle = ['#e2b199', '#8a5a3c', '#f0cdb4', '#3a2a22'][h() * 4 | 0]; x.fillRect(X + 5, Y + 3, 7, 8); }
+      const plein = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, vertexColors: true }), lueur = c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, toneMapped: false }), CYAN = '#5fdcff';
+      // 64 m sur 16 m : 16 rangs, deux escaliers. Les sièges passent d'une couleur à l'autre en montant, comme des pixels
+      const sieges = (teintes, graine) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(2048, 1024, x => { // deux motifs l'un sur l'autre : 32 rangs, tout l'étage
+        const h = hasard(graine), HABITS = ['#ffffff', '#dfe7f2', '#22303a', '#d42a22', '#ffc81e', '#8fd4ff', '#e2b199']; x.fillStyle = '#39444e'; x.fillRect(0, 0, 2048, 1024);
+        for (let r = 0; r < 32; r++) for (let k = 0; k < 124; k++) {
+          const X = 48 + k * 16 + (k > 61 ? 32 : 0), Y = 1024 - 32 - r * 32, t = r / 31 * (teintes.length - 1) + h() * 1.1 - 0.55;
+          x.fillStyle = teintes[S.borne(Math.round(t), 0, teintes.length - 1)]; x.fillRect(X + 1, Y + 6, 14, 24); x.fillStyle = '#00000030'; x.fillRect(X + 1, Y + 25, 14, 5);
+          if (h() < 0.2) { x.fillStyle = HABITS[h() * 7 | 0]; x.fillRect(X + 2, Y + 11, 12, 16); x.fillStyle = ['#e2b199', '#8a5a3c', '#f0cdb4', '#3a2a22'][h() * 4 | 0]; x.fillRect(X + 5, Y + 3, 7, 8); }
         }
-        for (const X of [4, 1028]) { x.fillStyle = '#dfe4e6'; x.fillRect(X, 0, 36, 512); x.fillStyle = '#a3adb2'; for (let r = 0; r < 32; r++) x.fillRect(X, r * 16, 36, 4); }
+        for (const X of [4, 1028]) { x.fillStyle = '#c9d2d9'; x.fillRect(X, 0, 36, 1024); x.fillStyle = '#8e9aa3'; for (let r = 0; r < 64; r++) x.fillRect(X, r * 16, 36, 4); }
       }) });
       const ruban = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, map: motif(2048, 64, x => { // panneaux lumineux, marques inventées
         [['IA CIRCUIT', '#1d4fc4', '#fff'], ['NEURONE', '#0b151d', '#6fe0ff'], ['TURBO 300', '#e9f1f8', '#1d4fc4'], ['VIRAGE', '#0b151d', '#fff']].forEach(([m, f, e], k) => { x.fillStyle = f; x.fillRect(k * 512, 0, 512, 64); x.fillStyle = e; x.font = '700 52px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(m, k * 512 + 256, 35); });
       }) });
-      const panneaux = motif(256, 128, x => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#b4bfc9'; x.fillRect(0, 0, 3, 128); x.fillRect(0, 0, 256, 3); x.fillStyle = '#e6ebf0'; x.fillRect(128, 3, 2, 125); }); // grandes plaques blanches
-      const vitrage = motif(128, 128, x => { const g = x.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, '#2f6f86'); g.addColorStop(1, '#5fa9bd'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); x.fillStyle = '#1f3440'; x.fillRect(0, 0, 128, 5); x.fillRect(0, 0, 5, 128); });
-      const coque = new THREE.MeshLambertMaterial({ emissive: '#2a3138', side: THREE.DoubleSide, vertexColors: true, map: panneaux }), verre = (o = 1) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: vitrage, roughness: 0.15, metalness: 0.2, transparent: o < 1, opacity: o }), CYAN = '#5fdcff';
-      // Allées, comme dans l'herbe autour du stade de Trackmania : le parvis, deux anneaux et des rayons
-      const dalle = grain(plein('#6f7a82'), 'allee', OMBRAGE, uniOmbre), sol = -0.45, nbR = Math.max(4, Math.round(T / 420)) * 4, rayons = [];
-      for (const [r0, r1] of [[0.2, 114], [150, 160], [236, 248]]) bande([[r0, sol, 1, 1], [r1, sol, 1, 1]], dalle);
-      // Petites tribunes des bouts
-      const BOUT = [[5, 3], [32, 18], [42, 18], [42, 21], [60, 32], [61, 36], [68, 28], [64, 0], [5, 0]];
-      bande([[0, 0], [0, 3]], ruban, null, 96, 3); bande([[0, 3], [5, 3]], plein('#f2f5f8'));
-      bande([[5, 3], [5.01, -0.4]], uni('#39444b'), i => !cotes(i) && !bouts(i)); bande([[5, 3], [32, 18]], sieges, bouts, 64, 16); bande([[32, 18, 0.9], [42, 18, 0.9], [42, 21, 0.8]], plein('#dfe5ea'), bouts); bande([[42, 21], [60, 32]], sieges, bouts, 64, 16);
-      bande([[60, 32], [61, 36], [68, 28], [66, 12, 0.8]], coque, bouts, 24, 12); bande([[66, 12], [64, sol]], verre(), bouts, 8, 8); bande([[61.05, 36.05], [61.9, 35]], lueur(CYAN), bouts); flancs(BOUT, bouts, uni('#eef2f5'));
-      // Grandes tribunes des côtés : deux étages, des loges vitrées entre les deux, et une coque blanche arrondie derrière
-      const COTE = [[5, 3], [38, 23], [38, 34], [90, 72], [96, 76], [107, 56], [104, 30], [96, 14], [96, 0], [5, 0]];
-      bande([[5, 3], [42, 25, 0.8]], sieges, cotes, 64, 16); bande([[42, 25], [42, 31]], verre(), cotes, 6, 6); bande([[42, 31, 0.5], [38, 31, 0.8]], plein('#dfe5ea'), cotes); bande([[38, 31], [38, 34]], ruban, cotes, 96, 3);
-      bande([[38, 34], [90, 72, 0.8]], sieges, cotes, 64, 16); bande([[90, 72], [96, 76], [107, 56], [104, 30, 0.85], [96, 14, 0.7]], coque, cotes, 24, 12); bande([[96, 14], [96, sol]], verre(), cotes, 8, 7.2); bande([[107.15, 57], [107.3, 54.5]], lueur(CYAN), cotes); flancs(COTE, cotes, uni('#eef2f5'));
-      // Les lames : verre du côté du terrain, plaques blanches derrière, en pointe aux deux bouts, avec un trait de lumière tout le long
-      const P2 = (c, u, w, y) => sens > 0 ? [cx + u, y0 + y, cz + c * (LARGE + w)] : [cx + c * (LARGE + w), y0 + y, cz + u], etendue = u => 88 * Math.min(1, Math.max(0, LONG - Math.abs(u)) / 110), haut = (u, w) => 98 - 16 * (u / LONG) ** 2 - (w - 30) * 0.17;
-      const F = { verre: [[], []], blanc: [[], []], dessous: [[], []], trait: [[], []] }, carre = ([pos, uv], a, z, d, e, u, v, va, vz) => { pos.push(...a, ...z, ...d, ...z, ...e, ...d); uv.push(u, va, v, va, u, vz, v, va, v, vz, u, vz); };
-      const NS = Math.max(24, Math.round(LONG / 12) * 2), us = Array.from({ length: NS + 1 }, (_, k) => (k / NS * 2 - 1) * LONG);
-      for (const c of [-1, 1]) for (let k = 0; k < NS; k++) {
-        const u = us[k], v = us[k + 1], eu = etendue(u), ev = etendue(v), pt = (q, w, d = 0) => P2(c, q, w, haut(q, w) - d), gu = Math.min(28, eu), gv = Math.min(28, ev), U = k, V = k + 1;
-        carre(F.verre, pt(u, 30), pt(v, 30), pt(u, 30 + gu), pt(v, 30 + gv), U, V, 0, 3);
-        carre(F.blanc, pt(u, 30 + gu), pt(v, 30 + gv), pt(u, 30 + eu), pt(v, 30 + ev), U / 2, V / 2, 0, 3); carre(F.blanc, pt(u, 30 + eu), pt(v, 30 + ev), pt(u, 30 + eu, 3), pt(v, 30 + ev, 3), 0.1, 0.4, 0.1, 0.4);
-        carre(F.dessous, pt(u, 30 + gu, 3), pt(v, 30 + gv, 3), pt(u, 30 + eu, 3), pt(v, 30 + ev, 3), 0, 1, 0, 1); carre(F.dessous, pt(u, 30 + gu), pt(v, 30 + gv), pt(u, 30 + gu, 3), pt(v, 30 + gv, 3), 0, 1, 0, 1);
-        carre(F.trait, pt(u, 30, -0.6), pt(v, 30, -0.6), pt(u, 30, 1), pt(v, 30, 1), 0, 1, 0, 1);
-      }
-      maille(F.verre[0], verre(0.55), F.verre[1]); maille(F.blanc[0], new THREE.MeshLambertMaterial({ map: panneaux, color: '#e9eef2', side: THREE.DoubleSide }), F.blanc[1]); maille(F.dessous[0], new THREE.MeshLambertMaterial({ color: '#aab6c2', emissive: '#323b46', side: THREE.DoubleSide })); maille(F.trait[0], lueur(CYAN));
-      // Mâts inclinés, haubans et poutres des lames ; rayons des allées
-      const mats = [], cables = [], poutres = [], spots = [], tige = (a, z, r) => { const d = new V3(z[0] - a[0], z[1] - a[1], z[2] - a[2]), L = d.length(); return [(a[0] + z[0]) / 2, (a[1] + z[1]) / 2, (a[2] + z[2]) / 2, 0, r, L, r, null, d.normalize().toArray()]; };
-      const nm = Math.max(4, Math.round((LONG - 90) / 55)); for (const c of [-1, 1]) for (let k = 0; k <= nm; k++) {
-        const u = (k / nm * 2 - 1) * (LONG - 75), e = 30 + etendue(u), p = (w, y, d = 0) => P2(c, u + Math.sign(u) * d, w, y), som = p(162, 146, 14); mats.push(tige(p(118, -1), som, 1.6)); for (const w of [33, 30 + (e - 30) * 0.6]) cables.push(tige(som, p(w, haut(u, w) + 1), 0.4)); cables.push(tige(som, p(205, -1, 14), 0.4));
-        poutres.push(tige(p(30, haut(u, 30) + 0.6), p(e + 2, haut(u, e) + 0.6), 1)); cables.push(tige(p(e, haut(u, e) - 1), p(122, 14), 0.8)); for (const w of [44, 72]) if (w < e) spots.push([...p(w, haut(u, w) - 3.6), 0, 7, 0.8, 7]);
-      }
-      const au = d => { let i = 0, j = N; while (j - i > 1) { const m = i + j >> 1; if (arc[m] <= d) i = m; else j = m; } const f = (d - arc[i]) / (arc[j] - arc[i]), p = tour[i], q = tour[j % N], v = p.map((w, k) => w + (q[k] - w) * f); return Object.assign((r, y) => [v[0] + v[2] * r, y0 + y, v[1] + v[3] * r], { cap: Math.atan2(-v[2], -v[3]), v: v[5] }); };
-      for (let k = 0; k < nbR; k++) { const p = au((k + 0.5) / nbR * T), c = Math.cos(p.cap) * 5, i = Math.sin(p.cap) * 5, bord = (r, s) => { const q = p(r, sol); return [q[0] + s * c, q[1], q[2] - s * i]; }; rayons.push(...bord(111, -1), ...bord(111, 1), ...bord(237, -1), ...bord(111, 1), ...bord(237, 1), ...bord(237, -1)); }
-      maille(rayons, dalle, null, rayons.map(() => 1));
-      // Dans les quatre coins ouverts, un grand projecteur penché vers le terrain ; derrière les petites tribunes, des drapeaux
-      const nappe = new THREE.MeshBasicMaterial({ toneMapped: false, map: motif(256, 160, x => { x.fillStyle = '#18222b'; x.fillRect(0, 0, 256, 160); for (let k = 0; k < 15; k++) { const X = 28 + k % 5 * 50, Y = 30 + (k / 5 | 0) * 50, g = x.createRadialGradient(X, Y, 4, X, Y, 23); g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#e4f6ff'); g.addColorStop(1, '#18222b'); x.fillStyle = g; x.beginPath(); x.arc(X, Y, 23, 0, 7); x.fill(); } }) }), sombre = uni('#222c35');
-      const face = (l, h, e, mat, place, cap, penche = 0) => { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(l + 3, h + 3, e), sombre), d = new THREE.Mesh(new THREE.PlaneGeometry(l, h), mat); d.position.z = e / 2 + 0.1; g.add(f, d); g.position.set(...place); g.rotation.set(penche, cap, 0, 'YXZ'); G.add(g); };
-      for (let c = 0; c < 4; c++) { const a = (c * 2 + 1) * Math.PI / 4, X = cx + Math.sign(Math.cos(a)) * (A - R), Z = cz + Math.sign(Math.sin(a)) * (B - R), p = (r, y) => [X + Math.cos(a) * (R + r), y0 + y, Z + Math.sin(a) * (R + r)]; mats.push(tige(p(40, -1), p(14, 92), 1.6)); cables.push(tige(p(14, 90), p(72, 0), 0.5)); face(28, 17.5, 2, nappe, p(11, 92), Math.atan2(-Math.cos(a), -Math.sin(a)), 0.35); }
-      const hampes = [], drapeaux = []; for (let d = 9; d < T; d += 18) { const p = au(d); if (p.v > 0.5) continue; const q = p(64.5, 52), a = p.cap + 0.4; hampes.push(tige(p(64.5, 30), p(64.5, 60), 0.35)); drapeaux.push([q[0] + Math.sin(a) * 5, q[1] + 4, q[2] + Math.cos(a) * 5, a, 0.25, 6, 9.5, ['#1d4fc4', '#ffffff', '#5fdcff', '#d42a22', '#ffc81e', '#1f9a55'][drapeaux.length % 6]]); }
-      const cube = () => new THREE.BoxGeometry(1, 1, 1), tube = (n, h = 1) => new THREE.CylinderGeometry(h, 1, 1, n), blanc = uni('#f2f5f8');
-      this.semer(tube(8, 0.35), null, mats, blanc, G); this.semer(tube(4), null, [...cables, ...hampes], uni('#dfe6ec'), G); this.semer(tube(6), null, poutres, sombre, G); this.semer(cube(), null, spots, lueur('#eaf8ff'), G); this.semer(cube(), null, drapeaux, uni('#ffffff'), G);
-      // Écrans géants : génération et record. Debout derrière les petites tribunes, et sous le bord des lames
+      const vitrage = motif(128, 128, x => { const g = x.createLinearGradient(0, 0, 128, 128); g.addColorStop(0, '#1c3b52'); g.addColorStop(1, '#3f7391'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); x.fillStyle = '#101c26'; x.fillRect(0, 0, 128, 5); x.fillRect(0, 0, 5, 128); });
+      const verre = (o = 1) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: vitrage, roughness: 0.15, metalness: 0.3, transparent: o < 1, opacity: o });
+      // Bord du terrain, puis deux étages de tribunes séparés par des loges vitrées
+      bande([[0, 0], [0, 3]], ruban, 96, 3); bande([[0, 3], [5, 3]], plein('#eef3f6'));
+      bande([[5, 3], [42, 24, 0.85]], sieges(['#0f2250', '#163a8c', '#1d56cf', '#2f7be6'], 5), 64, 0); bande([[42, 24], [42, 31]], verre(), 6, 7); bande([[42, 31, 0.5], [38, 31, 0.8]], plein('#dfe5ea')); bande([[38, 31], [38, 34]], ruban, 96, 3);
+      bande([[38, 34], [92, 72, 0.85]], sieges(['#1d56cf', '#2f7be6', '#5fb0f2', '#9fd2fa', '#c9e6ff'], 9), 64, 0); bande([[92, 72, 0.8], [104, 72, 0.8]], plein('#dfe5ea'));
+      // La coque : une courbe du sol jusqu'au bord du toit, opaque en bas, transparente au-dessus des tribunes
+      const courbe = new THREE.SplineCurve([[98, -0.45], [108, 20], [115, 46], [112, 70], [97, 88], [73, 97], [45, 95]].map(q => new THREE.Vector2(...q))).getPoints(24).map(q => [q.x, q.y]), epaule = 14;
+      bande(courbe.slice(0, epaule + 1), verre(), 8, 8); bande(courbe.slice(epaule), verre(0.28), 8, 8);
+      // Les lames. Chacune est posée en écaille sur la coque, son bord d'attaque décollé, et avance de TOURNE mètres en montant. 96 au plus : elles s'élargissent autour des grands circuits
+      const nb = Math.min(96, Math.round(T / 34)), pas = T / nb, TOURNE = pas * 1.8, lames = [], tranches = [], nor = courbe.map((q, i) => { const a = courbe[Math.max(0, i - 1)], z = courbe[Math.min(24, i + 1)], l = Math.hypot(z[0] - a[0], z[1] - a[1]); return [(z[1] - a[1]) / l, -(z[0] - a[0]) / l]; });
+      const quad = (l, a, z, d, e) => l.push(...a, ...z, ...d, ...z, ...e, ...d);
+      for (let k = 0; k < nb; k++) { let av; for (let i = 0; i <= 24; i++) {
+        const t = i / 24, d = k * pas + TOURNE * t * t, large = pas * (0.3 + 0.42 * Math.sin(Math.min(1, t * 1.25) * Math.PI / 2)), p = (e, h) => lieu(au(e), [courbe[i][0] + nor[i][0] * h, courbe[i][1] + nor[i][1] * h]), ici = [p(d, 3.2), p(d + large / 2, 2.2), p(d + large, 0.5), p(d, 0.2)];
+        if (av) { quad(lames, av[0], av[1], ici[0], ici[1]); quad(lames, av[1], av[2], ici[1], ici[2]); quad(tranches, av[3], av[0], ici[3], ici[0]); } av = ici;
+      } }
+      maille(lames, new THREE.MeshLambertMaterial({ color: '#eaeff3', emissive: '#333d47', side: THREE.DoubleSide })); maille(tranches, lueur('#2b7fd0'));
+      // L'anneau de lumière au bord du toit, des rampes de projecteurs dessous, et le parvis
+      bande([[47, 93], [43, 93], [43, 99], [47, 99]], plein('#f7fafc')); bande([[42.9, 94.3], [42.9, 97.7]], lueur(CYAN)); bande([[48, 92.6], [52, 93]], lueur('#f2fbff'));
+      bande([[0.2, -0.45], [132, -0.45]], grain(plein('#59646d'), 'parvis', OMBRAGE, uniOmbre)); bande([[126, -0.4], [127.5, -0.4]], lueur(CYAN));
+      // Écrans géants : génération et record, accrochés sous l'anneau
       this.ecranGeant();
-      const ecran = new THREE.MeshBasicMaterial({ map: this.tEcran, toneMapped: false }), bout = Math.max(A, B) + 50;
-      for (const c of [-1, 1]) { const q = sens > 0 ? [cx + c * bout, y0 + 47, cz] : [cx, y0 + 47, cz + c * bout]; face(86, 37.6, 3, ecran, q, Math.atan2(cx - q[0], cz - q[2])); const e = P2(c, 0, 32, 79); face(66, 28.9, 2, ecran, e, Math.atan2(cx - e[0], cz - e[2]), 0.12); }
+      const cadre = new THREE.MeshLambertMaterial({ color: '#1a242d' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, toneMapped: false });
+      for (const [x, z, a] of [[cx, cz - B - 41, 0], [cx, cz + B + 41, Math.PI], [cx - A - 41, cz, Math.PI / 2], [cx + A + 41, cz, -Math.PI / 2]]) { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(83, 38, 3), cadre), d = new THREE.Mesh(new THREE.PlaneGeometry(80, 35), dalle); d.position.z = 1.6; g.add(f, d); g.position.set(x, y0 + 73 + 9 * vague(x, z), z); g.rotation.y = a; G.add(g); }
       this.tableau(...(this.lignesEcran || ['IA CIRCUIT', ''])); G.visible = !this.sansStade;
       // Dehors : la même herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
       // Deux morceaux : un disque autour du stade et une couronne jusqu'à 400 km, car un seul disque aussi grand manquerait de précision de près
