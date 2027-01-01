@@ -434,10 +434,15 @@
   }
 
   /* ---------- Évolution : les meilleures ont des enfants, un peu différents d'elles ---------- */
-  function evoluer(classes, taille, mutation, r = Math.random) { // classes : cerveaux du meilleur au moins bon
+  // Les cerveaux dans l'ordre où les prendre comme modèles, quand il faut une conduite sûre : la note de chaque voiture plus la note moyenne de sa famille, les enfants du même modèle. Une voiture passée par chance au ras d'un obstacle a des enfants qui le percutent : elle recule.
+  function familles(notes) { // notes : [note, cerveau]
+    const F = new Map(), l = notes.map(([n, c]) => { const q = F.get(c.pere) || [0, 0]; F.set(c.pere, q); n = Math.max(-1e9, n); q[0] += n; q[1]++; return [n, q, c]; });
+    return l.map(([n, q, c]) => [n + q[0] / q[1], c]).sort((a, b) => b[0] - a[0]).map(q => q[1]);
+  }
+  function evoluer(classes, taille, mutation, r = Math.random, modeles = classes) { // classes : cerveaux du meilleur au moins bon ; modeles : ceux qui ont des enfants, dans l'ordre. pere : le numéro du modèle, pour familles()
     const elites = Math.min(classes.length, Math.max(2, Math.round(taille * 0.02)));
-    const parents = classes.slice(0, Math.max(4, Math.round(classes.length * 0.12)));
-    const suite = classes.slice(0, elites);
+    const parents = modeles.slice(0, Math.max(4, Math.round(classes.length * 0.12))).map((c, pere) => ({ ...c, pere }));
+    const suite = classes.slice(0, elites).map(c => ({ ...c, pere: modeles.indexOf(c) }));
     const choisir = () => parents[Math.floor(r() * r() * parents.length)];
     while (suite.length < taille) {
       const a = choisir(), b = r() < 0.4 ? choisir() : a, w = Float32Array.from(a.w);
@@ -479,7 +484,7 @@
     }
     q.x = q.cx + X * a; q.z = q.cz + Z * a; q.y = q.y2 = q.y0; q.x2 = q.cx + X * b; q.z2 = q.cz + Z * b; return q;
   }
-  // options : { duree, tours, course, repeche, piloter, zones }. tours, hors course : la voiture s'arrête une fois ses tours finis. Départ et arrivée séparés : toujours un seul passage, l'arrivée est la fin
+  // options : { duree, tours, course, repeche, piloter, zones, choc }. choc : le premier choc élimine la voiture. tours, hors course : la voiture s'arrête une fois ses tours finis. Départ et arrivée séparés : toujours un seul passage, l'arrivée est la fin
   class Monde {
     constructor(piste, auto, cerveaux, options = {}) {
       Object.assign(this, { piste, auto, o: piste.ouvert ? { ...options, tours: 1 } : options, t: 0, tic: 0, fini: false });
@@ -488,7 +493,7 @@
       this.voitures = cerveaux.map((c, i) => { // toutes au même endroit, au milieu de la route, à l'entraînement comme en course
         const [x, y, z] = lieu(piste, D, 0), a = Math.atan2(piste.dx[D], piste.dz[D]);
         const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, fort: false, effets: new Float64Array(7), agit: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, large: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
-          idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, chocs: 0, tChoc: -1, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
+          idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, chocs: 0, tChoc: -1, percute: false, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
       });
       this.vivantes = this.voitures.length; this.mobiles = [piste, ...(piste.annexes || [])].flatMap(q => q.mobiles || []).map(q => placerMobile({ ...q }, 0)); if (!this.mobiles.length) this.mobiles = null;
     }
@@ -570,7 +575,8 @@
             const i = this.libre(mi); let d = i * p.pas - abscisse(p, mi, v.x, v.z); if (d < -p.L / 2) d += p.L; v.dist += d; // la distance suit la voiture : sinon l'arrivée se déplacerait
             v.idx = i; v.x = v.px = p.x[i]; v.z = v.pz = p.z[i]; v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); v.v = v.volant = v.glisse = 0; this.asseoir(v); v.bloque = 1.5;
           } else this.eliminer(v, true);
-        } else if (v.humain && Math.abs(v.v) > 1) { v.tRepere = this.t; v.repere = v.dist; } // la personne roule, où elle veut et dans n'importe quel sens : elle n'est pas bloquée
+        } else if (v.percute && !v.arrivee) this.eliminer(v, false);
+        else if (v.humain && Math.abs(v.v) > 1) { v.tRepere = this.t; v.repere = v.dist; } // la personne roule, où elle veut et dans n'importe quel sens : elle n'est pas bloquée
         else if (this.t - v.tRepere > (v.herbe || (v.humain && p.sauts) ? 10 : 4)) { // presque à l'arrêt depuis 4 s, ou n'avance plus vers le checkpoint
           if (o.repeche && p.sauts && v.dist - v.repere < 6) this.repecher(v);
           if (!o.repeche && v.dist - v.repere < 6) this.eliminer(v, false);
@@ -997,7 +1003,7 @@
       const g = Math.atan2(Math.sin(e), Math.cos(e)); return borne(g - borne(g, -3 * DT, 3 * DT), -GLACE.angle, GLACE.angle);
     }
     choquer(v, force) { // elle percute quelque chose de solide, à `force` m/s ; l'effleurer ne compte pas. Un choc par seconde au plus : rester collée à un mur continue de coûter
-      if (force > CHOC && this.t >= v.tChoc + 1) { v.chocs++; v.tChoc = this.t; }
+      if (force > CHOC && this.t >= v.tChoc + 1) { v.chocs++; v.tChoc = this.t; v.percute = !!this.o.choc; }
     }
     repousser(v, n, fond) { // comme buter(), dans une direction qui peut monter
       v.x += n[0] * fond; v.y += n[1] * fond; v.z += n[2] * fond; const h = Math.hypot(n[0], n[2]); if (h > 0.5) { const a = v.a; this.buter(v, n[0] / h, n[2] / h, 0); if (v.vol) v.a = a; return; } // en l'air, le nez ne suit pas
@@ -1019,7 +1025,7 @@
     eliminer(v, sorti) { v.mort = this.t; v.sorti = sorti; this.vivantes--; }
     bilan(v) { // ce que reçoit la fonction recompense
       const t = v.mort || v.arrivee || this.t;
-      return { distance: v.dist, tours: v.tours, temps: t, vitesseMoyenne: v.dist / t * 3.6, vitesseMax: v.vMax * 3.6, meilleurTour: v.meilleurTour, sorti: v.sorti, arrete: !!v.mort && !v.sorti, ecartMoyen: v.sommeEcart / t, longueur: this.piste.L,
+      return { distance: v.dist, tours: v.tours, temps: t, vitesseMoyenne: v.dist / t * 3.6, vitesseMax: v.vMax * 3.6, meilleurTour: v.meilleurTour, sorti: v.sorti, arrete: !!v.mort && !v.sorti && !v.percute, ecartMoyen: v.sommeEcart / t, longueur: this.piste.L,
         pointsZones: v.ptsZones, zonesVertes: v.zPlus, zonesRouges: v.zMoins, coupsDeVolant: v.coups / 2, chocs: v.chocs,
         plusLongVol: v.plusLongVol, raccourcis: v.raccourcis, metresCoupes: v.coupe,
         avance: v.arrivee ? v.dist * (this.o.duree / v.arrivee - 1) : 0 }; // mètres qu'elle aurait encore faits à la même allure : sans eux, toutes les arrivées se vaudraient
@@ -1058,6 +1064,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { CARROSSERIE, CUBES, BARRIERE, PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, equerre, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, resumer, essayer, recompense, morceau, rangerZones, borne };
+  G.Sim = { CARROSSERIE, CUBES, BARRIERE, PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, equerre, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, familles, evoluer, Monde, dureeAuto, rejouer, resumer, essayer, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -150,7 +150,7 @@ function lancerGen() { // à chaque changement : circuit, voiture, cerveaux, scr
   congedier(); montrerGen();
 }
 function montrerGen() {
-  entrainement = new S.Monde(pisteIA(), E.auto, pop, { ...essai(), piloter: fonctions.piloter, zones: E.zones }); entrainement.gen = E.gen;
+  entrainement = new S.Monde(pisteIA(), E.auto, pop, { ...essai(), piloter: fonctions.piloter, zones: E.zones, choc: fatal() }); entrainement.gen = E.gen;
   if (mode === 'entrainement') { monde = entrainement; ordre = null; suivie = null; ecranGen(); }
 }
 const PAS_FINI = 'Pose le départ et l\'arrivée dans l\'onglet Circuit', ecranGen = () => !Ed.pret(pisteIA()) ? scene.tableau('CIRCUIT PAS FINI', PAS_FINI) : scene.tableau('GÉNÉRATION ' + E.gen, E.record ? 'Record : ' + sec(E.record) : 'Aucun tour complet');
@@ -176,11 +176,13 @@ function verifierRecord() {
 const PHYSIQUE = 5;
 function changerPhysique() { if (E.physique === PHYSIQUE) return; E.physique = PHYSIQUE; if (E.gen < 2) return; noter('Nouveau moteur physique : les temps repartent de zéro.' + (E.record ? ' Ancien record : ' + sec(E.record) : '')); oublierTemps(); sauver(); }
 const oublierTemps = () => { E.record = 0; E.raccourci = false; E.records = []; E.champion = null; E.hist.forEach(h => { h[3] = 0; }); };
+// « Percuter un obstacle » à fond : le premier choc élimine la voiture. Elle ne perd en plus que 50 points : essayé avec 500, les IA apprennent surtout à s'arrêter avant l'obstacle.
+const FATAL = 500, fatal = () => E.regles.choc >= FATAL;
 // D'où viennent les points d'une voiture : [raison, points]
 function compter(b) {
   const r = E.regles, ref = b.longueur / 10; // tour rapide : secondes gagnées par rapport à un tour à 36 km/h
   return [['Distance', b.distance * r.metre], ['Arrivée en avance', b.avance * r.metre], ['Tours complets', b.tours * r.tour], ['Tour rapide', b.meilleurTour ? Math.max(0, ref - b.meilleurTour) * r.rapide : 0], ['Vitesse moyenne', b.vitesseMoyenne * r.vitesse], ['Zones vertes et rouges', b.pointsZones],
-    ['Sortie de piste', b.sorti ? -r.sortie : 0], ['Chocs', -b.chocs * r.choc], ['Arrêt', b.arrete ? -r.arret : 0], ['Coups de volant', -b.coupsDeVolant * r.coups], ['Loin du milieu', -b.ecartMoyen * r.milieu]];
+    ['Sortie de piste', b.sorti ? -r.sortie : 0], ['Chocs', -b.chocs * (fatal() ? 50 : r.choc)], ['Arrêt', b.arrete ? -r.arret : 0], ['Coups de volant', -b.coupsDeVolant * r.coups], ['Loin du milieu', -b.ecartMoyen * r.milieu]];
 }
 const total = d => d.reduce((s, q) => s + q[1], 0);
 let detail = null;
@@ -199,7 +201,7 @@ function finGen(l = S.resumer(entrainement)) { // l : ce que chaque voiture a fa
   const r = cl[0]; if (r.raccourcis && r.tours && !E.raccourci) { E.raccourci = true; noter(`Raccourci trouvé : elle quitte la route et coupe ${nb(r.coupe / r.raccourcis)} m`); annoncer('Raccourci trouvé !'); }
   if (PHOTOS.includes(E.gen)) E.photos.push({ g: E.gen, c: emballer(cl[0].cerveau) });
   const b0 = cl[0].bilan; detail = { gen: E.gen, d: compter(b0), note: notes[0][0], vertes: b0.zonesVertes, rouges: b0.zonesRouges, dist: b0.distance / L };
-  pop = S.evoluer(cl.map(v => v.cerveau), E.pop, E.mutation); E.gen++;
+  const cerveaux = cl.map(v => v.cerveau); pop = S.evoluer(cerveaux, E.pop, E.mutation, Math.random, fatal() ? S.familles(notes.map(([n, v]) => [n, v.cerveau])) : cerveaux); E.gen++;
   sauver(); dessinerCourbe(); dessinerDetail();
 }
 /* Max+ et Turbo : les générations se calculent sur les autres cœurs du processeur (ouvrier.js), même onglet caché. L'écran, lui, montre en vitesse normale la dernière génération prête, puis saute à la plus récente.
@@ -210,7 +212,7 @@ const turbo = { equipe: null, recus: 0, lots: 0, suivant: 0, res: null, t: 0 };
 const enTurbo = () => enFond() && !enPause && mode === 'entrainement' && !enEdition() && !peint && Ed.pret(pisteIA());
 function congedier() { if (turbo.equipe) turbo.equipe.forEach(o => o.terminate()); turbo.equipe = turbo.res = null; }
 function embaucher() {
-  const reglages = { piste: pisteIA(), auto: E.auto, options: { ...essai(), zones: E.zones }, script: fonctions.piloter ? E.script : '' };
+  const reglages = { piste: pisteIA(), auto: E.auto, options: { ...essai(), zones: E.zones, choc: fatal() }, script: fonctions.piloter ? E.script : '' };
   const equipe = turbo.equipe = []; for (let n = ouvriers(vitesse); n--;) {
     const o = new Worker('ouvrier.js'); equipe.push(o); o.postMessage({ reglages });
     o.onmessage = e => { if (equipe !== turbo.equipe) return; const { lot, l } = e.data; l.forEach((v, j) => { const i = lot + j * turbo.lots; v.cerveau = pop[i]; turbo.res[i] = v; }); turbo.recus++; donner(o); tourner(); };
@@ -1326,9 +1328,9 @@ $('bZVider').onclick = () => { annuleZ.push(JSON.stringify(E.zones)); E.zones = 
 function reglagesPoints() {
   const r = (nom, cle, max, pas, unite, signe = '-') => reglage(nom, E.regles[cle], 0, max, pas, v => v ? signe + nb(v, pas < 1 ? 1 : 0) + unite : 'aucun', v => { E.regles[cle] = v; }, sauver);
   $('rPlus').replaceChildren(r('Avancer', 'metre', 5, 0.1, ' par mètre', '+'), r('Finir un tour', 'tour', 2000, 50, ' par tour', '+'), r('Faire un tour rapide', 'rapide', 200, 5, ' par seconde gagnée', '+'), r('Rouler vite', 'vitesse', 50, 1, ' par km/h de moyenne', '+'));
-  $('rMoins').replaceChildren(r('Sortir de la piste', 'sortie', 2000, 50, ''), r('Percuter un obstacle', 'choc', 500, 10, ' par choc'), r("S'arrêter", 'arret', 2000, 50, ''), r('Zigzaguer', 'coups', 50, 1, ' par coup de volant'), r("S'éloigner du milieu", 'milieu', 500, 10, ' par mètre'));
+  $('rMoins').replaceChildren(r('Sortir de la piste', 'sortie', 2000, 50, ''), reglage('Percuter un obstacle', E.regles.choc, 0, FATAL, 10, v => v >= FATAL ? 'éliminée au premier choc' : v ? '-' + nb(v) + ' par choc' : 'aucun', v => { E.regles.choc = v; }, () => { if (fatal() !== !!entrainement.o.choc) lancerGen(); sauver(); }), r("S'arrêter", 'arret', 2000, 50, ''), r('Zigzaguer', 'coups', 50, 1, ' par coup de volant'), r("S'éloigner du milieu", 'milieu', 500, 10, ' par mètre'));
 }
-$('bRegles0').onclick = () => { E.regles = { ...REGLES }; reglagesPoints(); sauver(); };
+$('bRegles0').onclick = () => { E.regles = { ...REGLES }; reglagesPoints(); if (entrainement.o.choc) lancerGen(); sauver(); };
 function dessinerDetail() {
   if ($('o-points').hidden) return;
   $('infoScript').hidden = /\.points\b/.test(E.script.replace(/\/\/.*/g, ''));
