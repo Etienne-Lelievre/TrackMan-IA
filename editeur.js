@@ -1,13 +1,14 @@
 /* Les opérations de l'éditeur de circuit : pièces, transformations, sauts, relecture.
    Aucun accès à la page ici : ce fichier tourne aussi sous Node (voir test-editeur.js).
-   Un point : [x, z, hauteur, sol jusqu'au suivant, dévers, largeur, barrières jusqu'au suivant, bosse au milieu], les deux derniers seulement s'ils servent, voir creerPiste dans sim.js. */
+   Un point : [x, z, hauteur, sol jusqu'au suivant, dévers, largeur, barrières jusqu'au suivant, bosse au milieu, hauteur du looping jusqu'au suivant], les derniers seulement s'ils servent, voir creerPiste dans sim.js. */
 'use strict';
 (function (G) {
   const S = G.Sim || require('./sim.js'), { borne } = S, RAD = Math.PI / 180, MAX_POINTS = 300, LIMITE = 1500, HAUT = 80, DEVERS = 90, BOSSE = 2.5;
   const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100; // r2 : un lot avance par quarts de mètre, ses routes ne doivent pas se décaler de ses blocs
   const point = (x, z, h = 0, sol = 0, devers = 0, largeur = 0, genre) => [r1(borne(x, -LIMITE, LIMITE)), r1(borne(z, -LIMITE, LIMITE)), r1(borne(h, 0, HAUT)), sol, devers, largeur, ...(genre || [])];
-  // Le genre d'une route : [barrières, bosse au milieu], ou rien pour une route simple.
-  const genre = q => q[6] || q[7] ? [q[6] ? 1 : 0, borne(q[7] || 0, 0, BOSSE)] : [], avecGenre = (q, g) => { const n = q.slice(0, 6); while (n.length < 6) n.push(0); return [...n, ...genre([...n, ...g])]; };
+  // Le genre d'une route : [barrières, bosse au milieu], ou rien pour une route simple. Un looping s'y ajoute, mais il reste au point où il commence : avecGenre garde celui de q, et ne prend jamais celui d'un autre.
+  const genre = q => q[6] || q[7] || q[8] ? [q[6] ? 1 : 0, borne(q[7] || 0, 0, BOSSE), ...(q[8] ? [borne(q[8], ...S.LOOPING)] : [])] : [], six = q => { const n = q.slice(0, 6); while (n.length < 6) n.push(0); return n; }, avecGenre = (q, g) => { const n = six(q); return [...n, ...genre([...n, g[0], g[1], q[8]])]; };
+  const avecLooping = (q, h) => { const n = six(q); return [...n, ...genre([...n, q[6], q[7], h])]; }; // h : sa hauteur, 0 pour l'enlever
 
   /* ---------- Relecture d'un circuit enregistré ou importé ---------- */
   function lirePoints(l) { // null si illisible
@@ -74,7 +75,7 @@
   /* ---------- Pièces ajoutées au bout d'un circuit ouvert ---------- */
   const caps = new Map(); // direction de la route à la sortie d'un virage, que ses deux derniers points ne disent pas exactement
   function capFinal(P) { // un cap gardé qui contredit les deux derniers points vient d'une autre route : on ne le suit pas
-    const a = P[P.length - 2], b = P[P.length - 1], c = caps.get(b[0] + ',' + b[1]), d = a ? Math.atan2(b[0] - a[0], b[1] - a[1]) : c; return c !== undefined && Math.cos(c - d) > 0.5 ? c : d;
+    const n = P.length, t = n > 2 && P[n - 2][8] ? 1 : 0, a = P[n - 2 - t], b = P[n - 1 - t], c = caps.get(P[n - 1][0] + ',' + P[n - 1][1]), d = a ? Math.atan2(b[0] - a[0], b[1] - a[1]) : c; return c !== undefined && Math.cos(c - d) > 0.5 ? c : d;
   }
   function ligne(P, { longueur, montee = 0, n = Math.max(1, Math.round(longueur / 35)) }) {
     const b = P[P.length - 1], a = capFinal(P), suite = [];
@@ -101,7 +102,7 @@
   }
   // profil : [[distance depuis le début de la pièce, hauteur en plus, sol, écart à droite], ...]
   function poser(p, P, k, profil) {
-    const { i0, long } = portion(p, k, P), l = profil[profil.length - 1][0] - profil[0][0]; if (long < l - 3) throw new Error(`cette portion est trop courte : il faut ${Math.ceil(l)} m, elle en a ${Math.round(long)}`);
+    if (P[k][8]) throw new Error('il y a un looping ici, choisis un autre endroit'); const { i0, long } = portion(p, k, P), l = profil[profil.length - 1][0] - profil[0][0]; if (long < l - 3) throw new Error(`cette portion est trop courte : il faut ${Math.ceil(l)} m, elle en a ${Math.round(long)}`);
     const debut = Math.max(0, long - l) / 2 - profil[0][0]; if (long - l < 30) profil = profil.slice(1, -1); // les deux bouts de la portion servent déjà de début et de fin
     if (P.length + profil.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     const de = P[k], vers = P[(k + 1) % P.length], plat = q => q[3] === 1 ? 0 : q[3] || 0;
@@ -132,10 +133,12 @@
   };
   const longueurPiece = (nom, o) => { const q = PROFILS[nom](o); return q[q.length - 1][0]; };
 
+  const loopingEntre = (p, a, b) => { for (let i = Math.round(a); p.looping && i <= b; i++) if (p.looping[(i + p.n) % p.n]) return true; return false; };
   // Pose une pièce sur la route existante, au milieu de la zone du morceau i : les points qui s'y trouvaient sont remplacés.
   function poserSur(p, P, i, profil) {
     const m = profil[profil.length - 1][0] / p.pas, de = p.debut, a = p.ouvert ? p.fin : p.n; if (a - de < m + 12) throw new Error(`cette pièce fait ${Math.round(m * p.pas)} m, le circuit est trop court`);
     const d = Math.round(borne(i - m / 2, de + 4, a - 4 - m)), places = P.map((_, j) => p.place(j)), avant = P.filter((_, j) => !j || places[j] < d - 5), fin = p.ouvert ? P.length - 1 : -1, apres = P.filter((_, j) => j && (places[j] > d + m + 5 && places[j] > d || j === fin));
+    if (loopingEntre(p, d - 5, d + m + 5)) throw new Error('il y a un looping ici, choisis un autre endroit');
     const solEn = k => p.trou[k] ? 1 : p.sols ? p.sols[k] : 0, neufs = profil.map(([l, h, sol = 0, e = 0], j) => { const k = Math.min(p.n - 1, d + Math.round(l / p.pas)), s = solEn(k); return point(p.x[k] - p.dz[k] * e, p.z[k] + p.dx[k] * e, p.base[k] + h, sol || (s === 1 && j < profil.length - 1 ? 0 : s), Math.round(p.angle[k]), largeurEn(p, k), genreEn(p, k)); });
     if (avant.length + neufs.length + apres.length > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     return { points: [...avant, ...neufs, ...apres], de: avant.length, a: avant.length + neufs.length - 1 };
@@ -150,6 +153,7 @@
       if (k && P[k - 1][3] === 1) throw new Error('cet endroit est au-dessus du vide, choisis un autre point');
       const Q = P.slice(); Q[k] = P[k].slice(); Q[k][3] = k && P[k - 1][3] || 0; const r = inserer(Q, elements, k, cap, f); r.points[r.a] = r.points[r.a].slice(); r.points[r.a][3] = 1; return r;
     }
+    if (P[k][8]) { const Q = P.slice(); Q[k] = avecLooping(P[k], 0); const r = inserer(Q, elements, k, cap, f); r.points[r.a] = avecLooping(r.points[r.a], P[k][8]); return r; } // à l'entrée d'un looping : la pièce se met avant lui
     const b = P[k]; caps.set(b[0] + ',' + b[1], cap);
     const T = f(P.slice(0, k + 1)), z = T[T.length - 1], nb = T.length - k - 1, t = capFinal(T) - cap, C = Math.cos(t), N = Math.sin(t); if (P.length + nb > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     if (k < P.length - 1) for (let j = k + 1; j < T.length; j++) T[j][3] = T[j][3] || b[3] || 0; if (k < P.length - 1 && !z[6] !== !b[6]) T[T.length - 1] = avecGenre(z, [b[6], z[7]]); // après la pièce, la route redevient ce qu'elle était
@@ -159,7 +163,7 @@
   }
 
   // Le bord k d'une route, côté vide (sens 1 : après lui, -1 : avant lui) : son morceau, et la direction et la pente de la route qui arrive au bord.
-  function axe(p, k, sens) { const n = p.n, P = p.points, a = P[k], b = P[(k - sens + P.length) % P.length]; let i = p.place(k); for (let q = 0; q < n && p.trou[i]; q++) i = (i - sens + n) % n; return { i, cap: Math.atan2(p.dx[i] * sens, p.dz[i] * sens), pente: ((a[2] || 0) - (b[2] || 0)) / Math.max(1, ecartXZ(a, b)) }; }
+  function axe(p, k, sens) { const n = p.n, P = p.points, a = P[k], b = P[(k - sens + P.length) % P.length]; let i = p.place(k); for (let q = 0; q < n && p.trou[i]; q++) i = (i - sens + n) % n; const c = S.cap(p, i); return { i, cap: sens < 0 ? Math.atan2(-Math.sin(c), -Math.cos(c)) : c, pente: ((a[2] || 0) - (b[2] || 0)) / Math.max(1, ecartXZ(a, b)) }; }
   // Le bout de route qui part de b dans la direction cap et va jusqu'en (x, z) : tout droit, ou en virage si (x, z) est franchement de côté. max : pas plus long, et toujours tout droit. Rend les réglages de prolonger, ou null s'il n'y a pas de place.
   function viserBout(b, cap, x, z, rayon, max) {
     const X = x - b[0], Z = z - b[1], devant = Math.round(X * Math.sin(cap) + Z * Math.cos(cap)), cote = Z * Math.sin(cap) - X * Math.cos(cap), d = Math.hypot(X, Z);
@@ -179,6 +183,7 @@
   // Un point de plus au morceau i, sans changer la route.
   function couper(p, P, i, loin = 8) { // loin : si un point est plus près que ça, c'est lui, en mètres
     const k = Math.min(P.length - 1, Math.floor(p.u[i])), tous = P.map((_, j) => j), pres = tous.find(j => Math.abs(p.place(j) - i) * p.pas < loin); if (pres !== undefined) return { points: P, j: pres };
+    if (p.looping && p.looping[i]) return { points: P, j: p.u[i] - k < 0.5 ? k : (k + 1) % P.length }; // un looping est d'un seul tenant
     if (P.length >= MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`);
     return { points: [...P.slice(0, k + 1), point(p.x[i], p.z[i], p.base[i], P[k][3] || 0, Math.round(p.angle[i]), largeurEn(p, i), genreEn(p, i)), ...P.slice(k + 1)], j: k + 1 };
   }
@@ -191,7 +196,7 @@
     i0 = borne(i0, de, a); i1 = borne(i1, de, a); const boucle = !p.ouvert && i1 >= p.n - 5, fin = boucle ? { points: P, j: P.length } : couper(p, P, i1), debut = couper(p, fin.points, i0), plus = debut.points.length - fin.points.length;
     const Q = debut.points.map(q => q.slice()), z = fin.j + plus; if (z <= debut.j) throw new Error('fais un trait plus long sur la route');
     if (sol >= 10) { const [b, h] = GENRES[sol - 10]; for (let j = debut.j; j < z; j++) Q[j] = avecGenre(Q[j], [b, h]); if (!boucle && Q[z]) Q[z] = avecGenre(Q[z], [Q[z][6], h || Q[z][7]]); return Q; }
-    for (let j = debut.j; j < z; j++) { while (Q[j].length < 4) Q[j].push(0); Q[j][3] = sol; } return sol === 1 ? Q.filter((_, j) => j <= debut.j || j >= z) : Q; // rien ne tient dans un trou
+    for (let j = debut.j; j < z; j++) { while (Q[j].length < 4) Q[j].push(0); Q[j][3] = sol; if (sol === 1 && Q[j][8]) Q[j] = avecLooping(Q[j], 0); } return sol === 1 ? Q.filter((_, j) => j <= debut.j || j >= z) : Q; // rien ne tient dans un trou
   }
 
   // Prolonge P jusqu'au point b, abordé avec le cap cb, par le chemin le plus court fait de deux virages et d'une ligne droite, en évitant de croiser les routes données (des listes de points).
@@ -224,7 +229,7 @@
       const c = i, d = j => { const e = Math.abs(p.place(j) - c); return Math.min(e, p.n - e); }; let k = 0; P.forEach((_, j) => { if (d(j) > d(k)) k = j; });
       P = departIci(P, null, k).points; p = S.creerPiste(P, o.largeur, true, o); i = proche(p, x, z);
     }
-    const deb = p.debut, fin = p.fin, bout = p.ouvert && (i >= fin - 8 / p.pas || i <= deb + 4 / p.pas), cap = j => Math.atan2(p.dx[j], p.dz[j]), places = P.map((_, j) => j ? p.place(j) : deb);
+    const deb = p.debut, fin = p.fin, bout = p.ouvert && (i >= fin - 8 / p.pas || i <= deb + 4 / p.pas), cap = j => S.cap(p, j), places = P.map((_, j) => j ? p.place(j) : deb);
     const z0 = P[P.length - 1], h = bout ? z0[2] || 0 : Math.max(0, p.base[i]), piece = phi => { caps.set('0.01,0', phi); return f([[0.01 - Math.sin(phi) * 20, -Math.cos(phi) * 20, h], [0.01, 0, h]]).slice(1); }; // un point que les arrondis ne donnent jamais
     const essai = piece(0), T = 2 * Math.PI, t = capFinal(essai), biais = (t % T + T * 1.5) % T - T / 2, phi = (bout ? Math.atan2(x - z0[0], z - z0[1]) : cap(i)) - biais / 2 + tour * RAD, Q = piece(phi), sortie = capFinal(Q);
     const X = Q.map(q => q[0]), Z = Q.map(q => q[1]), mx = r1(x - (Math.min(...X) + Math.max(...X)) / 2), mz = r1(z - (Math.min(...Z) + Math.max(...Z)) / 2), N = Q.map(q => { const n = q.slice(); while (n.length < 6) n.push(0); n[0] = r1(n[0] + mx); n[1] = r1(n[1] + mz); return n; }), n0 = N[0], n1 = N[N.length - 1];
@@ -236,7 +241,7 @@
     }
     const vus = new Set(), choix = [];
     for (const g of [15, 35, 60, 90, 130, 180]) {
-      const ia = Math.max(deb, i - Math.round((long + g) / p.pas)), ib = Math.min(fin, i + Math.round((long + g) / p.pas)), k = ia + ',' + ib; if (vus.has(k) || p.trou[ia] || p.trou[ib]) continue; vus.add(k);
+      const ia = Math.max(deb, i - Math.round((long + g) / p.pas)), ib = Math.min(fin, i + Math.round((long + g) / p.pas)), k = ia + ',' + ib; if (vus.has(k) || p.trou[ia] || p.trou[ib] || loopingEntre(p, ia - 4, ib + 4)) continue; vus.add(k);
       const pres = c => { let m = -1; places.forEach((l, j) => { if (Math.abs(l - c) * p.pas < 8 && !(P[j][3] === 1 && c === ia)) m = j; }); return m; }, ja = pres(ia), jb = pres(ib), neuf = c => point(p.x[c], p.z[c], p.base[c], p.sols ? p.sols[c] : 0, Math.round(p.angle[c]), largeurEn(p, c), genreEn(p, c));
       const A = ja >= 0 ? P[ja] : neuf(ia), B = jb >= 0 ? P[jb] : neuf(ib), avant = [...P.filter((_, j) => places[j] < ia - 4 && j !== ja), A], apres = [B, ...P.filter((_, j) => places[j] > ib + 4 && j !== jb)]; if (A === B) continue;
       cle(A, cap(ja >= 0 ? places[ja] : ia)); const reste = [avant.slice(0, -1), apres.slice(1)], r = relier(avant, n0, phi, reste, 30); if (!r) continue; cle(n1, sortie);
@@ -264,9 +269,9 @@
     const t = cap - (fin ? F.c1 : F.c0), C = Math.cos(t), N = Math.sin(t), s = fin ? bout(F) : tete(F);
     return { points: dedans(F.points.map(p => { const x = p[0] - s[0], z = p[1] - s[1]; return point(q[0] + x * C + z * N, q[1] + z * C - x * N, (p[2] || 0) + (q[2] || 0) - (s[2] || 0), p[3] || 0, p[4] || 0, p[5] || 0, genre(p)); })), c0: F.c0 + t, c1: F.c1 + t, elements: objets(F) };
   }
-  const copier = F => P => { const b = P[P.length - 1], n = point(b[0], b[1], b[2] || 0, tete(F)[3], b[4] || 0, b[5] || 0, genre([...Array(6), tete(F)[6], b[7]])), G = caler(F, b, capFinal(P)); n[0] = b[0]; n[1] = b[1]; return ajouter([...P.slice(0, -1), n], G.points.slice(1), G.c1); }; // F comme une pièce ordinaire
+  const copier = F => P => { const b = P[P.length - 1], n = point(b[0], b[1], b[2] || 0, tete(F)[3], b[4] || 0, b[5] || 0, genre([...Array(6), tete(F)[6], b[7], tete(F)[8]])), G = caler(F, b, capFinal(P)); n[0] = b[0]; n[1] = b[1]; return ajouter([...P.slice(0, -1), n], G.points.slice(1), G.c1); }; // F comme une pièce ordinaire
   const retourner = F => ({ ...inverser(F.points, objets(F), true), c0: F.c1 + Math.PI, c1: F.c0 + Math.PI }), aTrou = F => F.points.some(q => q[3] === 1);
-  const coller = (F, G) => { if (F.points.length + G.points.length - 1 > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`); const j = bout(F).slice(); while (j.length < 4) j.push(0); j[3] = tete(G)[3] || 0; if (!j[6] !== !tete(G)[6]) j.splice(0, 9, ...avecGenre(j, [tete(G)[6], j[7]])); caps.set(bout(G)[0] + ',' + bout(G)[1], G.c1); return { points: [...F.points.slice(0, -1), j, ...G.points.slice(1)], c0: F.c0, c1: G.c1, elements: [...objets(F), ...decaler(objets(G), F.points.length - 1)] }; };
+  const coller = (F, G) => { if (F.points.length + G.points.length - 1 > MAX_POINTS) throw new Error(`un circuit a ${MAX_POINTS} points au plus`); const j = bout(F).slice(); while (j.length < 4) j.push(0); j[3] = tete(G)[3] || 0; if (!j[6] !== !tete(G)[6]) j.splice(0, 9, ...avecGenre(j, [tete(G)[6], j[7]])); if (tete(G)[8]) j.splice(0, 9, ...avecLooping(j, tete(G)[8])); caps.set(bout(G)[0] + ',' + bout(G)[1], G.c1); return { points: [...F.points.slice(0, -1), j, ...G.points.slice(1)], c0: F.c0, c1: G.c1, elements: [...objets(F), ...decaler(objets(G), F.points.length - 1)] }; };
   // Comble le petit vide entre la sortie de F et l'entrée de G sans les bouger. Rend les points de F jusqu'à G, ou null si ça ferait un détour ou un virage trop serré.
   function combler(F, G, o, boucle) {
     const a = bout(F), b = tete(G), d = ecartXZ(a, b); if (d > 30) return null; caps.set(a[0] + ',' + a[1], F.c1);
@@ -299,7 +304,7 @@
   /* La piste d'un morceau, pour le dessiner et pour y rouler : un bout de route droite invisible de chaque côté donne la bonne direction à ses extrémités. decal : le numéro de son premier point sur cette piste.
      Un morceau : { points, c0, c1, nom, o } et, si besoin, elements (ce qui est posé dessus) et boucle (il se referme sur lui-même). */
   function pisteLibre(F, largeur, sol = 0, herbe = sol) { // sol : la hauteur ajoutée au morceau ; herbe : jusqu'où descendent ses piliers
-    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0, ...genre(p)], d = F.boucle ? 0 : 1, P = (d ? [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)] : F.points).map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; }); if (d) for (const j of [0, P.length - 2]) if (P[j][6]) P[j][6] = 0; // pas de barrières au-delà de ses bouts
+    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0, ...genre(p)], d = F.boucle ? 0 : 1, P = (d ? [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)] : F.points).map(p => { const n = p.slice(); n[2] = (n[2] || 0) + sol; return n; }); if (d) for (const j of [0, P.length - 2]) { if (P[j][6]) P[j][6] = 0; if (P[j][8]) P[j][8] = 0; } // ni barrières ni looping au-delà de ses bouts
     const p = S.creerPiste(P, largeur, true, { ouvert: !!d, doux: true, bords: true, pose: true, elements: decaler(objets(F), d), sol: herbe, trace: true, solide: true }); p.decal = d; p.ligneA = p.arrivee; p.debut = p.depart = d ? p.place(1) : 0; p.fin = p.arrivee = d ? p.place(P.length - 2) : p.n - 1; for (let i = 0; i < p.n; i++) if (i < p.depart || i > p.arrivee) p.trou[i] = 1; return p; // rien au-delà de ses bouts
   }
   const sautsLus = s => Array.isArray(s) ? s.length === 2 && s.every(f => f > 0 && f < 1) ? s.map(Number) : true : !!s;
@@ -315,7 +320,7 @@
   }
   /* L'éditeur ne modifie qu'une route à la fois : celle de c (points, ouvert, elements, pose...). Pour en modifier une autre, elles échangent leurs places : la route de la course attend dans c.libres, avec base, tout ce qui n'est qu'à elle, puis revient telle quelle.
      activer(c, n) : la route c.libres[n] devient celle qu'on modifie. rentrer(c) : la route de la course reprend sa place. p : la piste de la route qu'on quitte. */
-  const capsDe = (P, p) => ({ c0: p ? Math.atan2(p.dx[p.debut], p.dz[p.debut]) : Math.atan2(P[1][0] - P[0][0], P[1][1] - P[0][1]), c1: capFinal(P) });
+  const capsDe = (P, p) => ({ c0: p ? S.cap(p, p.debut) : Math.atan2(P[1][0] - P[0][0], P[1][1] - P[0][1]), c1: capFinal(P) });
   function activer(c, n, largeur, p) {
     if (c.libres.some(F => F.base)) { rentrer(c, p); p = null; } const F = c.libres[n], points = F.boucle ? F.points : etoffer(F, largeur);
     const A = { points: c.points, ...capsDe(c.points, p), nom: 'assemblage', o: {}, elements: c.elements, base: { ouvert: c.ouvert, pose: c.pose, doux: c.doux, bords: c.bords, sauts: c.sauts, avant: { F, points } } };
@@ -401,6 +406,8 @@
     sautVirage: (P, { angle, rayon, trou, hauteur }, s) => { const Q = virage(P, { angle: s * angle, rayon, montee: hauteur }); Q[Q.length - 1][3] = 1; return virage(ligne(Q, { longueur: trou, montee: -hauteur * 0.6, n: 1 }), { angle: s * angle, rayon, montee: -hauteur * 0.4 }); },
     // un saut dont la réception est décalée et tournée
     sautDecale: (P, { hauteur, trou, decalage, tourne }, s) => { const F = bloc(Q => ligne(Q, { longueur: 40 })), Q = relief(P, PROFILS.rampe({ hauteur })), b = Q[Q.length - 1], a = capFinal(Q), t = a - s * tourne * RAD, x = b[0] + Math.sin(a) * trou - Math.cos(a) * s * decalage, z = b[1] + Math.cos(a) * trou + Math.sin(a) * s * decalage; Q[Q.length - 1] = [...b.slice(0, 3), 1, 0, 0]; return ajouter(Q, caler(F, [x, z, Math.max(0, (P[P.length - 1][2] || 0) + 1)], t).points, t); },
+    // La route monte tout droit, fait le tour la tête en bas et ressort à côté de son entrée, dans le même sens. ecart : du milieu de l'entrée au milieu de la sortie.
+    looping: (P, { hauteur, ecart = 22 }, s) => { const Q = ligne(P, { longueur: 30, n: 1 }), b = Q[Q.length - 1], a = capFinal(Q), [x, z] = suivante(ecart, hauteur, a, s); Q[Q.length - 1] = avecLooping(b, hauteur); return ligne(ajouter(Q, [point(b[0] + x, b[1] + z, b[2] || 0)], a), { longueur: 30, n: 1 }); }, // la route ressort de ecart m à côté, et un peu plus loin : ainsi elle n'a pas à tourner
     retrecie: (P, o) => larges(P, o.largeur, o),
     // façon Trackmania
     entonnoir: (P, { longueur, large, etroit }) => { const n = P.length, Q = ligne(ligne(P, { longueur: 30, n: 1 }), { longueur, n: 3 }); [0, 1, 2, 3].forEach(k => { Q[n + k][5] = Math.round(large + (etroit - large) * k / 3); }); return ligne(Q, { longueur: 30, n: 1 }); },
@@ -443,13 +450,13 @@
   function transformer(P, choix, { angle = 0, echelle = 1, miroir = false }) {
     const c = choix.length > 1 ? choix : P.map((_, i) => i), cx = c.reduce((s, i) => s + P[i][0], 0) / c.length, cz = c.reduce((s, i) => s + P[i][1], 0) / c.length, C = Math.cos(angle * RAD), N = Math.sin(angle * RAD);
     const f = (x, z) => { const a = (x - cx) * echelle * (miroir ? -1 : 1), b = (z - cz) * echelle; return [cx + a * C - b * N, cz + a * N + b * C]; };
-    const suite = P.map((q, i) => { if (!c.includes(i)) return q; const [x, z] = f(q[0], q[1]), n = q.slice(); n[0] = r1(x); n[1] = r1(z); if (miroir && n[4]) n[4] = -n[4]; return n; });
+    const suite = P.map((q, i) => { if (!c.includes(i)) return q; const [x, z] = f(q[0], q[1]), n = q.slice(); n[0] = r1(x); n[1] = r1(z); if (miroir && n[4]) n[4] = -n[4]; return n[8] && echelle !== 1 ? avecLooping(n, n[8] * echelle) : n; });
     if (suite.some(q => Math.abs(q[0]) > LIMITE || Math.abs(q[1]) > LIMITE)) throw new Error('le circuit sortirait du terrain');
     return { points: suite, tout: c.length === P.length, f };
   }
   function inverser(P, elements, ouvert) {
     const n = P.length, nu = i => ouvert ? n - 1 - i : (n - i) % n; // nouveau numéro du point i, et l'inverse
-    const points = P.map((_, i) => { const k = nu(i), q = P[k], s = [q[0], q[1], q[2] || 0, (ouvert && !k ? 0 : P[(k + n - 1) % n][3]) || 0, -(q[4] || 0) || 0, q[5] || 0, ...genre([...Array(6), (ouvert && !k ? q : P[(k + n - 1) % n])[6], q[7]])]; return s; });
+    const points = P.map((_, i) => { const k = nu(i), q = P[k], s = [q[0], q[1], q[2] || 0, (ouvert && !k ? 0 : P[(k + n - 1) % n][3]) || 0, -(q[4] || 0) || 0, q[5] || 0, ...genre([...Array(6), (ouvert && !k ? q : P[(k + n - 1) % n])[6], q[7], ouvert && !k ? 0 : P[(k + n - 1) % n][8]])]; return s; });
     return { points, elements: elements && elements.map(q => ({ ...q, u: ouvert ? n - 1 - q.u : (n - q.u) % n, ...(q.a ? { a: angle180(-q.a) } : {}), e: -(q.e || 0) || 0 })) };
   }
   const departIci = (P, elements, k) => ({ points: [...P.slice(k), ...P.slice(0, k)], elements: elements && elements.map(q => ({ ...q, u: (q.u - k + P.length) % P.length })) });
@@ -486,7 +493,7 @@
   }
   /* Le bout de la route F entre les points de, a (compris), comme un morceau à part, avec ce qui est posé dessus. Sur une boucle, de peut être après a. p : la piste de F ; l : ses objets. */
   function extrait(P, boucle, l, de, a, p) {
-    const n = P.length, m = boucle ? (a - de + n) % n : a - de, cap = k => { const i = p.place(k); return Math.atan2(p.dx[i], p.dz[i]); }, Q = Array.from({ length: m + 1 }, (_, k) => P[(de + k) % n].slice()); if (Q[m][3]) Q[m][3] = 0; // plus rien après le dernier point
+    const n = P.length, m = boucle ? (a - de + n) % n : a - de, cap = k => S.cap(p, p.place(k)), Q = Array.from({ length: m + 1 }, (_, k) => P[(de + k) % n].slice()); if (Q[m][3]) Q[m][3] = 0; if (Q[m][8]) Q[m] = avecLooping(Q[m], 0); // plus rien après le dernier point
     const el = l.filter(q => !LIGNES[q.t]).map(q => ({ ...q, u: boucle ? (q.u - de + n) % n : q.u - de })).filter(q => q.u >= 0 && q.u <= m); return { points: Q, c0: cap(de), c1: cap(a), nom: 'assemblage', o: {}, ...(el.length ? { elements: el } : {}) };
   }
   // D'où à où vont les points choisis : sur une boucle, le plus grand vide entre deux points choisis reste dehors.
@@ -514,11 +521,31 @@
     }
     return l;
   }
+  // Le looping dont le point j est l'entrée ou la sortie : le numéro de son entrée, ou -1.
+  function loopingDe(P, ouvert, j) { const n = P.length, v = k => k >= 0 && P[k] && P[k][8] && P[k][3] !== 1 && !(ouvert && k === n - 1); return v(j) ? j : v(j ? j - 1 : ouvert ? -1 : n - 1) ? (j + n - 1) % n : -1; }
+  const suivante = (ecart, hauteur, cap, s) => { const t = Math.atan2(ecart, Math.PI * hauteur), c = ecart * Math.cos(t) * s, d = ecart * Math.sin(t); return [Math.sin(cap) * d - Math.cos(cap) * c, Math.cos(cap) * d + Math.sin(cap) * c]; }; // de l'entrée à la sortie d'un looping
+  const ecartLooping = (P, k) => Math.round(ecartXZ(P[k], P[(k + 1) % P.length]));
+  // Change la hauteur d'un looping, ou l'écart entre son entrée et sa sortie. Sur une route ouverte, toute la suite se décale avec la sortie. p : la piste de P.
+  function reglerLooping(P, p, k, hauteur, ecart) {
+    const n = P.length, a = P[k], j = (k + 1) % n, b = P[j], cap = S.cap(p, p.place(k)), s = (b[1] - a[1]) * Math.sin(cap) - (b[0] - a[0]) * Math.cos(cap) < 0 ? -1 : 1, [x, z] = suivante(ecart, hauteur, cap, s), X = a[0] + x - b[0], Z = a[1] + z - b[1];
+    const Q = P.map((q, i) => { if (i === k) return avecLooping(q, hauteur); if (p.ouvert ? i < j : i !== j) return q; const m = q.slice(); m[0] = r1(q[0] + X); m[1] = r1(q[1] + Z); return m; }); if (Q.some(q => Math.abs(q[0]) > LIMITE || Math.abs(q[1]) > LIMITE)) throw new Error('le circuit sortirait du terrain'); return Q;
+  }
+  // Enlève un looping. Sur une route ouverte, la suite vient se remettre en face ; sur une boucle, la route passe tout droit du point d'avant à celui d'après.
+  function oterLooping(P, elements, k, ouvert) {
+    const n = P.length, j = (k + 1) % n; if (n - (ouvert ? 1 : 2) < 4) throw new Error('il faut garder au moins 4 points'); if (!ouvert) return { points: P.filter((_, i) => i !== k && i !== j), elements };
+    const d = [0, 1, 2].map(c => (P[k][c] || 0) - (P[j][c] || 0)), debut = avecLooping(P[k], 0), fin = P[j]; debut[3] = fin[3] || 0; if (debut[6] || fin[6]) debut.splice(0, 9, ...avecGenre(debut, [fin[6], debut[7]]));
+    return { points: [...P.slice(0, k), debut, ...P.slice(j + 1).map(q => { const m = q.slice(); m[0] = r1(q[0] + d[0]); m[1] = r1(q[1] + d[1]); m[2] = r1(borne((q[2] || 0) + d[2], 0, HAUT)); return m; })], elements: elements && elements.map(q => q.u <= k ? q : { ...q, u: q.u < j ? k : q.u - 1 }) };
+  }
+  // La vitesse qu'il faut à l'entrée d'un looping de cette hauteur, pleins gaz jusqu'en haut (km/h). Infinity : la voiture (vitesseMax en km/h) ne le passe pas.
+  function elanLooping(hauteur, vitesseMax = S.AUTO.vitesseMax * 3.6, acceleration = S.AUTO.acceleration) {
+    const R = hauteur / 2, passe = v => { for (let a = 0; a < Math.PI; a += v * S.DT / R) { v = Math.min(vitesseMax / 3.6, v + (acceleration - S.GRAVITE * Math.sin(a) - S.TRAINEE * v * v) * S.DT); if (v < 1 || v * v < -1.1 * Math.cos(a) * R * S.GRAVITE) return false; } return true; };
+    for (let v = 5; v <= vitesseMax; v += 5) if (passe(v / 3.6)) return v; return Infinity;
+  }
   const elanMax = p => { const a = t => p.plaques.some(q => q.t === t); return (a('super') ? S.SUPER.vitesse : a('turbo') ? S.TURBO.vitesse : 1) * (a('reacteur') ? 1 / Math.sqrt(S.REACTEUR[0]) : 1); }; // de combien les plaques peuvent aider un saut, en parts de la vitesse maximale
   const COURT = 40, pret = p => !p.vide && !p.manque.length && !(p.ouvert && p.L < COURT); // un circuit où on peut rouler
   // Le premier morceau devient le circuit : assez de points pour être retouché et relu, dont un tout près de chaque bout, qui garde sa direction.
   function etoffer(F, largeur) {
-    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0, ...genre(p)], piste = P => S.creerPiste(P, largeur, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true }); let P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)];
+    const q = (p, c, d) => [p[0] + Math.sin(c) * d, p[1] + Math.cos(c) * d, p[2] || 0, 0, p[4] || 0, p[5] || 0, ...genre([...Array(6), p[6], p[7]])], piste = P => S.creerPiste(P, largeur, true, { ouvert: true, doux: true, bords: true, elements: [], trace: true }); let P = [q(tete(F), F.c0, -8), ...F.points, q(bout(F), F.c1, 8)];
     const pointA = f => { const p = piste(P); P = couper(p, P, p.trou[f(p)] ? p.place(1) : f(p), 3).points; }, m = p => Math.ceil(Math.min(9, (p.place(P.length - 2) - p.place(1)) * p.pas / 3) / p.pas); pointA(p => p.place(1) + m(p)); pointA(p => p.place(P.length - 2) - m(p));
     while (P.length < 6) { const p = piste(P); let k = 1; for (let j = 1; j < P.length - 2; j++) if (p.place(j + 1) - p.place(j) > p.place(k + 1) - p.place(k)) k = j; const n = P.length; pointA(p => (p.place(k) + p.place(k + 1)) >> 1); if (P.length === n) break; }
     P = P.slice(1, -1); caps.set(bout(F)[0] + ',' + bout(F)[1], F.c1); return P;
@@ -564,13 +591,18 @@
     const max = vitesseMax * elanMax(p), S = sauts(p); return (p.liens || []).filter(([a, b]) => { const e = p.etapes.find(e => e.de <= a && e.vers >= b), s = S.find(s => s.fin >= b - 2 && s.fin <= b + 2); return !(e && e.entree >= 0) && !(s && !s.acote && s.vitesse <= max); })
       .map(([, b]) => ({ texte: p.strict ? 'Tomber dans l\'herbe élimine : il faut un saut pour passer d\'une route à l\'autre, ou décocher cette règle.' : 'La route suivante est en l\'air : pour l\'atteindre, fais descendre un de ses bouts jusqu\'au sol, ou mets un tremplin en face.', x: p.x[b], z: p.z[b] }));
   }
-  function verifier(p, elements, vitesseMax) { // vitesseMax en km/h ; rend des phrases
+  function verifier(p, elements, vitesseMax, acceleration) { // vitesseMax en km/h ; rend des phrases
     const max = vitesseMax * elanMax(p), m = [], dit = (t, i) => m.push({ texte: t, i }), pres = d => Array.from({ length: p.n }, (_, i) => i).find(d);
     if (p.tropSerre) dit('Un virage est trop serré pour sa largeur (en rouge). Écarte ses points ou réduis la largeur.', pres(i => Math.abs(p.courbe[i]) * p.demi[i] > 0.95));
     for (const s of sauts(p)) {
       if (p.bords && s.acote) { dit(`Après le saut, la réception est à ${Math.round(Math.abs(s.cote))} m sur la ${s.cote > 0 ? 'droite' : 'gauche'} : tourne le tremplin vers elle, ou rapproche-la.`, s.i); continue; }
       if (s.vitesse === Infinity) dit(`Un saut de ${Math.round(s.longueur)} m est impossible : la voiture part vers le bas. Monte le point juste avant le trou.`, s.i);
       else if (s.vitesse > max) dit(`Un saut demande ${Math.round(s.vitesse)} km/h, la voiture en fait ${Math.round(max)} au plus${max > vitesseMax ? ' avec un turbo' : ''}. Raccourcis le trou${max > vitesseMax ? ' ou monte le tremplin' : ', monte le tremplin ou pose un turbo avant'}.`, s.i);
+    }
+    for (const B of p.loopings) {
+      const v = elanLooping(B.R * 2, max, acceleration), W = 2 * Math.PI * Math.hypot(B.X, B.Z), il = Math.ceil(p.demi[B.a] + p.demi[B.b] + 2 * S.BORDURE); if (v === Infinity) dit(`Un looping de ${Math.round(B.R * 2)} m est trop haut pour la voiture : elle retombera avant d'arriver en haut. Baisse sa hauteur.`, B.a);
+      if (W < il - 0.2) dit(`La sortie du looping touche son entrée : écarte-les d'au moins ${il} m.`, B.a); else if (Math.abs(B.travers) > 0.75) dit('La sortie du looping est trop loin de son entrée : rapproche-les, ou monte sa hauteur.', B.a);
+      const [[a, b], [c, d]] = B.pas; if (a * c + b * d < 0.9) dit('La route doit sortir du looping dans le même sens qu\'elle y entre : redresse la route avant ou après lui.', B.a);
     }
     if (p.trou[p.depart]) dit('Le départ est au-dessus d\'un trou.', p.depart); if (p.ouvert && !p.manque.length && p.L < COURT) dit(`L'arrivée est trop près du départ : il faut au moins ${COURT} m entre les deux.`, p.arrivee); if (p.ouvert && p.trou[p.arrivee]) dit('L\'arrivée est au-dessus d\'un trou.', p.arrivee);
     for (const q of elements || []) { const i = p.place(q.u); if (p.trou[i] && !S.DEHORS[q.t]) if (q.t !== 'depart' && q.t !== 'arrivee') dit(q.t === 'cp' ? 'Un checkpoint est au-dessus d\'un trou : il faudra le traverser en vol.' : 'Un objet est au-dessus d\'un trou.', i); }
@@ -579,6 +611,6 @@
     return m;
   }
 
-  G.Editeur = { routeActive, etendueLot, bougerLot, extraireLot, poserLot, CUBES, PAS, FIN, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, porte, aimanter, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
+  G.Editeur = { avecLooping, elanLooping, loopingDe, ecartLooping, reglerLooping, oterLooping, routeActive, etendueLot, bougerLot, extraireLot, poserLot, CUBES, PAS, FIN, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, porte, aimanter, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

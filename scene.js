@@ -166,7 +166,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       s.background = coul(HORIZON);
       this.r.outputEncoding = THREE.sRGBEncoding; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 0.78;
       this.cam = new THREE.PerspectiveCamera(50, 1, 1, 5e5);
-      s.add(new THREE.HemisphereLight('#d3d9f2', '#86805f', 0.75));
+      s.add(this.jour = new THREE.HemisphereLight('#d3d9f2', '#86805f', 0.75));
       const so = this.soleil = new THREE.DirectionalLight('#ffd9ac', 1.95);
       so.castShadow = true; so.shadow.mapSize.set(2048, 2048); so.shadow.bias = -0.0001; so.shadow.normalBias = 0.06;
       s.add(so, so.target);
@@ -227,7 +227,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     route(p, G, nu) { // la route et ce qui est posé dessus, dans le groupe G. Rien tant que le terrain est vide. nu : une pièce seule, sans l'élan ni la fuite, avec les arches de checkpoint si nu vaut 'cp'
       if (p.vide) return;
       const i0 = nu ? p.debut : 0, i1 = nu && p.ouvert ? p.fin : p.ouvert ? p.n - 1 : p.n, n = p.n, D = i => p.demi[i], B = i => p.demi[i] + 1.6, moins = f => i => -f(i), dev = i => p.dev ? p.dev[i] : 0, sol = p.sol;
-      const raide = i => p.ch !== null && p.ch[i] < 1, lieu3 = (i, e, y) => { const c = p.ch ? p.ch[i] : 1, d = dev(i), u = e * c + y * d; return [p.x[i] - p.dz[i] * u, p.h[i] + y * c - e * d, p.z[i] + p.dx[i] * u]; }; // une route penchée à plus de 60° quelque part : l'épaisseur se compte à angle droit de la route
+      const raide = i => S.enMur(p, i), lieu3 = (i, e, y) => { if (p.looping && p.looping[i]) { const a = -p.ls[i] * y; return [p.x[i] - p.dz[i] * e + p.dx[i] * a, p.h[i] + p.lc[i] * y, p.z[i] + p.dx[i] * e + p.dz[i] * a]; } const c = p.ch ? p.ch[i] : 1, d = dev(i), u = e * c + y * d; return [p.x[i] - p.dz[i] * u, p.h[i] + y * c - e * d, p.z[i] + p.dx[i] * u]; }; // une route penchée à plus de 60° quelque part, ou un looping : l'épaisseur se compte à angle droit de la route
       const normale = (i, e) => { if (raide(i)) { const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, u = lieu3(p.trou[a] ? i : a, e, 0), v = lieu3(p.trou[b] ? i : b, e, 0), T = v.map((q, k) => q - u[k]), R = [-p.dz[i] * p.ch[i], -dev(i), p.dx[i] * p.ch[i]], N = [R[1] * T[2] - R[2] * T[1], R[2] * T[0] - R[0] * T[2], R[0] * T[1] - R[1] * T[0]], l = Math.hypot(...N) || 1; return N.map(q => q / l); }
         const a = i ? i - 1 : p.ouvert ? 0 : n - 1, b = i < n - 1 ? i + 1 : p.ouvert ? i : 0, R = e / p.demi[i], bos = p.bosse && Math.abs(R) < 1, t = Math.tan(p.pente[i]) - (p.dev && !p.trou[a] && !p.trou[b] ? e * (dev(b) - dev(a)) / (2 * p.pas) : 0) + (bos ? (1 - R * R) * (p.bosse[b] - p.bosse[a]) / (2 * p.pas) : 0), d = dev(i) + (bos ? 2 * p.bosse[i] * R / p.demi[i] : 0), l = Math.hypot(t, d, 1); return [(-p.dx[i] * t - p.dz[i] * d) / l, 1 / l, (p.dx[i] * d - p.dz[i] * t) / l]; };
       const pt = (i, e, y) => raide(i) ? lieu3(i, e, y) : [p.x[i] - p.dz[i] * e, p.h[i] + y - e * dev(i) + (p.bosse && Math.abs(e) < p.demi[i] ? p.bosse[i] * (1 - (e / p.demi[i]) ** 2) : 0), p.z[i] + p.dx[i] * e];
@@ -270,7 +270,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
           for (let k = 1; k < PROFIL.length; k++) { const u = PROFIL[k - 1], v = PROFIL[k], m = nor(i, u, v), o = nor(s, u, v); pan(c, L(i, u), L(i, v), L(s, u), L(s, v), creme, m, o); }
           for (const [j, autre, w] of [[i, (i + n - 1) % n, -1], [s, s, 1]]) if (!p.gardes[f][autre] || p.ouvert && (w < 0 ? !i : s === n - 1)) { const N = [p.dx[j] * w, 0, p.dz[j] * w]; for (let k = 1; k < PROFIL.length; k++) { const u = PROFIL[k - 1], v = PROFIL[k]; pan(c * w, L(j, [v[0], 0]), L(j, v), L(j, [u[0], 0]), L(j, u), creme, N, N); } } // ses deux bouts
         }
-        if (p.h[i] + B(i) * Math.abs(dev(i)) - 1.6 > sol) { const N = normale(i, 0).map(q => -q); facette(pt(i, B(i), -1.6), pt(i, -B(i), -1.6), pt(s, B(s), -1.6), pt(s, -B(s), -1.6), flanc, [N, N, N, N]); } // le dessous
+        if (p.looping && (p.looping[i] || p.looping[s]) || p.h[i] + B(i) * Math.abs(dev(i)) - 1.6 > sol) { const N = normale(i, 0).map(q => -q); facette(pt(i, B(i), -1.6), pt(i, -B(i), -1.6), pt(s, B(s), -1.6), pt(s, -B(s), -1.6), flanc, [N, N, N, N]); } // le dessous
         for (const [j, autre, c] of [[i, (i + n - 1) % n, -1], [s, (s + 1) % n, 1]]) if (p.trou[autre]) { const N = [p.dx[j] * c, 0, p.dz[j] * c]; facette(pt(j, -B(j), 0), pt(j, -B(j), -1.6), pt(j, B(j), 0), pt(j, B(j), -1.6), flanc, [N, N, N, N]); } // le bout, au bord d'un saut
       }
       // Les murs posés : du béton, avec un bandeau bleu en haut. Même maillage et même matière que la route.
@@ -539,7 +539,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     zones(liste, vif) { // vif : pendant qu'on peint, bien visibles
       if (this.mZones) { this.s.remove(this.mZones); this.mZones.geometry.dispose(); this.mZones.material.dispose(); this.mZones = null; }
       const p = this.p, pos = [], col = [], vert = coul('#17c553'), rouge = coul('#f0301a');
-      const pres = (x, z, de, a) => { let m = de, d = Infinity; for (let i = de; i <= a; i++) { const j = (i + p.n * 9) % p.n, c = (p.x[j] - x) ** 2 + (p.z[j] - z) ** 2; if (c < d) { d = c; m = j; } } return m; };
+      const pres = (x, z, de, a) => { let m = de, d = Infinity; for (let i = de; i <= a; i++) { const j = (i + p.n * 9) % p.n; if (p.looping && p.looping[j]) continue; const c = (p.x[j] - x) ** 2 + (p.z[j] - z) ** 2; if (c < d) { d = c; m = j; } } return m; };
       liste.forEach((q, rang) => {
         const k = rang, m = S.morceau(p, q), f = Math.ceil(q.r / p.pas) + 3, demi = p.demi[m]; if (Math.abs(S.ecart(p, m, q.x, q.z)) > demi + q.r) return;
         const pt = (x, z) => { const i = pres(x, z, m - f, m + f), l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], c = p.ch ? p.ch[i] : 1, e = S.borne(S.ecart(p, i, x, z) / c, -demi, demi); if (c < 1) { const q = S.lieu(p, i, e), k = 0.05 + rang % 40 * 0.0005; return [q[0] + p.dx[i] * l - p.dz[i] * p.dev[i] * k, q[1] + c * k, q[2] + p.dz[i] * l + p.dx[i] * p.dev[i] * k]; } const X = p.x[i] + p.dx[i] * l - p.dz[i] * e, Z = p.z[i] + p.dz[i] * l + p.dx[i] * e; return [X, S.hauteur(p, i, X, Z) + 0.05 + k % 40 * 0.0005, Z]; };
@@ -560,7 +560,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const face = new THREE.MeshBasicMaterial({ map: tex }), ban = new THREE.Mesh(new THREE.BoxGeometry(L + rayon * 2, bandeau, epais), [mat, mat, mat, mat, face, face]); ban.position.y = haut + bandeau / 2; ban.castShadow = true; g.add(ban);
       if (damier) { const d = document.createElement('canvas'); d.width = 256; d.height = 32; const k = d.getContext('2d'); for (let a = 0; a < 16; a++) for (let b = 0; b < 2; b++) { k.fillStyle = (a + b) & 1 ? '#10222e' : '#fff'; k.fillRect(a * 16, b * 16, 16, 16); }
         const dm = new THREE.Mesh(new THREE.PlaneGeometry(l, l / 8), new THREE.MeshLambertMaterial({ map: image(d) })); dm.rotation.x = -Math.PI / 2; dm.position.y = 0.06; dm.receiveShadow = true; g.add(dm); }
-      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = p.angle[i] * Math.PI / 180; G.add(g);
+      g.position.set(p.x[i], p.h[i], p.z[i]); g.rotation.order = 'YXZ'; g.rotation.y = Math.atan2(p.dx[i], p.dz[i]); if (p.dev) g.rotation.z = p.angle[i] * Math.PI / 180;
+      if (p.looping && p.looping[i]) { const a = Math.atan2(p.ls[i], p.lc[i]); g.rotation.z = 0; g.rotation.x = -a; } G.add(g); // dans un looping, d'équerre sur la route, même la tête en bas
     }
 
     /* ---------- Voitures ---------- */
@@ -606,7 +607,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         const v = ordre[r]; this.place(v, f, monde, P); if (vus && v !== bord && !vus.intersectsSphere((bulle.center.set(P.x, P.y, P.z), bulle))) continue;
         if (O && v !== bord) { const x = P.x - O.x, z = P.z - O.z, s = Math.sin(oa), c = Math.cos(oa); if (Math.abs(x * c - z * s) < 2.1 && Math.abs(x * s + z * c) < 5.5 && Math.abs(P.y - O.y) < 3) continue; } // les voitures se traversent : celles qui sont dans la nôtre boucheraient la vue
         const a = v.pa + (v.a - v.pa) * f; this.orienter(v, a, f);
-        if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); if (v.sale) for (const m of this.poste.roues) { const c = m.material.color, s = v.sale; c.set('#15191d').multiplyScalar(1 - s[3]); c.r += s[0]; c.g += s[1]; c.b += s[2]; } continue; }
+        if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z, q: this.q.clone() }; this.poste.peinture.color.copy(couleur(v, r)); if (v.sale) for (const m of this.poste.roues) { const c = m.material.color, s = v.sale; c.set('#15191d').multiplyScalar(1 - s[3]); c.r += s[0]; c.g += s[1]; c.b += s[2]; } continue; }
         this.m.compose(this.v.set(P.x, P.y + 0.04 * (Math.exp(-r / 270) - 1), P.z), this.q, this.un); // la première a les roues pile sur la route ; les autres s'enfoncent un peu, de 4 cm au plus, pour que des voitures superposées ne scintillent pas
         if (duel && !v.humain && fant < FANTOMES) { S0[0].setMatrixAt(fant, this.m); if (S0[0].instanceColor) S0[0].setColorAt(fant, couleur(v, r)); fant++; continue; }
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
@@ -620,9 +621,9 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     rayons(v, f, monde, visible) {
       this.lignes.visible = this.chocs.visible = visible; if (!visible) return;
       const P = this.place(v, f, monde, {}), a = v.pa + (v.a - v.pa) * f, L = this.lignes.geometry.attributes.position, C = this.chocs.geometry.attributes.position, an = v.cerveau.angles;
-      const D = this.p.ch3 && monde.deplier(v); if (D) this.orienter(v, a, f);
+      const p = this.p, B = p.looping && p.looping[v.idx] && !v.herbe && !v.vol ? monde.regarder(v, this.vus ||= new Float64Array(64)) : null, D = B || p.ch3 && monde.deplier(v); if (D) this.orienter(v, a, f);
       an.forEach((b, i) => {
-        if (D) { const d = Sim.rayon(this.p, D.x, D.z, D.a - b), q = this.v.crossVectors(this.nez, this.haut).multiplyScalar(Math.sin(b)).addScaledVector(this.nez, Math.cos(b)).multiplyScalar(d), h = this.haut, x = P.x + h.x * 0.6, y = P.y + h.y * 0.6, z = P.z + h.z * 0.6; L.setXYZ(i * 2, x, y, z); L.setXYZ(i * 2 + 1, x + q.x, y + q.y, z + q.z); C.setXYZ(i, x + q.x, y + q.y, z + q.z); return; }
+        if (D) { const d = B ? Math.min(5, B[i] * Sim.PORTEE) : Sim.rayon(this.p, D.x, D.z, D.a - b), q = this.v.crossVectors(this.nez, this.haut).multiplyScalar(Math.sin(b)).addScaledVector(this.nez, Math.cos(b)).multiplyScalar(d), h = this.haut, x = P.x + h.x * 0.6, y = P.y + h.y * 0.6, z = P.z + h.z * 0.6; L.setXYZ(i * 2, x, y, z); L.setXYZ(i * 2 + 1, x + q.x, y + q.y, z + q.z); C.setXYZ(i, x + q.x, y + q.y, z + q.z); return; }
         const d = Sim.rayon(this.p, P.x, P.z, a - b), x = P.x + Math.sin(a - b) * d, z = P.z + Math.cos(a - b) * d;
         const y = P.y + 0.6 - (v.nx * (x - P.x) + v.nz * (z - P.z)) / Math.max(0.3, v.ny); // dans le plan de la voiture
         L.setXYZ(i * 2, P.x, P.y + 0.6, P.z); L.setXYZ(i * 2 + 1, x, y, z); C.setXYZ(i, x, y, z);
@@ -636,16 +637,20 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     aBord(v, monde, dt, calme) {
       const V = this.vue, B = this.bord, p = this.p, g = this.poste, neuf = !V.pret || V.qui !== v, T = neuf ? V.tete = { tangue: B.tangue, roule: B.roule, regard: 0, x: 0, z: 0 } : V.tete, k = q => neuf ? 1 : 1 - Math.exp(-dt * q), vers = (c, but, q) => { T[c] += (but - T[c]) * k(q); };
       V.pret = true; V.qui = v; V.cap = B.a; V.cible.set(B.x, B.y, B.z); V.dist = S.borne(V.dist, 10, 36); if (!V.tenu) { V.lacet *= 1 - k(5); V.tangage += (0.27 - V.tangage) * k(5); }
-      vers('tangue', B.tangue, 12); vers('roule', B.roule, 9);
-      let r = 0; if (!v.herbe && !v.mort) { // la route où la voiture sera dans une demi-seconde environ
+      vers('tangue', B.tangue, 12); vers('roule', B.roule, 9); this.boucler(p.looping && p.looping[v.idx] && !v.herbe, dt);
+      const L = [p, ...(p.annexes || [])].some(q => q.looping); if (L) V.qBord = neuf || !V.qBord ? B.q.clone() : V.qBord.slerp(B.q, k(14)); // avec un looping, les angles vus du ciel sautent d'un coup : la tête suit la voiture en entier
+      let r = 0; if (!v.herbe && !v.mort && !(p.looping && p.looping[v.idx])) { // la route où la voiture sera dans une demi-seconde environ
         const j = v.idx + Math.round((8 + v.v * 0.5) / p.pas), i = p.ouvert ? Math.min(j, p.n - 1) : j % p.n, x = p.x[i] - B.x, z = p.z[i] - B.z; r = Math.atan2(x, z) - B.a; r = Math.atan2(Math.sin(r), Math.cos(r)); r = Math.abs(r) > 1.2 || x * x + z * z < 25 ? 0 : S.borne(r * 0.55, -0.35, 0.35); }
       vers('regard', r, 4); const fort = v.mort ? 0 : Math.min(v.v / 25, 1); vers('x', v.volant * fort * 0.035, 5); vers('z', -v.gaz * fort * 0.03, 5);
       const s = calme ? 0 : fort * (v.vol ? 0 : v.herbe ? 0.012 : 0.0016), t = monde.t, o = g.oeil; // vibrations, plus fortes dans l'herbe
       g.regler(v, monde.auto.vitesseMax, k(18));
-      g.g.position.set(B.x, B.y, B.z); g.g.quaternion.setFromEuler(this.e.set(T.tangue, B.a, T.roule)); g.g.updateMatrixWorld();
+      g.g.position.set(B.x, B.y, B.z); if (L) g.g.quaternion.copy(V.qBord); else g.g.quaternion.setFromEuler(this.e.set(T.tangue, B.a, T.roule)); g.g.updateMatrixWorld();
       this.cam.position.set(o[0] + T.x + s * 0.5 * Math.sin(t * 47), o[1] + s * Math.sin(t * 61), o[2] + T.z).applyMatrix4(g.g.matrixWorld);
       this.cam.quaternion.copy(g.g.quaternion).multiply(this.q.setFromEuler(this.e.set(S.borne(V.tangage - 0.27, -0.6, 0.9) - 0.1, Math.PI + T.regard - V.lacet, T.x * 0.8)));
       this.optique(62 + (V.dist - 19) * 1.4 + (this.cam.aspect < 1 ? 14 : 0), 0.06, true); this.ciel.position.copy(this.cam.position); this.ombre(V.cible, 60);
+    }
+    boucler(oui, dt) { // V.boucle passe de 0 à 1 dans un looping ; l'œil s'y habitue à l'ombre : le dessous est mieux éclairé, sinon la route est noire en haut
+      const V = this.vue; V.boucle = (V.boucle || 0) + ((oui ? 1 : 0) - (V.boucle || 0)) * (1 - Math.exp(-dt * 5)); this.jour.groundColor.set('#86805f').lerp(this.ombreClaire ||= coul('#d9d4d2').multiplyScalar(2.4), V.boucle);
     }
     camera(mode, cible, cap, dt) { // cible : {x,y,z}
       this.optique(50, 1, false);
@@ -656,11 +661,14 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       V.pret = true;
       const a = (fixe ? 0 : V.cap + Math.PI) + V.lacet, base = mode === 'stade' ? this.demiStade / 24 : fixe ? this.etendue * (1.16 / Math.min(1.25, this.cam.aspect)) / 24 : 1, D = V.dist * base;
       const n = V.haut ||= new V3(0, 1, 0), p = !fixe && this.p.ch3 && cible.ny !== undefined ? S.borne((0.8 - cible.ny) / 0.5, 0, 1) * 0.75 : 0; n.lerp(this.v.set((cible.nx || 0) * p, 1 - p + (cible.ny || 0) * p, (cible.nz || 0) * p).normalize(), 1 - Math.exp(-dt * 4)).normalize(); // sur une route en mur, la caméra penche avec la voiture
-      const u = 1.5 + Math.sin(V.tangage) * D; this.cam.up.copy(n); this.cam.position.set(V.cible.x + Math.sin(a) * Math.cos(V.tangage) * D + n.x * u, V.cible.y + n.y * u, V.cible.z + Math.cos(a) * Math.cos(V.tangage) * D + n.z * u);
+      const u = 1.5 + Math.sin(V.tangage) * D; this.cam.up.copy(n); this.boucler(cible.nez, dt); this.cam.position.set(V.cible.x + Math.sin(a) * Math.cos(V.tangage) * D + n.x * u, V.cible.y + n.y * u, V.cible.z + Math.cos(a) * Math.cos(V.tangage) * D + n.z * u);
+      const vu = this.vu ||= new V3(); vu.copy(V.cible).addScaledVector(n, 1.5);
+      if (cible.nez) { const B = V.dans ||= { o: new V3(), v: new V3(), n: new V3() }, R = cible.rayon, l = Math.min(Math.cos(V.tangage) * D, R * 0.65), h = Math.min(u, R * 0.42); B.n.set(cible.nx, cible.ny, cible.nz); B.v.set(cible.x, cible.y, cible.z).addScaledVector(B.n, 1.5); B.o.set(cible.x, cible.y, cible.z).addScaledVector(cible.nez, -l).addScaledVector(B.n, h); } // dans un looping, elle suit la voiture la tête en bas, sans sortir du cercle
+      if (V.boucle > 0.01 && V.dans) { const w = V.boucle * V.boucle * (3 - 2 * V.boucle); this.cam.position.lerp(V.dans.o, w); vu.lerp(V.dans.v, w); this.cam.up.lerp(V.dans.n, w).normalize(); }
       this.cam.position.y = Math.max(this.cam.position.y, this.ySol + 1.5); // jamais sous l'herbe
       if (!fixe) this.vise.value.set(V.cible.x, V.cible.y + 1, V.cible.z, 7);
       this.ciel.position.copy(this.cam.position);
-      this.cam.lookAt(V.cible.x + n.x * 1.5, V.cible.y + n.y * 1.5, V.cible.z + n.z * 1.5);
+      this.cam.lookAt(vu);
       this.ombre(V.cible, Math.min(fixe ? this.etendue * 0.6 : Math.max(60, D * 1.6), 320));
     }
     // La vue du moment, au format de libre() : la visite commence là où on regardait
@@ -670,6 +678,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     }
     // Caméra de l'éditeur et de la visite libre : tourne autour du point { x, y, z } du terrain
     libre(C, peint) { // peint : sans les tunnels, pour voir la route
+      if (this.vue.boucle) this.boucler(false, 9);
       this.optique(50, 1, false); if (peint) this.vise.value.w = -1;
       const k = Math.cos(C.tangage) * C.dist, c = this.v.set(C.x, C.y, C.z); this.cam.position.set(C.x + Math.sin(C.lacet) * k, Math.max(this.ySol + 3, C.y + Math.sin(C.tangage) * C.dist), C.z + Math.cos(C.lacet) * k);
       this.ciel.position.copy(this.cam.position); this.cam.lookAt(c); this.cam.updateMatrixWorld(); this.ombre(c, Math.min(Math.max(60, C.dist * 0.9), 320));

@@ -354,6 +354,8 @@ function trame(t) {
   let cible = P, cap = suivie.pa + (suivie.a - suivie.pa) * f + suivie.glisse; // la caméra suit la route de la voiture, pas son nez : on la voit déraper
   if (suivie.mort) cible = { x: suivie.x, y: Math.max(piste.sol, suivie.y), z: suivie.z };
   if (cam === 'foule') { const vi = ordre.filter(v => !v.mort), m = vi[vi.length >> 2] || suivie; cible = { x: m.x, y: m.y, z: m.z }; cap = m.herbe ? m.a + m.glisse : Math.atan2(piste.dx[m.idx], piste.dz[m.idx]); }
+  const Q = suivie.herbe ? suivie.annexe : piste, iQ = suivie.herbe ? suivie.iAnnexe : suivie.idx, serre = Q && Q.looping && !suivie.mort ? Q.looping[iQ] : 0;
+  if (serre && cam === 'tete') { cap = Math.atan2(Q.dx[iQ], Q.dz[iQ]); if (!suivie.vol) { scene.orienter(suivie, 0, f); cible = { ...P, nez: scene.nez.clone(), rayon: 1 / serre }; } } // vue du ciel, une voiture à l'envers fait demi-tour : la caméra garde le sens du looping
   scene.voitures(monde, ordre, f, teinte, aBord() ? suivie : null); scene.rayons(suivie, f, monde, $('cRayons').checked && !suivie.mort && !suivie.humain);
   if (cam === 'pilote') scene.aBord(suivie, monde, dt, calme.matches); else if (cam === 'libre') avancerVisite(dt); else scene.camera(cam, cible, cap, dt); scene.dessiner(); etiqueter(f); afficher(t); montrerTouches(); dessin += (performance.now() - t0 - dessin) * 0.1;
 }
@@ -515,10 +517,10 @@ function versM(a, b, y = piste.sol) { const r = scene.visee(a, b, plan.clientWid
 function toucher(a, b, p = piste, de) { // le morceau de route sous la souris, le plus proche de l'œil ; de : le précédent du trait de pinceau, qui reste sur sa route même en croisant un pont
   const { origin: o, direction: d } = scene.visee(a, b, plan.clientWidth, plan.clientHeight); let m = null; if (d.y > -0.01 || p.vide) return null;
   for (let i = 0; i < p.n; i++) {
-    if (peint && p.trou[i]) continue; // rien à peindre au-dessus du vide
-    if (p.ch && p.ch[i] < 1) { // une route en mur : là où le regard coupe son plan
-      const c = p.ch[i], q = p.dev[i], ux = -p.dz[i] * c, uy = -q, uz = p.dx[i] * c, vy = Math.tan(p.pente[i]), nx = uy * p.dz[i] - uz * vy, ny = uz * p.dx[i] - ux * p.dz[i], nz = ux * vy - uy * p.dx[i], b = d.x * nx + d.y * ny + d.z * nz; if (Math.abs(b) < 1e-3) continue;
-      const t = ((p.x[i] - o.x) * nx + (p.h[i] - o.y) * ny + (p.z[i] - o.z) * nz) / b, x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, l = (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], e = (x - p.x[i]) * ux + (y - p.h[i] - l * vy) * uy + (z - p.z[i]) * uz;
+    if (peint && (p.trou[i] || p.looping && p.looping[i])) continue; // rien à peindre au-dessus du vide, ni dans un looping
+    if (S.enMur(p, i)) { // une route en mur ou dans un looping : là où le regard coupe son plan
+      const c = p.ch[i], q = p.dev[i], L = p.looping && p.looping[i], tx = L ? p.dx[i] * p.lc[i] : p.dx[i], tz = L ? p.dz[i] * p.lc[i] : p.dz[i], ux = -p.dz[i] * c, uy = -q, uz = p.dx[i] * c, vy = L ? p.ls[i] : Math.tan(p.pente[i]), nx = uy * tz - uz * vy, ny = uz * tx - ux * tz, nz = ux * vy - uy * tx, b = d.x * nx + d.y * ny + d.z * nz; if (Math.abs(b) < 1e-3) continue;
+      const t = ((p.x[i] - o.x) * nx + (p.h[i] - o.y) * ny + (p.z[i] - o.z) * nz) / b, x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, l = L ? S.devant(p, i, x, y, z) : (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i], e = (x - p.x[i]) * ux + (y - p.h[i] - l * vy) * uy + (z - p.z[i]) * uz;
       if (t > 0 && Math.abs(e) <= p.demi[i] + 1.5 && Math.abs(l) <= p.pas * 0.8 && (!m || t < m.f)) m = { i, e, f: t, x, z }; continue;
     }
     let e = 0, t = 0, x = 0, z = 0; for (let k = 0; k < (p.dev && p.dev[i] || p.bosse && p.bosse[i] ? 4 : 1); k++) { t = (S.lieu(p, i, e)[1] - o.y) / d.y; x = o.x + d.x * t; z = o.z + d.z * t; e = S.ecart(p, i, x, z); }
@@ -618,7 +620,7 @@ function dessinerPlan() {
   if (bord) { const i = L[m], c = bord.cote ? 1 : -1; let k = i; for (let n = 0; n < p.n && p.trou[k]; n++) k = (k + c + p.n) % p.n; tour({ x: p.x[i], z: p.z[i] }, p.h[i], p.dx[k] * c, p.dz[k] * c); }
   const i = L[m], q = E.points[m], [u, v] = versPx(p.x[i], p.z[i], p.h[i]), fleche = (u, v, c) => { x.fillStyle = c; x.strokeStyle = '#fff'; x.lineWidth = 2; for (const s of [-1, 1]) { x.beginPath(); x.moveTo(u, v + s * 17); x.lineTo(u - 10, v + s * 4); x.lineTo(u + 10, v + s * 4); x.closePath(); x.stroke(); x.fill(); } };
   if (C.tangage < 1.35) { x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); x.moveTo(u, v - 12); x.lineTo(u, v - 62); x.stroke(); fleche(u, v - 76, '#1769c2'); poignees.push({ type: 'haut', u, v: v - 76 }); mot(nb(q[2] || 0, (q[2] || 0) % 1 ? 1 : 0) + ' m', u, v - 108); }
-  for (const s of [-1, 1]) { const e = s * (p.demi[i] + 1), [X, Y, Z] = S.lieu(p, i, e), [a0, b0] = versPx(X, Z, Y), g = Math.max(1, 34 / (Math.hypot(a0 - u, b0 - v) || 1)), a = u + (a0 - u) * g, b = v + (b0 - v) * g; rond(a, b, 10, '#0f7a35', '#fff', 3); x.fillStyle = '#fff'; x.fillText('↕', a, b + 1); poignees.push({ type: 'penche', cote: s, u: a, v: b }); }
+  if (Ed.loopingDe(E.points, E.ouvert, m) < 0) for (const s of [-1, 1]) { const e = s * (p.demi[i] + 1), [X, Y, Z] = S.lieu(p, i, e), [a0, b0] = versPx(X, Z, Y), g = Math.max(1, 34 / (Math.hypot(a0 - u, b0 - v) || 1)), a = u + (a0 - u) * g, b = v + (b0 - v) * g; rond(a, b, 10, '#0f7a35', '#fff', 3); x.fillStyle = '#fff'; x.fillText('↕', a, b + 1); poignees.push({ type: 'penche', cote: s, u: a, v: b }); }
   if (q[4]) mot(nb(Math.abs(q[4])) + '°', u, v + 26, '#0f7a35');
 }
 // Profil : la hauteur de la route tout au long du circuit
@@ -637,7 +639,7 @@ $('profil').onpointerdown = e => {
   const p = piste, m = mesureProfil(p); let k = -1, d = 16; E.points.forEach((q, i) => { const c = Math.hypot(m.X(p.place(i)) - e.offsetX, m.Y(q[2] || 0) - e.offsetY) - (choix.has(i) ? 3 : 0); if (c < d) { d = c; k = i; } });
   if (k < 0) { const i = S.borne(Math.round((e.offsetX - 48) / ($('profil').clientWidth - 66) * (p.n - 1)), 0, p.n - 1); Cb.x = p.x[i]; Cb.z = p.z[i]; return; } // ailleurs : la vue va à cet endroit
   $('profil').setPointerCapture(e.pointerId); choisirOutil(null, true); choisirPoint(k, e.shiftKey);
-  gesteP = { y: e.offsetY, max: m.max, avant: photo(), h: new Map([...choix].map(i => [i, E.points[i][2] || 0])), bouge: false };
+  gesteP = { y: e.offsetY, max: m.max, avant: photo(), h: new Map([...avecLooping(choix)].map(i => [i, E.points[i][2] || 0])), bouge: false };
 };
 $('profil').onpointermove = e => {
   if (!gesteP || (!gesteP.bouge && Math.abs(e.offsetY - gesteP.y) < 3)) return; if (!gesteP.bouge) { gesteP.bouge = true; E.doux = E.bords = true; } const m = mesureProfil(piste); monter(gesteP.h, m.H(e.offsetY) - m.H(gesteP.y));
@@ -653,7 +655,7 @@ const essayer = () => { aRefaire = true; }; // la route est redessinée une fois
 let etaitPret = true; function appliquerCircuit(raison = 'Circuit modifié') {
   const fini = etaitPret; brouillon = null; aRefaire = false;
   if (E.pose && !E.vide) { const P = E.points, c = Ed.rangerLignes(E, S.creerPiste(P, E.largeur, E.sauts, { ...E, trace: true })); E.points = c.points; E.elements = c.elements; if (E.points !== P) { choix.clear(); if (Array.isArray(E.sauts)) E.sauts = true; } }
-  if (enchainer()) aPart(); if (E.sautsLibres && !E.libres.length) { E.sautsLibres = false; if (!E.points.some(q => q[3] === 1)) E.sauts = false; } for (const i of choix) if (i >= E.points.length) choix.delete(i); for (const s of lot) { const [n] = numeros(s); if (!(s[0] === 'c' ? E.cubes[n] : n === actif() || E.libres[place(n)])) lot.delete(s); } voirLibres(); if (horsCourse()) { piste = batir(); scene.piste(piste, true); aDire = raison; sauver(); } else { pisteCourse = aDire = null; changerMonde(raison, true); } if (elt >= elementsVus().length) elt = -1; accorder(); alerter(piste); dessinerChoix(); dessinerCircuits();
+  if (enchainer()) aPart(); if (E.sautsLibres && !E.libres.length) { E.sautsLibres = false; if (!E.points.some(q => q[3] === 1)) E.sauts = false; } if (E.points.some(q => q[8])) E.sauts ||= true; /* un looping demande le vrai poids des voitures */ for (const i of choix) if (i >= E.points.length) choix.delete(i); for (const s of lot) { const [n] = numeros(s); if (!(s[0] === 'c' ? E.cubes[n] : n === actif() || E.libres[place(n)])) lot.delete(s); } voirLibres(); if (horsCourse()) { piste = batir(); scene.piste(piste, true); aDire = raison; sauver(); } else { pisteCourse = aDire = null; changerMonde(raison, true); } if (elt >= elementsVus().length) elt = -1; accorder(); alerter(piste); dessinerChoix(); dessinerCircuits();
   etaitPret = pretCourse(); if (enEdition() && etaitPret && !fini && raison === 'Circuit modifié') annoncer('Circuit prêt ! Conduis, ou lance les IA.', 5);
 }
 const accorder = () => { $('cSauts').checked = !!E.sauts; $('cStrict').checked = E.strict; $('strict').hidden = !E.sauts; $('tours').hidden = E.ouvert || !!enchaine; $('unTour').hidden = !$('tours').hidden; $(E.ouvert ? 'fOuvert' : 'fBoucle').checked = true; $('bFermer').hidden = !E.ouvert || E.vide; const m = manque()[0]; $('bPoser').hidden = !m || E.vide; $('bPoser').textContent = m === 'arrivee' ? 'Poser l\'arrivée' : 'Poser le départ'; for (const b of ['bConduire', 'bTester']) $(b).classList.toggle('attente', !pretCourse()); conseil(); }; // les cases suivent le circuit
@@ -671,7 +673,7 @@ function degager() { // la carte de droite ne doit pas cacher les poignées
 }
 const regarder = i => { Cb.x = piste.x[i]; Cb.z = piste.z[i]; Cb.dist = Math.min(Cb.dist, 220); };
 function alerter(p) {
-  const k = p === piste && !horsCourse() && enchaine ? enchaine.course : null, l = [...Ed.verifier(p, E.elements, E.auto.vitesseMax * 3.6), ...(k ? Ed.verifierLiens(k, E.auto.vitesseMax * 3.6) : [])]; $('alerte').hidden = !l.length;
+  const k = p === piste && !horsCourse() && enchaine ? enchaine.course : null, l = [...Ed.verifier(p, E.elements, E.auto.vitesseMax * 3.6, E.auto.acceleration), ...(k ? Ed.verifierLiens(k, E.auto.vitesseMax * 3.6) : [])]; $('alerte').hidden = !l.length;
   $('alerte').replaceChildren(...l.slice(0, 2).map(m => el('li', {}, el('button', { textContent: m.texte, title: 'Voir l\'endroit', onclick: () => { if (m.x !== undefined) Object.assign(Cb, { x: m.x, z: m.z, dist: Math.min(Cb.dist, 220) }); else if (m.i >= 0 && m.i < piste.n) regarder(m.i); } }))));
   if (k) p = k; const s = Ed.sauts(p).length - (k ? k.liens.length : 0), c = p.controles.length - 1, h = Math.max(...p.base) - Math.min(...p.base); $('infoCircuit').textContent = `${nb(p.L)} m, ${c} checkpoint${c > 1 ? 's' : ''}, ${s} saut${s > 1 ? 's' : ''}, ${nb(h)} m de dénivelé.`;
 }
@@ -716,6 +718,7 @@ for (const [c, s, t] of [['g', -1, 'gauche'], ['d', 1, 'droite']]) {
   compo('croisee', 'Boucle croisée', 'croisee', { rayon: M('Rayon', 45, 30, 120, 5), hauteur: M('Hauteur du pont', 9, 7, 30) }); compo('fer', 'Fer à cheval', 'ferACheval', { rayon: M('Rayon', 35, 20, 100, 5), ouverture: DEG('Ouverture', 40, 10, 60, 5) });
   PIECES['mur-' + c] = { nom: 'Virage vertical à ' + t, r: { angle: DEG('Angle', 180, 45, 360, 15), rayon: M('Rayon', 60, 25, 200, 5), devers: PENCHE(90), montee: MONTEE }, f: tourne };
   PIECES['paroi-' + c] = { nom: 'Route à 90° à ' + t, r: { longueur: M('Longueur du mur', 80, 20, 400, 10), devers: PENCHE(90), montee: MONTEE }, f: (P, o) => Ed.composees.mur(P, o, s) };
+  PIECES['looping-' + c] = { nom: 'Looping, sortie à ' + t, r: { hauteur: M('Hauteur', 24, S.LOOPING[0], 60) }, f: (P, o) => Ed.composees.looping(P, { ...o, ecart: Math.max(22, E.largeur + 8) }, s) };
   PIECES['montee-' + c] = { nom: 'Montée qui tourne à ' + t, r: { montee: M('Hauteur', 12, 1, 40), angle: DEG('Angle', 90, 15, 270, 15), rayon: M('Rayon', 60, 20, 200, 5), devers: PENCHE(0) }, f: tourne };
   PIECES['toupie-' + c] = { nom: 'Toupie à ' + t, r: { tours: ['Tours', 1, 1, 5, 0.5, v => nb(v, v % 1 ? 1 : 0)], rayon: M('Rayon', 32, 20, 100, 2), devers: PENCHE(45), montee: M('Montée', 14, 8, 70) }, f: tourne };
   PIECES['releve-' + c] = { nom: 'Virage relevé à ' + t, r: { angle: DEG('Angle', 90, 15, 180, 5), devers: PENCHE(35), rayon: M('Rayon', 55, 15, 200, 5), montee: MONTEE }, f: tourne };
@@ -755,11 +758,12 @@ const valeurs = Object.fromEntries(Object.entries(PIECES).map(([k, p]) => [k, Ob
 const lireLibres = l => Ed.lireLibres(l).map(F => { const d = Object.hasOwn(PIECES, F.nom) && PIECES[F.nom], o = {}; if (!d || d.sol !== undefined) return { ...F, nom: 'assemblage', o }; for (const [c, r] of Object.entries(d.r)) o[c] = Number.isFinite(F.o[c]) ? S.borne(F.o[c], r[2], r[3]) : r[1]; return { ...F, o }; });
 DEFAUT.libres = []; E.libres = lireLibres(E.libres);
 const source = (nom, o) => PIECES[nom].f ? P => PIECES[nom].f(P, o) : P => Ed.relief(P, Ed.PROFILS[PIECES[nom].profil || nom](o)); // la pièce, au bout d'une route
-const commeBloc = (p = piste) => E.ouvert ? { points: E.points, c0: Math.atan2(p.dx[p.debut], p.dz[p.debut]), c1: Ed.capFinal(E.points) } : null;
+const commeBloc = (p = piste) => E.ouvert ? { points: E.points, c0: S.cap(p, p.debut), c1: Ed.capFinal(E.points) } : null;
 const trouer = r => { if (E.points.some(q => q[3] === 1)) E.sauts ||= true; return r; };
 /* Change le circuit. Rend les points de la pièce { de, a }, ou { libre: son numéro } si elle reste détachée. ou :
    { k } après un point, { i, e } sur la route, au morceau i ; { x, z, tour } dans l'herbe, où elle se lie si elle touche presque une route, sauf avec { libre: true } ; { bout, inv } liée à un bout ; { x, z, tour, pres: true } à la place de la portion la plus proche. */
 const objetNeuf = (t, o) => ({ t, u: 0, e: 0, l: Ed.TAILLES[t][0], ...(Ed.HAUTS[t] ? { h: Ed.HAUTS[t][0] } : {}), ...(Ed.VITESSES[t] ? { v: Ed.VITESSES[t][0] } : {}), ...o });
+const avecLooping = l => new Set([...l].flatMap(i => { const k = Ed.loopingDe(E.points, E.ouvert, i); return k < 0 ? [i] : [k, (k + 1) % E.points.length]; })); // l'entrée et la sortie d'un looping bougent ensemble
 const aPart = () => { if (!E.sauts) E.sauts = E.sautsLibres = true; }; // une route à part ne sert que si on peut quitter le circuit : la règle suit, et repart avec la dernière
 function construire(nom, o, ou) {
   if (ou && ou.sur >= 0) { // sur une autre route : c'est elle qu'on modifie
@@ -785,7 +789,7 @@ function construire(nom, o, ou) {
   }
   if (ou.pres) { const r = Ed.deposer(E.points, E, ou.x, ou.z, ou.tour, source(nom, o)); E.points = r.points; trouer(); recaler(); if (ou.garde) { const F = morceau(); E.elements = [...E.elements, ...F.elements.map(q => ({ ...q, u: r.de + q.u / (F.points.length - 1) * (r.a - r.de) }))]; } return r; }
   if (d.f) {
-    const k = ou.k ?? Math.min(fin, Math.floor(p.u[ou.i])), i = p.place(k), cap = E.ouvert && k === fin ? Ed.capFinal(E.points) : E.points[k][3] === 1 ? Ed.axe(p, k, 1).cap : Math.atan2(p.dx[i], p.dz[i]);
+    const k = ou.k ?? Math.min(fin, Math.floor(p.u[ou.i])), i = p.place(k), cap = E.ouvert && k === fin ? Ed.capFinal(E.points) : E.points[k][3] === 1 ? Ed.axe(p, k, 1).cap : S.cap(p, i);
     if (!E.ouvert) { E.ouvert = true; E.points[fin][3] = 0; E.elements = E.elements.filter(q => q.u <= fin); } // une boucle s'ouvre pour laisser la place
     const r = Ed.inserer(E.points, E.elements, k, cap, P => d.f(P, o)); E.points = r.points; E.elements = r.elements; return trouer(r);
   }
@@ -821,7 +825,7 @@ $('bFermer').onclick = () => { if (modifier(() => { E.points = Ed.fermer(E.point
 
 /* La palette du bas : des familles, et des images */
 const gd = (...l) => l.flatMap(k => [k + '-g', k + '-d']);
-const FAMILLES = { route: ['Route', ['droite', 's', 'chicane', 'slalom', ...gd('decale', 'zigzag'), 'serpentin', 'retrecie', 'elargie', 'entonnoir', 'dessin']], types: ['Types de route', [...[1, 2, 3].flatMap(g => ['droite', 'virage-g', 'virage-d'].map(k => `g${g}-${k}`)), 'sol-11', 'sol-12', 'sol-13', 'sol-10']], blocs: ['Blocs', Object.keys(Ed.CUBES).map(t => 'c-' + t)], virages: ['Virages', gd('virage-30', 'virage-45', 'virage-60', 'virage', 'virage-135', 'virage-180', 'epingle', 'resserre', 'releve', 'fer', 'croisee')], relief: ['Relief', ['montee', 'descente', ...gd('montee'), 'pont', 'escalier', 'dosdane', 'bosse', 'vagues', 'rafale', 'montagnes', 'cuvette', 'plongeon', 'lacets']], sauts: ['Sauts', ['petit-saut', 'tremplin', 'grand-saut', 'sauts', 'gradins', 'cloche', 'perche', 'pontCoupe', 'ilots', 'falaise', ...gd('saut-decale', 'saut-virage')]], figures: ['Acrobaties', gd('paroi', 'parois', 'mur', 'vrille', 'toboggan', 'colimacon', 'toupie', 'spirale', 'escargot')], formes: ['Formes', Object.keys(FORMES)], sol: ['Sol', ['sol-0', 'sol-2', 'sol-3', 'sol-4', 'sol-5', 'sol-6', 'sol-7', 'sol-8', 'sol-9', 'sol-1']], plaques: ['Plaques', Object.keys(PLAQUES)], objets: ['Obstacles', ['mur', 'poteau', 'barrieres', 'passage', 'chicanes', 'quilles', 'bumper', 'tourniquet', 'mobile', 'bloc']], tunnels: ['Tunnels', Object.keys(S.TUNNELS)], decors: ['Décors', ['arbre', 'sapin', 'palmier', 'cactus', 'rocher', 'allee', 'palmiers', 'tribune', 'ecran', 'fleche', 'projecteur', 'drapeau']], lignes: ['Départ', ['depart', 'arrivee', 'cp']] };
+const FAMILLES = { route: ['Route', ['droite', 's', 'chicane', 'slalom', ...gd('decale', 'zigzag'), 'serpentin', 'retrecie', 'elargie', 'entonnoir', 'dessin']], types: ['Types de route', [...[1, 2, 3].flatMap(g => ['droite', 'virage-g', 'virage-d'].map(k => `g${g}-${k}`)), 'sol-11', 'sol-12', 'sol-13', 'sol-10']], blocs: ['Blocs', Object.keys(Ed.CUBES).map(t => 'c-' + t)], virages: ['Virages', gd('virage-30', 'virage-45', 'virage-60', 'virage', 'virage-135', 'virage-180', 'epingle', 'resserre', 'releve', 'fer', 'croisee')], relief: ['Relief', ['montee', 'descente', ...gd('montee'), 'pont', 'escalier', 'dosdane', 'bosse', 'vagues', 'rafale', 'montagnes', 'cuvette', 'plongeon', 'lacets']], sauts: ['Sauts', ['petit-saut', 'tremplin', 'grand-saut', 'sauts', 'gradins', 'cloche', 'perche', 'pontCoupe', 'ilots', 'falaise', ...gd('saut-decale', 'saut-virage')]], figures: ['Acrobaties', gd('looping', 'paroi', 'parois', 'mur', 'vrille', 'toboggan', 'colimacon', 'toupie', 'spirale', 'escargot')], formes: ['Formes', Object.keys(FORMES)], sol: ['Sol', ['sol-0', 'sol-2', 'sol-3', 'sol-4', 'sol-5', 'sol-6', 'sol-7', 'sol-8', 'sol-9', 'sol-1']], plaques: ['Plaques', Object.keys(PLAQUES)], objets: ['Obstacles', ['mur', 'poteau', 'barrieres', 'passage', 'chicanes', 'quilles', 'bumper', 'tourniquet', 'mobile', 'bloc']], tunnels: ['Tunnels', Object.keys(S.TUNNELS)], decors: ['Décors', ['arbre', 'sapin', 'palmier', 'cactus', 'rocher', 'allee', 'palmiers', 'tribune', 'ecran', 'fleche', 'projecteur', 'drapeau']], lignes: ['Départ', ['depart', 'arrivee', 'cp']] };
 const BLOCS = { tour: 'Tour', treillis: 'Pylône en treillis', dalle: 'Dalle', plateau: 'Plateau d\'herbe', ile: 'Plateau avec mare', bassin: 'Bassin d\'eau', cube: 'Cube de couleur' }, nomTuile = k => PIECES[k] ? PIECES[k].nom : k.startsWith('c-') ? BLOCS[k.slice(2)] : NOMS[k] || (k === 'dessin' ? 'Dessiner à la main' : SOL_NOMS[k.slice(4)]), outilDe = k => k === 'dessin' ? k : k.startsWith('c-') ? { cube: k.slice(2) } : k.startsWith('sol-') ? { sol: +k.slice(4) } : { t: k };
 function route2d(x, l, h, p) { // la route vue de dessus, ajustée au cadre
   const b = p.bornes, k = Math.min((l - 24) / (b[2] - b[0]), (h - 24) / (b[3] - b[1]), 2.4), X = i => (p.x[i] - (b[0] + b[2]) / 2) * k + l / 2, Y = i => (p.z[i] - (b[1] + b[3]) / 2) * k + h / 2, w = S.borne(p.largeur * k, 5, 14);
@@ -838,8 +842,8 @@ function maquette(k) {
 }
 const maquettes = new Map(), aPhoto = new Set(); let tournante = null; // tournante : la tuile sous la souris, sa maquette se balance
 function photoTuile(k, balance = 0) {
-  if (!maquettes.has(k)) maquettes.set(k, maquette(k)); const cote = (FAMILLES.relief[1].includes(k) || FAMILLES.sauts[1].includes(k)) && !/-[gd]$/.test(k), t = $('tuile-' + k).firstChild, forme = FORMES[k];
-  const ok = scene.photographier(maquettes.get(k), t, (forme ? Math.PI : cote ? 1.05 : NOMS[k] || k.startsWith('sol') ? 0.75 : 0.3) + Math.sin(balance * 1.6) * 0.55, forme ? 0.95 : cote ? 0.3 : NOMS[k] || k.startsWith('sol') ? 0.42 : 0.72);
+  if (!maquettes.has(k)) maquettes.set(k, maquette(k)); const cote = (FAMILLES.relief[1].includes(k) || FAMILLES.sauts[1].includes(k)) && !/-[gd]$/.test(k), t = $('tuile-' + k).firstChild, forme = FORMES[k], boucle = k.startsWith('looping');
+  const ok = scene.photographier(maquettes.get(k), t, (forme ? Math.PI : boucle ? (k.endsWith('d') ? -0.75 : 0.75) : cote ? 1.05 : NOMS[k] || k.startsWith('sol') ? 0.75 : 0.3) + Math.sin(balance * 1.6) * 0.55, forme ? 0.95 : cote || boucle ? 0.3 : NOMS[k] || k.startsWith('sol') ? 0.42 : 0.72);
   if (k === 'dessin') { const x = t.getContext('2d'); x.save(); x.translate(140, 62); x.rotate(-0.8); x.fillStyle = '#ffb400'; x.fillRect(16, -10, 52, 20); x.fillStyle = '#10222e'; x.beginPath(); x.moveTo(0, 0); x.lineTo(16, -10); x.lineTo(16, 10); x.fill(); x.restore(); } return ok;
 }
 function trameTuiles(dt) { // quelques photos par image, seulement pour la famille affichée
@@ -1086,7 +1090,7 @@ plan.onpointerdown = e => {
   const h = poignees.find(h => Math.hypot(h.u - a, h.v - b) < 18);
   if (h && h.type === 'plus') { const T = tenirBout(h), q = T.points[T.k], y = piste.h[T.axe.i], [x, z] = versM(a, b, y); geste = { type: 'plus', a, b, avant: T.avant, T, y, x: q[0] - x, z: q[1] - z }; return; }
   if (h && elt >= 0) { geste = { type: 'orienter', a, b, avant, h, cap: capSouris(a, b, h), de: elementsVus()[elt].a || 0 }; return; }
-  if (h) { const m = [...choix].pop(), i = lieux(piste)[m], y = piste.h[i], [, v0] = versPx(piste.x[i], piste.z[i], y), [, v1] = versPx(piste.x[i], piste.z[i], y + 1); geste = { type: h.type, cote: h.cote, a, b, avant, px: Math.max(0.5, v0 - v1), h, cap: h.type === 'tour' && capSouris(a, b, h), de: new Map([...choix].map(k => [k, E.points[k][h.type === 'haut' ? 2 : 4] || 0])) }; return; }
+  if (h) { const m = [...choix].pop(), i = lieux(piste)[m], y = piste.h[i], [, v0] = versPx(piste.x[i], piste.z[i], y), [, v1] = versPx(piste.x[i], piste.z[i], y + 1); geste = { type: h.type, cote: h.cote, a, b, avant, px: Math.max(0.5, v0 - v1), h, cap: h.type === 'tour' && capSouris(a, b, h), de: new Map([...(h.type === 'haut' ? avecLooping(choix) : choix)].map(k => [k, E.points[k][h.type === 'haut' ? 2 : 4] || 0])) }; return; }
   if (entiere && !outil && !e.shiftKey) { const r = autreRoute(a, b, t); if (r && E.libres[r.n].base && !(r.elt >= 0)) { activer(r.n); t = toucher(a, b); avant = photo(); } } // la route de la course, pendant qu'on en modifie une autre
   const la = outil ? null : quoi(a, b, t), route = la && la.s === 'r' + actif(); if (e.shiftKey && !outil) enLot(route && !entiere);
   if (la && (e.shiftKey ? !route || entiere || lot.has(la.s) : pris(la.s) || route && entiere)) { // une pièce du lot, ou qui y entre
@@ -1129,7 +1133,7 @@ plan.onpointermove = e => {
   if (g.type === 'route') { lot.clear(); // tirer la route : le point le plus proche, ou un nouveau
     if (g.k < 0) { try { g.k = pointNeuf(g.i); } catch (x) { geste = null; return dire(x); } choix.clear(); choix.add(g.k); } if (!choix.has(g.k)) { choix.clear(); choix.add(g.k); } derniere = null;
     try { g.T = saisir(); } catch (x) { remettre(g.avant); geste = null; return dire(x); }
-    g.type = 'point'; g.y = piste.h[g.i]; [g.x, g.z] = versM(g.a, g.b, g.y); g.de = new Map([...choix].map(i => [i, E.points[i].slice(0, 2)])); dessinerChoix();
+    g.type = 'point'; g.y = piste.h[g.i]; [g.x, g.z] = versM(g.a, g.b, g.y); g.de = new Map([...avecLooping(choix)].map(i => [i, E.points[i].slice(0, 2)])); dessinerChoix();
   }
   if (g.type === 'cube') { const la = surPalette(e.clientX, e.clientY); if (la !== !!g.jeter) { g.jeter = la; $('palette').classList.toggle('jeter', la); } if (la) return; glisserBloc(g, a, b); return essayer(); }
   if (g.type === 'lot') {
@@ -1146,7 +1150,7 @@ plan.onpointermove = e => {
   if (g.type === 'orienter') { E.elements = elementsVus(); E.elements[elt].a = Ed.angle180(g.de + ecartCap(g, a, b)); return essayer(); }
   if (g.T && g.type === 'point') { const [x, z] = versM(a, b, g.y), [d] = g.de.values(); return tenir({ x: aimanter(d[0] + x - g.x) - d[0], z: aimanter(d[1] + z - g.z) - d[1] }); }
   if (g.T && g.type === 'haut') return tenir({ h: Math.round((g.b - b) / g.px * 2) / 2 });
-  if (g.type === 'point') { const [x, z] = versM(a, b, g.y); for (const [i, d] of g.de) { E.points[i][0] = aimanter(d[0] + x - g.x); E.points[i][1] = aimanter(d[1] + z - g.z); } }
+  if (g.type === 'point') { const [x, z] = versM(a, b, g.y), [u] = g.de.values(), X = aimanter(u[0] + x - g.x) - u[0], Z = aimanter(u[1] + z - g.z) - u[1]; for (const [i, d] of g.de) { E.points[i][0] = d[0] + X; E.points[i][1] = d[1] + Z; } }
   else if (g.type === 'haut') return monter(g.de, (g.b - b) / g.px);
   else if (g.type === 'penche') for (const [i, d] of g.de) { while (E.points[i].length < 5) E.points[i].push(0); E.points[i][4] = S.borne(Math.round((d + g.cote * (b - g.b) * 0.4) / 5) * 5, -Ed.DEVERS, Ed.DEVERS); }
   else { g.jeter = surPalette(e.clientX, e.clientY); $('palette').classList.toggle('jeter', g.jeter); $('conseil').textContent = g.jeter ? 'Lâche ici pour l\'enlever.' : 'Lâche pour poser. Ramène-le en bas pour l\'enlever.'; const t = accrocher(a, b, piste, elementsVus()[elt].t); if (!t) return; E.elements = elementsVus(); placerElement(E.elements[elt], t); }
@@ -1197,14 +1201,17 @@ addEventListener('keydown', e => {
 const tournerBloc = () => { const g = geste; if (g && !g.bouge) return; const f = () => { const q = E.cubes[cub]; reglerBloc({ l: q.p, p: q.l, x: q.x + (q.l - q.p) / 2, z: q.z + (q.p - q.l) / 2 }); }; if (g) { f(); essayer(); } else modifier(f); };
 function tournerObjet(s) { const avant = geste ? null : photo(); E.elements = elementsVus(); E.elements[elt].a = Ed.angle180((E.elements[elt].a || 0) + s); if (geste) { geste.bouge = true; return essayer(); } empiler(avant); appliquerCircuit(); } // pendant un glissement, le geste s'enregistre à la fin
 $('bTout').onclick = () => { if (E.vide) return; cub = -1; choisirOutil(null); derniere = null; touteLaRoute(); dessinerChoix(); conseil(); };
-function enleverPoints(c) { if (E.points.length - c.size < 4) throw new Error('il faut garder au moins 4 points' + (E.pose ? ', ou choisir toute la route' : '')); E.points = E.points.filter((_, i) => !c.has(i)); if (E.ouvert && E.points[E.points.length - 1][3]) E.points[E.points.length - 1][3] = 0; }
+function enleverPoints(c) { if (E.points.length - c.size < 4) throw new Error('il faut garder au moins 4 points' + (E.pose ? ', ou choisir toute la route' : '')); const P = E.points, n = P.length; E.points = P.map((q, i) => q[8] && (c.has((i + 1) % n) || E.ouvert && i === n - 1) ? Ed.avecLooping(q, 0) : q).filter((_, i) => !c.has(i)); if (E.ouvert && E.points[E.points.length - 1][3]) E.points[E.points.length - 1][3] = 0; }
 function supprimer() {
   if (lot.size) return supprimerLot();
   if (E.cubes[cub]) { const k = cub; cub = -1; return modifier(() => { E.cubes = E.cubes.filter((_, i) => i !== k); }); }
   if (elt >= 0) { const k = elt; elt = -1; return modifier(() => { E.elements = elementsVus().filter((_, i) => i !== k); }); }
   if (derniere) { const d = derniere; empiler(photo()); remettre(d.avant); derniere = null; choix.clear(); return appliquerCircuit(); } if (!choix.size) return; if (E.pose && choix.size === E.points.length) { choix.clear(); return modifier(vider); } if (E.points.length - choix.size < 4) return annoncer('Il faut garder au moins 4 points' + (E.pose ? ', ou choisir toute la route' : ''));
+  const k = choix.size === 1 ? Ed.loopingDe(E.points, E.ouvert, [...choix][0]) : -1; if (k >= 0) return oterLooping(k);
   const c = new Set(choix); choix.clear(); modifier(() => enleverPoints(c), true); conseil();
 }
+
+function oterLooping(k) { choix.clear(); modifier(() => { E.elements = elementsVus(); Object.assign(E, Ed.oterLooping(E.points, E.elements, k, E.ouvert)); }, !E.ouvert); conseil(); }
 
 /* La carte de droite : les réglages de ce qui vient d'être posé ou choisi */
 function dessinerChoix() {
@@ -1239,6 +1246,12 @@ function dessinerChoix() {
   }
   const tous = (k, x) => { for (const i of L) { while (E.points[i].length < k) E.points[i].push(0); E.points[i][k] = x; } }, bord = L.length === 1 && Ed.sautDe(E.points, E.ouvert, L[0]);
   const reglages = [r('Hauteur', q[2] || 0, 0, Ed.HAUT, 0.5, x => nb(x, x % 1 ? 1 : 0) + ' m', x => tous(2, x)), r('Inclinaison', q[4] || 0, -Ed.DEVERS, Ed.DEVERS, 5, x => x ? nb(Math.abs(x)) + '° vers la ' + (x > 0 ? 'droite' : 'gauche') : 'à plat', x => tous(4, x)), r('Largeur', q[5] || E.largeur, 6, 40, 1, x => nb(x) + ' m', x => tous(5, x === E.largeur ? 0 : x)), r(...BOSSE(q[7] || 0), x => tous(7, x)), el('label', { className: 'coche' }, el('input', { type: 'checkbox', id: 'cBarrieres', checked: !!q[6], onchange: e => { const v = +e.target.checked; modifier(() => tous(6, v)); } }), L.length > 1 ? ' Barrières sur les bords' : ' Barrières jusqu\'au point suivant')];
+  const plus = l => el('details', { open: plusOuvert, ontoggle: e => { plusOuvert = e.target.open; } }, el('summary', { textContent: 'Plus de réglages' }), ...l), lk = L.length === 1 && !lot.size ? Ed.loopingDe(E.points, E.ouvert, L[0]) : -1;
+  if (lk >= 0) { // l'entrée ou la sortie d'un looping
+    const P = E.points, p = piste, j = (lk + 1) % P.length, m = x => nb(x) + ' m', o = { h: P[lk][8], e: Ed.ecartLooping(P, lk) }, large = Math.ceil(((P[lk][5] || E.largeur) + (P[j][5] || E.largeur)) / 2 + 2 * S.BORDURE), v = Ed.elanLooping(o.h, E.auto.vitesseMax * 3.6, E.auto.acceleration), maj = c => x => { o[c] = x; try { E.points = Ed.reglerLooping(P, p, lk, o.h, o.e); } catch { /* au bord du terrain */ } };
+    return B.replaceChildren(tete('Looping', 'Enlever le looping', () => oterLooping(lk)), el('p', { className: 'note', textContent: v < Infinity ? `Il faut environ ${nb(v)} km/h en bas, sans lâcher l'accélérateur. Trop lente, la voiture retombe.` : 'Trop haut pour cette voiture : elle retombera avant d\'arriver en haut.' }),
+      r('Hauteur', o.h, S.LOOPING[0], S.LOOPING[1], 1, m, maj('h')), r('Écart entre l\'entrée et la sortie', o.e, Math.min(large, o.e), Math.max(60, o.e), 1, m, maj('e')), plus([r('Hauteur de la route', q[2] || 0, 0, Ed.HAUT, 0.5, x => nb(x, x % 1 ? 1 : 0) + ' m', x => { for (const i of [lk, j]) E.points[i][2] = x; }), reglages[2], reglages[4]]));
+  }
   if (bord) { // un saut : les réglages déplacent ce bord, l'autre ne bouge pas
     const m = Ed.mesurerSaut(piste, bord), c = bord.cote ? 1 : -1, s = sautsVus(piste).find(s => s.fin === m.j), qui = c > 0 ? 'de la réception' : 'du tremplin', h = q[2] || 0, d = Math.round(m.decalage * c), l = Math.round(m.longueur), a = c > 0 ? Math.round(m.angle) : 0, vise = Math.atan2(m.decalage, m.longueur) * 180 / Math.PI, droite = x => x ? nb(Math.abs(x)) + ' m à ' + (x > 0 ? 'droite' : 'gauche') : 'aligné'; let T = null;
     const b = (nom, val, a, z, pas, texte, f) => reglage(nom, val, a, z, pas, texte, x => { if (T) try { bouger(T, f(x)); } catch { /* au bord du terrain */ } essayer(); }, () => appliquerCircuit(), () => { const avant = photo(); try { T = saisir(); empiler(avant); derniere = null; } catch (x) { remettre(avant); dire(x); } });
@@ -1246,7 +1259,7 @@ function dessinerChoix() {
       ...(Math.abs(vise) > 4 ? [el('button', { id: 'bViser', textContent: 'Tourner le tremplin vers la réception', onclick: () => { choix.clear(); choix.add(bord.a); modifier(() => { const T = saisir(); bouger(T, { tourne: Ed.viserSaut(T.points, E.ouvert, T.s) }); }); } })] : []),
       b('Longueur du saut', l, Math.min(5, l), Math.max(150, l), 1, x => nb(x) + ' m', x => ({ x: m.X * (x - l) * c, z: m.Z * (x - l) * c })), b('Décalage ' + qui, d, Math.min(-80, d), Math.max(80, d), 1, droite, x => ({ x: -m.Z * (x - d), z: m.X * (x - d) })),
       b('Hauteur ' + qui, h, 0, Ed.HAUT, 0.5, x => nb(x, x % 1 ? 1 : 0) + ' m', x => ({ h: x - h })), b('Direction ' + qui, a, -180, 180, 1, x => x ? nb(Math.abs(x)) + '° vers la ' + (x > 0 ? 'droite' : 'gauche') : c > 0 ? 'dans l\'axe' : 'sans changement', x => ({ tourne: x - a })),
-      ...(E.ouvert && c > 0 ? [el('label', { className: 'coche' }, el('input', { type: 'checkbox', id: 'cSuite', checked: suite, onchange: e => { suite = e.target.checked; } }), ' Toute la route qui suit bouge avec')] : []), el('details', { open: plusOuvert, ontoggle: e => { plusOuvert = e.target.open; } }, el('summary', { textContent: 'Plus de réglages' }), ...reglages.slice(1)));
+      ...(E.ouvert && c > 0 ? [el('label', { className: 'coche' }, el('input', { type: 'checkbox', id: 'cSuite', checked: suite, onchange: e => { suite = e.target.checked; } }), ' Toute la route qui suit bouge avec')] : []), plus(reglages.slice(1)));
   }
   if (lot.size) return B.replaceChildren(tete(titre), ...ensemble(), el('details', { open: plusOuvert, ontoggle: e => { plusOuvert = e.target.open; } }, el('summary', { textContent: 'Régler la route choisie' }), ...reglages));
   B.replaceChildren(tete(plein() ? 'Toute la route' : L.length > 1 ? L.length + ' endroits choisis' : E.pose ? 'Cet endroit' : E.ouvert && L[0] === E.points.length - 1 ? 'Arrivée' : L[0] ? 'Cet endroit' : E.ouvert ? 'Départ' : 'Départ et arrivée'), ...boutonProlonger(),
@@ -1265,7 +1278,7 @@ for (const [id, o] of [['bTourneG', { angle: -15 }], ['bTourneD', { angle: 15 }]
 $('bInverser').onclick = () => { choix.clear(); elt = -1; modifier(() => { E.elements = elementsVus(); Object.assign(E, Ed.inverser(E.points, E.elements, E.ouvert)); if (E.ouvert && ['depart', 'arrivee'].every(t => E.elements.some(q => q.t === t))) E.elements = E.elements.map(q => q.t === 'depart' ? { ...q, t: 'arrivee' } : q.t === 'arrivee' ? { ...q, t: 'depart' } : q); if (Array.isArray(E.sauts)) E.sauts = true; }); };
 $('fBoucle').onchange = () => $('bFermer').click(); $('fOuvert').onchange = () => { modifier(() => { const n = E.points.length - 1; E.elements = elementsVus().filter(q => q.u <= n); E.ouvert = true; E.points[n][3] = 0; }); };
 $('cStrict').onchange = e => { const v = e.target.checked; modifier(() => { E.strict = v; }); };
-$('cSauts').onchange = e => { const v = e.target.checked; modifier(() => { E.sauts = v; E.sautsLibres = false; }); reglagesVoiture(); if (!v && E.sauts) annoncer('Départ et arrivée sont sur deux routes : les voitures doivent pouvoir passer par l\'herbe', 5); };
+$('cSauts').onchange = e => { const v = e.target.checked; modifier(() => { E.sauts = v; E.sautsLibres = false; }); reglagesVoiture(); if (!v && E.sauts) annoncer(piste.looping ? 'Il y a un looping : les voitures doivent pouvoir quitter la route' : 'Départ et arrivée sont sur deux routes : les voitures doivent pouvoir passer par l\'herbe', 5); };
 $('bOptions').onclick = () => { $('aide').hidden = true; $('options').hidden = !$('options').hidden; }; $('bAide').onclick = () => { $('options').hidden = true; $('aide').hidden = !$('aide').hidden; };
 $('bCompris').onclick = () => { $('aide').hidden = true; ecrireLocal('ia-aide', 1); };
 $('vTourneG').onclick = () => { Cb.lacet -= Math.PI / 4; }; $('vTourneD').onclick = () => { Cb.lacet += Math.PI / 4; }; $('vPlus').onclick = () => { Cb.dist = Math.max(25, Cb.dist / 1.35); }; $('vMoins').onclick = () => { Cb.dist = Math.min(3000, Cb.dist * 1.35); }; $('vTout').onclick = () => cadrer();
