@@ -592,17 +592,17 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     // Position affichée d'une voiture ; une voiture sortie part en tête-à-queue et, si la route est haute, tombe sur l'herbe.
     place(v, f, monde, sortie) {
       const p = this.p, i = v.idx; let x = v.px + (v.x - v.px) * f, z = v.pz + (v.z - v.pz) * f, tour = 0;
-      let y = v.py + (v.y - v.py) * f; if (p.sauts && v.mort) y = Math.max(this.ySol + 1.1 * Math.max(0, -v.ny), v.y - 12 * (monde.t - v.mort) ** 2); // sur le toit, elle n'entre pas dans le sol
-      if (v.mort && v.sorti) {
+      let y = v.py + (v.y - v.py) * f;
+      if (v.mort && v.sorti && !p.sauts) { // avec les sauts, sim.js calcule sa chute (epave)
         const t = monde.t - v.mort, k = 1 - Math.exp(-t * 1.8), l = v.v / 1.8 * k, u = 3 * 1.8 / Math.max(v.v, 0.1); // quitte la bordure après 3 m environ
         x = v.x + Math.sin(v.a + v.glisse) * l; z = v.z + Math.cos(v.a + v.glisse) * l; tour = k * v.v * 0.05 * (v.id % 2 ? 1 : -1) * (0.4 + v.id % 7 / 6);
-        if (u < 1 && !p.sauts) y = Math.max(this.ySol, y - 12 * Math.max(0, t + Math.log(1 - u) / 1.8) ** 2);
+        if (u < 1) y = Math.max(this.ySol, y - 12 * Math.max(0, t + Math.log(1 - u) / 1.8) ** 2);
       }
       sortie.x = x; sortie.y = y; sortie.z = z; sortie.tour = tour; sortie.nx = v.nx; sortie.ny = v.ny; sortie.nz = v.nz; return sortie;
     }
     // Comment la caisse est tournée : le nez suit l'angle a (vu du ciel), le haut suit la suspension de sim.js. Dans this.q et this.e.
     orienter(v, a, f) {
-      const x = v.pnx + (v.nx - v.pnx) * f, y = v.pny + (v.ny - v.pny) * f, z = v.pnz + (v.nz - v.pnz) * f, l = Math.hypot(x, y, z) || 1, h = this.haut.set(x / l, y / l, z / l), s = Math.sin(a), c = Math.cos(a), k = Math.abs(h.y) + 1e-6, n = this.nez; if ((this.p.ch3 || v.vrille) && !v.mort) { n.set(v.pfx + (v.fx - v.pfx) * f, v.pfy + (v.fy - v.pfy) * f, v.pfz + (v.fz - v.pfz) * f); n.addScaledVector(h, -n.dot(h)).normalize(); } else n.set(s * k, -(s * h.x + c * h.z) * (h.y < 0 ? -1 : 1), c * k).normalize(); // sur un mur ou en vrille, l'angle vu du ciel ne suffit plus
+      const x = v.pnx + (v.nx - v.pnx) * f, y = v.pny + (v.ny - v.pny) * f, z = v.pnz + (v.nz - v.pnz) * f, l = Math.hypot(x, y, z) || 1, h = this.haut.set(x / l, y / l, z / l), s = Math.sin(a), c = Math.cos(a), k = Math.abs(h.y) + 1e-6, n = this.nez; if (this.p.ch3 || v.vrille) { n.set(v.pfx + (v.fx - v.pfx) * f, v.pfy + (v.fy - v.pfy) * f, v.pfz + (v.fz - v.pfz) * f); n.addScaledVector(h, -n.dot(h)).normalize(); } else n.set(s * k, -(s * h.x + c * h.z) * (h.y < 0 ? -1 : 1), c * k).normalize(); // sur un mur ou en vrille, l'angle vu du ciel ne suffit plus
       this.e.setFromQuaternion(this.q.setFromRotationMatrix(this.rot.makeBasis(this.v.crossVectors(h, n), h, n)));
     }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
