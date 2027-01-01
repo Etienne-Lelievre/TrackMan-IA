@@ -20,7 +20,7 @@ const TEXTES = {
   'Faire un tour rapide': "Un bonus selon le meilleur tour de la voiture. On compte les secondes gagnées par rapport à un tour très lent, fait à 36 km/h. Pousse à chercher de bonnes trajectoires.",
   'Rouler vite': "Des points selon la vitesse moyenne de la voiture. Trop fort, les IA foncent et sortent au premier virage.",
   'Sortir de la piste': "Points perdus, une seule fois, si la voiture est éliminée parce qu'elle a quitté la piste. Rend les IA plus prudentes.",
-  'Percuter un obstacle': "Points perdus à chaque choc contre quelque chose de solide : mur, barrière, poteau, bloc, arche, décor, côté d'une route. Rester collée dessus compte un choc de plus par seconde. Les IA apprennent à passer à côté.",
+  'Percuter un obstacle': "Points perdus à chaque choc contre un mur, un bloc, une arche ou le côté d'une route. À fond, la voiture est éliminée au premier choc, et celles dont les enfants percutent servent moins de modèles. C'est le plus sûr pour apprendre à éviter les obstacles.",
   "S'arrêter": "Points perdus si la voiture est retirée parce qu'elle n'avance presque plus pendant quelques secondes. Évite les IA qui n'osent pas rouler.",
   'Zigzaguer': "Points perdus quand le volant bouge beaucoup. Un coup compte quand il passe d'un côté à l'autre à fond. Donne une conduite plus douce.",
   "S'éloigner du milieu": "Points perdus selon la distance moyenne entre la voiture et le milieu de la route. Trop fort, les IA ne coupent plus les virages et roulent moins vite.",
