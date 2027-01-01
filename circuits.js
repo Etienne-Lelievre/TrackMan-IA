@@ -7,7 +7,7 @@
 
   // La route en construction. Chaque méthode ajoute une pièce, ou change la dernière : son sol, sa largeur, ce qui est posé dessus.
   function route(P) {
-    let de = 0; const elements = [], suite = f => { de = P.length - 1; P = f(P); return r; };
+    let de = 0; const elements = [], cubes = [], suite = f => { de = P.length - 1; P = f(P); return r; };
     const r = {
       droite: (longueur, montee = 0) => suite(P => Ed.ligne(P, { longueur, montee })),
       virage: (angle, rayon, o = {}) => suite(P => Ed.virage(P, { angle, rayon, ...o })), // angle positif : à droite ; o : { montee, devers }
@@ -15,14 +15,22 @@
       piece: (nom, o, sens = 1) => suite(P => Ed.composees[nom](P, o, sens)),
       sol: n => { P = P.map((q, i) => i < de || i === P.length - 1 || q[3] === 1 ? q : [...q.slice(0, 3), n, q[4] || 0, q[5] || 0]); return r; },
       large: l => { P = P.map((q, i) => i <= de ? q : [...q.slice(0, 3), q[3] || 0, q[4] || 0, l]); return r; },
+      genre: (barrieres, bosse = 0) => { P = P.map((q, i) => i < P.length - 1 ? q : Ed.avecGenre(q, [barrieres, bosse])); return r; }, // à partir d'ici, et pour la suite
       pose: (t, f = 0.5, o = {}) => { const [l] = Ed.TAILLES[t]; elements.push({ t, u: +(de + f * (P.length - 1 - de)).toFixed(2), e: 0, l, ...(Ed.HAUTS[t] ? { h: Ed.HAUTS[t][0] } : {}), ...(Ed.VITESSES[t] ? { v: Ed.VITESSES[t][0] } : {}), ...o }); return r; }, // f : où sur la dernière pièce, de 0 à 1 ; o.e : écart à droite du milieu
+      bloc: (t, f = 0.5, o = {}) => { cubes.push({ t, u: de + f * (P.length - 1 - de), ...o }); return r; }, // un bloc cubique, son milieu à o.e mètres à droite de la route. Sans hauteur donnée, il monte jusqu'à elle
       cp: () => r.pose('cp', 1),
-      fin: boucle => ({ P: boucle ? Ed.fermer(P) : P, elements })
+      fin: boucle => ({ P: boucle ? Ed.fermer(P) : P, elements, cubes })
     };
     return r;
   }
+  function placer({ t, u, e = 0, ...o }, P) { // le coin et la taille d'un bloc posé sous la route, ou à côté
+    const i = Math.min(P.length - 2, Math.max(0, Math.floor(u - 1))), f = u - 1 - i, A = P[i], B = P[i + 1], m = j => A[j] + (B[j] - A[j]) * f, X = B[0] - A[0], Z = B[1] - A[1], L = Math.hypot(X, Z), [l, p, h] = Ed.CUBES[t], q = { t, y: 0, l, p, h: Math.abs(e) < 8 ? Math.max(1, Math.floor(m(2) - (o.y || 0) - (A[2] === B[2] ? 0 : Math.abs(B[2] - A[2]) / L * Math.max(o.l || l, o.p || p) / 2 + 1.6))) : h, ...o };
+    return { ...q, x: m(0) - Z / L * e - q.l / 2, z: m(1) + X / L * e - q.p / 2 };
+  }
+  // Un lac aux bords carrés, sur une grille de 40 m à partir du coin (x, z) : un # par bassin.
+  const lac = (x, z, l) => l.flatMap((s, j) => [...s].flatMap((c, i) => c === '#' ? [{ t: 'bassin', x: x + i * 40, z: z + j * 40 }] : [])), blocs = l => l.map(([t, x, z, y, l, p, h, c]) => ({ t, x, z, y, l, p, h, c }));
   const circuit = (nom, f, o = {}) => { let c; return { nom, get complet() { // o : largeur, sauts, ouvert
-    if (!c) { let e; const F = Ed.bloc(P => { const r = f(route(P)).fin(!o.ouvert); e = r.elements; return r.P; }); c = { nom, largeur: 14, sauts: false, ouvert: false, doux: true, bords: true, ...o, points: F.points, elements: Ed.lireElements(e.map(q => ({ ...q, u: q.u - 1 }))) }; } return c; } }; }; // bloc() ajoute un point avant le départ, puis l'enlève
+    if (!c) { let e, b; const F = Ed.bloc(P => { const r = f(route(P)).fin(!o.ouvert); e = r.elements; b = r.cubes; return r.P; }); c = { nom, largeur: 14, sauts: false, ouvert: false, doux: true, bords: true, ...o, points: F.points, elements: Ed.lireElements(e.map(q => ({ ...q, u: q.u - 1 }))), cubes: Ed.lireCubes([...b.map(q => placer(q, F.points)), ...(o.cubes || [])]) }; } return c; } }; }; // bloc() ajoute un point avant le départ, puis l'enlève
 
   const GROUPES = {
     'À fond': [
@@ -64,6 +72,17 @@
       circuit("Station d'hiver", r => r.droite(50).droite(120, 22).virage(90, 60).cp().virage(-120, 60, { montee: -7, devers: 20 }).sol(NEIGE).droite(70, -5).sol(NEIGE).virage(150, 60, { montee: -6, devers: 20 }).sol(NEIGE).cp().droite(60, -4).sol(NEIGE).droite(50).sol(GLACE).droite(60), { largeur: 20, ouvert: true }),
       circuit('Désert', r => r.droite(90).pose('turbo').virage(100, 80).sol(SABLE).relief('vagues', { hauteur: 2, nombre: 3 }).cp().virage(-70, 70).sol(SABLE).droite(70).pose('turbo').virage(150, 70).sol(SABLE).droite(100).cp().virage(-50, 80).sol(SABLE).relief('bosse', { hauteur: 4, longueur: 80 }).sol(SABLE), { largeur: 20 }),
       circuit('Piste en plastique', r => r.droite(100).sol(PLASTIQUE).pose('turbo').virage(180, 60, { devers: 25 }).sol(PLASTIQUE).cp().relief('bosse', { hauteur: 5, longueur: 80 }).sol(PLASTIQUE).virage(-90, 45).sol(BOIS).droite(50).sol(BOIS).virage(180, 45, { devers: 15 }).sol(BOIS).cp().droite(80).sol(PLASTIQUE), { largeur: 16 })
+    ],
+    'Blocs et barrières': [
+      circuit('La cité du lac', r => r.genre(1).droite(70).droite(80, 12).bloc('treillis', 0.5).droite(60).bloc('tour', 0.2).bloc('tour', 1).cp()
+        .genre(1, 1.2).virage(90, 48).bloc('plateau', 0.5, { e: -34, h: 12 }).droite(70, 8).bloc('treillis', 0.5).droite(50).bloc('tour', 0.5).cp()
+        .genre(1).virage(90, 48).bloc('tour', 0.5, { l: 32, p: 32 }).droite(30).relief('tremplin', { hauteur: 3, trou: 24 }).droite(20).cp().droite(115, -20).virage(90, 48)
+        .genre(1, 1.2).droite(120).cp().genre(1).virage(90, 48), { largeur: 16, sauts: true, cubes: [
+        ...lac(-200, -100, ['...###...', '...###...', '######...', '#########', '#########', '#########', '.########', '..#####..']),
+        ...blocs([['tour', -8, 128, 0, 16, 16, 40], ['tour', -8, 172, 0, 16, 16, 40], ['dalle', -8, 124, 40, 16, 68, 4], // une porte géante au-dessus de la route
+          ['ile', -60, 8, 0, 48, 48, 4], ['plateau', 0, 20, 0, 40, 40, 8], ['tour', 8, 28, 8, 16, 16, 24], ['plateau', -4, 16, 32, 40, 40, 4], ['cube', 28, 72, 0, 8, 8, 8, 6], ['cube', 36, 72, 0, 8, 8, 16, 6], ['cube', 28, 80, 0, 8, 8, 4, 6],
+          ['treillis', -56, 88, 0, 8, 8, 32], ['treillis', -56, 64, 0, 8, 8, 32], ['dalle', -56, 60, 32, 8, 40, 4], ['ile', -76, 84, 0, 40, 40, 12], ['tour', -40, -68, 0, 24, 24, 16], ['plateau', -52, -80, 16, 48, 48, 4], ['plateau', -180, 40, 0, 32, 48, 6], ['tour', -172, 48, 6, 16, 16, 32], ['plateau', 112, 56, 0, 36, 48, 8], ['cube', 120, 64, 8, 8, 8, 8, 1], ['tour', 124, 84, 8, 16, 16, 28]])] }),
+      circuit('Entre deux barrières', r => r.genre(1).droite(90).virage(-90, 32).droite(40).virage(90, 32).cp().droite(50).genre(1, 1.2).droite(60).virage(120, 40).droite(70).cp().genre(0, 1.2).virage(60, 50).droite(60).genre(1).virage(-60, 40).droite(50).cp().virage(90, 36).droite(60), { largeur: 15 })
     ],
     'Tunnels et décors': [
       circuit('Le tunnel du port', r => r.droite(160).pose('palmiers', 0.3, { l: 84 }).pose('tribune', 0.3, { e: -26, l: 60 }).pose('tunnel', 0.85, { l: 70 }).virage(90, 60, { devers: 10 }).pose('tunnel', 0.5, { l: 90 }).droite(60).cp().virage(90, 60).pose('fleche', 0.1, { e: -14 }).pose('tribune', 0.5, { e: -28, l: 70 }).droite(150).pose('palmiers', 0.5).pose('ecran', 0.9, { e: 24 }).cp().virage(-60, 60).pose('palmier', 0.2, { e: 22 }).pose('palmier', 0.4, { e: 27, h: 14 }).pose('palmier', 0.6, { e: 21, h: 9 }).pose('rocher', 0.5, { e: -20, l: 9 }).pose('rocher', 0.7, { e: -18, l: 5 }).droite(50).virage(150, 65, { devers: 20 }).pose('verre', 0.5, { l: 120 }).cp().droite(60).pose('drapeau', 0.3, { e: 13 }).pose('drapeau', 0.3, { e: -13 }).pose('drapeau', 0.7, { e: 13 }).pose('drapeau', 0.7, { e: -13 }), { largeur: 18 }),

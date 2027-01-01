@@ -21,7 +21,7 @@
   const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 },
     { nom: 'Herbe', adherence: 0.7, gaz: 0.7, vitesse: 0.7 }, { nom: 'Sable', adherence: 0.55, gaz: 0.6, vitesse: 0.65 }, { nom: 'Neige', adherence: 0.42, gaz: 0.7, vitesse: 0.9 }, { nom: 'Plastique', adherence: 0.8, gaz: 1.2, vitesse: 1.15 }, { nom: 'Bois', adherence: 0.5, gaz: 1, vitesse: 1 }];
   const RAIDE = 60, COLLE = [10, 22], DECOLLE = 1, TENUE = 2; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
-  const MUR = { epais: 0.5, haut: 2 }; // murs posés sur le circuit
+  const MUR = { epais: 0.5, haut: 2 }, BARRIERE = { cote: 0.6, haut: 0.9 }; // murs posés sur le circuit ; barrières d'une route à barrières : le milieu du mur est à `cote` mètres du bord de la route
   const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, SUPER = { duree: 1, pousse: 45, vitesse: 2.2 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
   // Les plaques peintes, comme les blocs spéciaux de Trackmania. effet : sa case dans v.effets (temps restant) ; duree en secondes.
   // 0 et 1 : réacteur, qui porte la voiture en l'air ou, pris à contresens, l'écrase au sol (REACTEUR : part de son poids) ; 2 moteur coupé ; 3 plus de freins ; 4 plus de direction ; 5 vitesse bloquée ; 6 ralentie. reinit efface tout, sauf les turbos.
@@ -31,17 +31,20 @@
   const TUNNELS = { tunnel: { coin: 0.15 }, verre: { coin: 0.25 }, roche: { coin: 0.2, roc: 3.5 }, anneaux: { coin: 0.25, ecart: 12 } }, TOIT = 0.5; // TOIT : épaisseur du plafond
   // Les décors. rond : rayon du pied, en part de la hauteur (h) ou de la taille (l), et le minimum en mètres. rangee : un arbre tous les `ecart` mètres, à `loin` mètres des deux bords de la route.
   const DECORS = { arbre: { rond: 0.045, min: 0.3 }, sapin: { rond: 0.03, min: 0.3 }, palmier: { rond: 0.03, min: 0.25 }, cactus: { rond: 0.11, min: 0.3 }, rocher: { rond: 0.45, min: 0.5 }, drapeau: { rond: 0, min: 0.25 }, projecteur: { rond: 0.02, min: 0.4 }, ecran: {}, tribune: {}, fleche: {}, allee: { rangee: 'arbre' }, palmiers: { rangee: 'palmier' } }, RANGEE = { ecart: 14, loin: 7 }, TRIBUNE = { fond: 9, haut: 6, devant: 1.2 };
+  // Les blocs cubiques, alignés sur les axes du terrain : on roule dessus, on se cogne sur leurs côtés et sous eux. tendre : le dessus freine comme l'herbe ; arbres : il en porte ; bas : hauteur de l'eau d'un bassin (m) ; rond : rayon de la mare, en part du plus petit côté.
+  const CUBES = { tour: {}, treillis: {}, dalle: {}, cube: {}, plateau: { tendre: 1, arbres: 1 }, ile: { tendre: 1, arbres: 1, rond: 0.28 }, bassin: { tendre: 1, bas: 0.15 } }; // le dessus est 15 cm plus bas que la hauteur réglée : une route posée au même niveau passe juste au-dessus, même si sa courbe ondule un peu
   const DEHORS = { mur: 1, poteau: 1, bumper: 1, tourniquet: 1, mobile: 1, ...Object.fromEntries(Object.keys(DECORS).filter(k => !DECORS[k].rangee).map(k => [k, 1])) }, QUILLES = { ecart: 18, cotes: [-0.5, 0.5, 0], r: 0.6, haut: 2.5 }, CHICANE = { ecart: 40, part: 0.55 };
 
   /* ---------- Piste ---------- */
   // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut décoller, quitter la route et retomber plus loin, comme dans Trackmania. 
-  // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite, 90 au plus : un mur), largeur (0 : celle du circuit)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
+  // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite, 90 au plus : un mur), largeur (0 : celle du circuit), barrières jusqu'au point suivant (0 ou 1), bosse au milieu (hauteur en mètres : la route est bombée, son milieu plus haut que ses bords)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
   // o.pose : le départ et l'arrivée sont des éléments ('depart', 'arrivee') qu'on pose où on veut ; sinon ils sont aux deux bouts de la route. p.debut et p.fin : ces deux bouts ; p.manque : ce qui n'est pas encore posé. o.vide : aucune route n'est encore construite.
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
   // o.doux : voir plus bas. o.trace : seulement la forme de la route, sans la grille des rayons (bien plus rapide, pour l'éditeur) : aucune voiture ne peut y rouler.
   // o.bords (avec doux et sauts) : de chaque côté d'un trou, la route garde sa propre direction. La réception peut être décalée ou tournée sans tordre le tremplin.
   // o.liens : numéros des points après lesquels la route s'arrête et reprend ailleurs, sans que les deux morceaux soient reliés (Ed.enchainer) : leur 4e nombre vaut 1, comme un trou, mais on passe d'un morceau à l'autre comme on veut.
   // o.annexes : d'autres pistes (Ed.pisteLibre) sur lesquelles on peut rouler, sans qu'elles fassent partie du tour. o.solide : c'est l'une d'elles.
+  // o.cubes : [{ t: un des CUBES, x, z: son coin, y: hauteur de son dessous au-dessus de l'herbe, l: sa taille selon x, p: selon z, h: sa hauteur, c: couleur }]. Ils ne suivent pas la route : ils sont posés sur le terrain.
   // o.elements : [{ t: 'cp' | 'bloc' | une des PLAQUES | 'mur' | 'poteau' | 'bumper' | 'tourniquet' | 'mobile' | 'quilles' | 'chicanes' | 'passage' | 'barrieres' | un des TUNNELS ou des DECORS, u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur, v: tours par minute d'un tourniquet ou secondes d'un aller-retour }]. Absent : deux checkpoints aux tiers.
   function creerPiste(points, largeur, sauts = false, o = {}) {
     const P = points.length, fin = [], U = [], ouvert = !!o.ouvert, bords = !!(sauts && o.doux && o.bords), bout = (a, b) => [0, 1, 2].map(j => 2 * (a[j] || 0) - (b[j] || 0));
@@ -68,7 +71,7 @@
     const F = ouvert ? fin.length - 1 : fin.length, cumul = [0];
     for (let i = 0; i < F; i++) { const q = fin[(i + 1) % fin.length]; cumul.push(cumul[i] + Math.hypot(q[0] - fin[i][0], q[1] - fin[i][1])); }
     const total = cumul[F], n = Math.max(20, Math.round(total / 2)) + (ouvert ? 1 : 0), pas = total / (ouvert ? n - 1 : n);
-    const x = new Float64Array(n), z = new Float64Array(n), h = new Float64Array(n), dx = new Float64Array(n), dz = new Float64Array(n), courbe = new Float64Array(n), pente = new Float64Array(n), trou = new Uint8Array(n), u = new Float64Array(n), demi = new Float64Array(n), dev = new Float64Array(n), ch = new Float64Array(n).fill(1), angle = new Float64Array(n), sols = new Uint8Array(n);
+    const x = new Float64Array(n), z = new Float64Array(n), h = new Float64Array(n), dx = new Float64Array(n), dz = new Float64Array(n), courbe = new Float64Array(n), pente = new Float64Array(n), trou = new Uint8Array(n), u = new Float64Array(n), demi = new Float64Array(n), dev = new Float64Array(n), ch = new Float64Array(n).fill(1), angle = new Float64Array(n), sols = new Uint8Array(n), garde = new Uint8Array(n), bosse = new Float64Array(n);
     const lisse = (a, b, t) => { t = t * t * (3 - 2 * t); return a + (b - a) * t; };
     // Une route penchée garde sa largeur vue du ciel. Mais si elle dépasse 60° quelque part, toute la partie penchée d'un seul tenant garde sa vraie largeur : ch et dev disent de combien on va de côté et on descend, par mètre vers la droite.
     const vraie = points.map(q => Math.abs(q[4] || 0) > RAIDE), suivre = k => { if (points[k][4] && (vraie[(k + 1) % P] && (!ouvert || k < P - 1) || vraie[(k + P - 1) % P] && (!ouvert || k))) vraie[k] = true; };
@@ -79,7 +82,7 @@
       x[i] = p[0] + (q[0] - p[0]) * t; z[i] = p[1] + (q[1] - p[1]) * t; h[i] = p[2] + (q[2] - p[2]) * t; 
       const v = u[i] = U[j] + ((U[j + 1] ?? P) - U[j]) * t, k = Math.min(P - 1, v | 0), A = points[k], B = points[(k + 1) % P]; // tout ce qui est réglé point par point
       demi[i] = lisse(A[5] || largeur, B[5] || largeur, v - k) / 2; angle[i] = lisse(A[4] || 0, B[4] || 0, v - k); const pli = angle[i] * Math.PI / 180;
-      if (vraie[k] || vraie[(k + 1) % P]) { ch[i] = Math.max(1e-9, Math.cos(pli)); dev[i] = Math.sin(pli); } else dev[i] = Math.tan(pli);
+      if (vraie[k] || vraie[(k + 1) % P]) { ch[i] = Math.max(1e-9, Math.cos(pli)); dev[i] = Math.sin(pli); } else { dev[i] = Math.tan(pli); bosse[i] = lisse(A[7] || 0, B[7] || 0, v - k); } garde[i] = A[6] ? 1 : 0; // une route en mur n'est pas bombée
       const type = ouvert && k === P - 1 ? 0 : points[ouvert ? k : j / 40 | 0][3] || 0; if (type === 1) trou[i] = sauts ? 1 : 0; else sols[i] = type;
     }
     const sol = Math.min(o.sol ?? Infinity, ...points.map(q => q[2] || 0), ...(o.libres || []).flatMap(F => F.points.map(q => q[2] || 0))); for (let i = 0; i < n; i++) if (h[i] < sol) h[i] = sol; // l'herbe est au niveau du point le plus bas, et la courbe ne passe jamais dessous : la route y est posée à plat
@@ -137,10 +140,10 @@
         const c = ouvert ? Math.min(n - 1, i + Math.round(TURBO.longueur / 2 / pas)) : (i + Math.round(TURBO.longueur / 2 / pas)) % n, t = -(q.a || 0) * Math.PI / 180, C = Math.cos(t), N = Math.sin(t), l = q.l / 2, T = { t: q.t, i: c, e, x: x[c] - dz[c] * e * ch[c], z: z[c] + dx[c] * e * ch[c], raide: ch[c] < 1, a: -t, dx: dx[c] * C + dz[c] * N, dz: dz[c] * C - dx[c] * N, long: TURBO.longueur / 2, l, tourne: !!q.a };
         plaques.push(T); for (let k = -Math.ceil((Math.hypot(T.long, l) + 2) / pas), f = -k; k <= f; k++) { const j = c + k; if (!ouvert || j >= 0 && j < n) (turbos[(j + n) % n] ||= []).push(T); }
       }
-      if (q.t === 'bloc') blocs.push({ i, x: x[i] - dz[i] * e * ch[i], z: z[i] + dx[i] * e * ch[i], y: h[i] - e * dev[i], r: q.l / 2, px: x[i] - dz[i] * e, pz: z[i] + dx[i] * e, raide: ch[i] < 1 });
+      if (q.t === 'bloc') blocs.push({ i, x: x[i] - dz[i] * e * ch[i], z: z[i] + dx[i] * e * ch[i], y: h[i] - e * dev[i] + bombe(bosse[i], demi[i], e), r: q.l / 2, px: x[i] - dz[i] * e, pz: z[i] + dx[i] * e, raide: ch[i] < 1 });
       // Le reste arrête la voiture. Au-delà de la bordure, c'est posé dans l'herbe ; sur une route presque verticale ou au-dessus d'un trou, il n'y a rien.
       const k = E.indexOf(q), haut = q.h || MUR.haut, dedans = j => ouvert ? borne(j, 0, n - 1) : (j + n) % n, t = -(q.a || 0) * Math.PI / 180;
-      const pied = (j, e) => Math.abs(e) > demi[j] + BORDURE ? sol : trou[j] || ch[j] < 0.5 ? null : h[j] - e * dev[j], cote = (j, e) => Math.abs(e) > demi[j] + BORDURE ? e : e * ch[j];
+      const pied = (j, e) => Math.abs(e) > demi[j] + BORDURE ? sol : trou[j] || ch[j] < 0.5 ? null : h[j] - e * dev[j] + bombe(bosse[j], demi[j], e), cote = (j, e) => Math.abs(e) > demi[j] + BORDURE ? e : e * ch[j];
       const rond = (j, e, r, haut, plus) => { const y = pied(j, e), c = cote(j, e), X = x[j] - dz[j] * c, Z = z[j] + dx[j] * c; if (y !== null) ronds.push({ t: q.t, x: X, z: Z, y, x2: X, z2: Z, y2: y, r, haut, k, ...plus }); return y; };
       const pans = P => { for (let j = 1; j < P.length; j++) if (P[j][2] !== null && P[j - 1][2] !== null) murs.push({ x: P[j - 1][0], z: P[j - 1][1], y: P[j - 1][2], x2: P[j][0], z2: P[j][1], y2: P[j][2], haut, k }); };
       const cache = (a, b, haut) => murs.push({ x: a[0], y: a[1], z: a[2], x2: b[0], y2: b[1], z2: b[2], haut, k, cache: true }); // un mur que scene.js dessine autrement
@@ -193,6 +196,34 @@
         if (tour) rond(i, e, 0.7, 1.5);
       }
     }
+    // Les routes à barrières : un mur invisible de chaque côté, que scene.js dessine en bordure blanche. Il s'interrompt là où passe une autre partie de la route, à la même hauteur.
+    const sansDebut = o.pose && ouvert && (!D || (depart - debut) * pas > ELAN), sansFin = o.pose && ouvert && (!A || (fini - arrivee) * pas > FUITE), gardes = garde.some(q => q) ? [new Uint8Array(n), new Uint8Array(n)] : null; // gardes : à gauche et à droite, les morceaux qui ont leur barrière jusqu'au suivant
+    if (gardes) {
+      const C = Math.max(...demi) + 6, par = new Map(), cle = (a, b) => a * 4096 + b; for (let j = 0; j < n; j++) if (!trou[j]) { const k = cle(Math.floor(x[j] / C), Math.floor(z[j] / C)); if (par.has(k)) par.get(k).push(j); else par.set(k, [j]); }
+      const lieuG = (j, c) => { const e = c * (demi[j] + BARRIERE.cote) * ch[j]; return [x[j] - dz[j] * e, h[j] - c * (demi[j] + BARRIERE.cote) * dev[j], z[j] + dx[j] * e]; };
+      const croise = (i, [X, Y, Z]) => { const a = Math.floor(X / C), b = Math.floor(Z / C); for (let u = a - 1; u <= a + 1; u++) for (let w = b - 1; w <= b + 1; w++) for (const j of par.get(cle(u, w)) || []) { const d = Math.abs(i - j); if (Math.min(d, ouvert ? d : n - d) * pas > demi[i] * 2 + 12 && Math.abs(h[j] - Y) < 2 && Math.hypot(x[j] - X, z[j] - Z) < demi[j] + 1) return true; } return false; };
+      [-1, 1].forEach((c, f) => {
+        const G = gardes[f]; for (let i = 0; i < (ouvert ? n - 1 : n); i++) { const s = (i + 1) % n; G[i] = garde[i] && !trou[i] && !trou[s] && ch[i] >= 0.5 && ch[s] >= 0.5 && !(sansDebut && i < debut) && !(sansFin && i >= fini) && !croise(i, lieuG(i, c)) && !croise(s, lieuG(s, c)) ? 1 : 0; }
+        for (let i = 0; i < n; i++) if (G[i]) { const de = i; while (i - de < 3 && i + 1 < n && G[i + 1] && Math.abs(courbe[i + 1]) < 0.01) i++; const a = lieuG(de, c), b = lieuG((i + 1) % n, c); murs.push({ x: a[0], y: a[1], z: a[2], x2: b[0], y2: b[1], z2: b[2], haut: BARRIERE.haut, k: -1, cache: true, discret: true }); }
+      });
+    }
+    const plafonds = [], routes = [{ x, z, h, demi, n, trou }, ...(annexes || [])], cubes = (o.cubes || []).map(q => ({ ...q, bas: sol + q.y, haut: sol + q.y + (CUBES[q.t].bas ?? q.h - 0.15), x2: q.x + q.l, z2: q.z + q.p }));
+    for (const q of cubes) {
+      const D = CUBES[q.t], voisine = (d, bas, haut) => routes.some(r => { for (let j = 0; j < r.n; j++) { const e = r.demi[j] + d; if (!r.trou[j] && r.x[j] > q.x - e && r.x[j] < q.x2 + e && r.z[j] > q.z - e && r.z[j] < q.z2 + e && r.h[j] < haut && r.h[j] > bas) return true; } return false; });
+      if (q.haut - q.bas > MARCHE) { // quatre murs ; les rayons ne les voient que s'ils gênent une route, pas quand elle passe dessus ou dessous
+        const e = MUR.epais / 2, C = [[q.x + e, q.z + e], [q.x2 - e, q.z + e], [q.x2 - e, q.z2 - e], [q.x + e, q.z2 - e]], discret = !voisine(3, q.bas - CARROSSERIE, q.haut - MARCHE);
+        C.forEach((a, k) => { const b = C[(k + 1) % 4]; murs.push({ x: a[0], y: q.bas, z: a[1], x2: b[0], y2: q.bas, z2: b[1], haut: q.haut - q.bas - MARCHE, k: -1, cache: true, discret }); });
+      }
+      if (q.y > 0) plafonds.push({ plafond: true, x: q.x, z: q.z, x2: q.x2, z2: q.z2, y: q.bas, k: -1 });
+      if (D.arbres) { // des arbres sur le dessus, toujours aux mêmes places, loin des routes, de la mare et des autres blocs
+        let g = 1 + Math.abs(q.x * 73 + q.z * 151 + q.l * 7 + q.p * 13) % 9973; const tirer = () => (g = g * 16807 % 2147483647) / 2147483647, R = D.rond ? D.rond * Math.min(q.l, q.p) + 2 : 0, mx = (q.x + q.x2) / 2, mz = (q.z + q.z2) / 2; tirer();
+        for (let k = 0, N = Math.min(40, Math.round(q.l * q.p / 75)); k < N && q.l > 5 && q.p > 5; k++) {
+          const X = q.x + 2 + tirer() * (q.l - 4), Z = q.z + 2 + tirer() * (q.p - 4), a = 3.5 + tirer() * 3.5, T = tirer() < 0.3 ? 'sapin' : 'arbre'; if (R && Math.hypot(X - mx, Z - mz) < R) continue;
+          if (cubes.some(c => c !== q && X > c.x - 1.5 && X < c.x2 + 1.5 && Z > c.z - 1.5 && Z < c.z2 + 1.5 && c.haut > q.haut + 0.5 && c.bas < q.haut + a) || routes.some(r => { for (let j = 0; j < r.n; j++) if (!r.trou[j] && Math.hypot(r.x[j] - X, r.z[j] - Z) < r.demi[j] + 4 && r.h[j] > q.haut - 4 && r.h[j] < q.haut + a + 3) return true; return false; })) continue;
+          decors.push({ t: T, x: X, y: q.haut, z: Z, k: -1, a: 0, h: a }); ronds.push({ t: T, x: X, z: Z, y: q.haut, x2: X, z2: Z, y2: q.haut, r: 0.35, haut: a, k: -1, discret: true });
+        }
+      }
+    }
     const deTous = (l, c) => annexes ? [...l, ...annexes.flatMap(q => q[c] || [])] : l; // ce qui est posé sur les routes à part arrête aussi les voitures
     let pres = null; // blocs à regarder depuis chaque morceau ; les rayons les voient comme un bord
     if (blocs.length && (grille || o.solide)) {
@@ -204,15 +235,17 @@
       for (let w = Math.max(0, cb - R); w <= Math.min(H - 1, cb + R); w++) for (let a = Math.max(0, ca - R); a <= Math.min(W - 1, ca + R); a++) { const v = Math.hypot(a + x0 - b.px, w + z0 - b.pz) - b.r; if (v < grille[w * W + a]) grille[w * W + a] = v; }
     }
     let casesM = null; // les murs, par case de 8 m ; les rayons les voient comme un bord
-    const durs = o.trace ? [] : deTous([...murs, ...ronds, ...toits], 'durs'); if (durs.length) {
+    const durs = o.trace ? [] : deTous([...murs, ...ronds, ...toits, ...plafonds], 'durs'); if (durs.length) {
       casesM = new Map();
       for (const q of durs) {
         const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, X = [Math.min(q.x, q.x2), Math.max(q.x, q.x2)], Z = [Math.min(q.z, q.z2), Math.max(q.z, q.z2)], r = q.r || MUR.epais / 2, m5 = 5 + (q.r || 0);
         for (let a = Math.floor((X[0] - m5) / 8); a <= Math.floor((X[1] + m5) / 8); a++) for (let b = Math.floor((Z[0] - m5) / 8); b <= Math.floor((Z[1] + m5) / 8); b++) { const k = a * 4096 + b; if (casesM.has(k)) casesM.get(k).push(q); else casesM.set(k, [q]); }
-        if (q.toit) continue; // on passe dessous
+        if (q.toit || q.plafond || q.discret) continue; // on passe dessous ; une barrière est déjà au bord de la route
         for (let w = Math.max(0, Math.floor(Z[0] - z0 - m - r)); w <= Math.min(H - 1, Z[1] - z0 + m + r); w++) for (let a = Math.max(0, Math.floor(X[0] - x0 - m - r)); a <= Math.min(W - 1, X[1] - x0 + m + r); a++) { const u = a + x0 - q.x, v = w + z0 - q.z, t = borne((u * ex + v * ez) / l2, 0, 1), d = Math.hypot(u - ex * t, v - ez * t) - r; if (d < grille[w * W + a]) grille[w * W + a] = d; }
       }
     }
+    let dessus = null; // les blocs où rouler, par case de 8 m
+    if (sauts && grille && cubes.length) { dessus = new Map(); for (const q of cubes) for (let a = Math.floor(q.x / 8); a <= Math.floor(q.x2 / 8); a++) for (let b = Math.floor(q.z / 8); b <= Math.floor(q.z2 / 8); b++) { const k = a * 4096 + b; if (dessus.has(k)) dessus.get(k).push(q); else dessus.set(k, [q]); } }
     // Étapes d'un checkpoint au suivant. entree : par où rejoindre l'étape en venant de l'herbe, là où herbe + route qui reste est le plus court (le checkpoint lui-même s'il est au sol, -1 si toute l'étape est en hauteur). coupe : ce chemin fait gagner du temps, même en roulant à 75 % dans l'herbe.
     let cps = (Array.isArray(sauts) ? sauts : [1 / 3, 2 / 3]).map(f => ouvert ? depart + Math.round((arrivee - depart) * f) : Math.round(n * f) % n);
     if (o.elements) {
@@ -228,10 +261,10 @@
       return { de, vers, long, entree, avance, trajet, lien, coupe: entree >= 0 && (lien > 0 || trajet / 0.75 < avance * pas) }; // lien : la route s'arrête en chemin, l'entrée est donc sur la suivante, et la viser est le seul moyen d'avancer
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], liens, vide: !!o.vide, demi, u, place: v => Math.max(debut, place(v)), dev: un(dev, dev), ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds, ...toits] : null, tunnels, decors, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
-      tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(Math.tan(pente[i])) * pas) };
+    const p = { points, largeur, sauts, ouvert, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], liens, vide: !!o.vide, demi, u, place: v => Math.max(debut, place(v)), dev: un(dev, dev), bosse: un(bosse, bosse), gardes, ch: ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds, ...toits] : null, tunnels, decors, cubes, dessus, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+      tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (trou[j] || dev[j] || bosse[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + bosse[i] + Math.abs(Math.tan(pente[i])) * pas) };
     // Le bout de route ajouté avant le début n'est là que si le départ est tout près de lui, pour les voitures qui attendent ; de même après la fin.
-    if (o.pose && ouvert) { if (!D || (depart - debut) * pas > ELAN) trou.fill(1, 0, debut); if (!A || (fini - arrivee) * pas > FUITE) trou.fill(1, fini + 1); }
+    if (sansDebut) trou.fill(1, 0, debut); if (sansFin) trou.fill(1, fini + 1);
     p.ch3 = !!(p.ch || annexes && annexes.some(q => q.ch));
     // Les arches, dans leur repère penché avec la route : A le long de la route, U vers la droite, N vers le haut. bord : du milieu à la face intérieure d'un poteau
     p.arches = [...new Set([...(manque.includes('depart') ? [] : [depart]), ...cps, ...(manque.includes(ouvert ? 'arrivee' : 'depart') ? [] : [arrivee])])].map(c => { const r = ch[c], d = dev[c], k = Math.sqrt(r * r + d * d), bord = demi[c] * k + PORTE.cote; return { x: x[c], y: h[c], z: z[c], A: [dx[c], 0, dz[c]], U: [-dz[c] * r / k, -d / k, dx[c] * r / k], N: [-dz[c] * d / k, r / k, dx[c] * d / k], bord, loin: (bord + 14) ** 2 }; });
@@ -264,11 +297,12 @@
     }
     return d < PORTEE ? d : PORTEE;
   }
+  const bombe = (b, demi, e) => b && Math.abs(e) < demi ? b * (1 - (e / demi) ** 2) : 0; // route bombée : de combien elle monte, à e m du milieu
   const ecart = (p, i, x, z) => (z - p.z[i]) * p.dx[i] - (x - p.x[i]) * p.dz[i];
   // Comme ecart(), mais le long de la route même quand c'est un mur.
   const lateral = (p, i, x, y, z) => { const u = ecart(p, i, x, z); if (!p.ch || p.ch[i] === 1) return u; const c = p.ch[i], d = p.dev[i]; return (u * c - (y - p.h[i]) * d) / (c * c + d * d); };
   // Le point de la route à e m à droite du milieu du morceau i : [x, y, z]
-  const lieu = (p, i, e) => { const c = p.ch ? p.ch[i] : 1; return [p.x[i] - p.dz[i] * e * c, p.h[i] - (p.dev ? e * p.dev[i] : 0), p.z[i] + p.dx[i] * e * c]; };
+  const lieu = (p, i, e) => { const c = p.ch ? p.ch[i] : 1; return [p.x[i] - p.dz[i] * e * c, p.h[i] - (p.dev ? e * p.dev[i] : 0) + (p.bosse ? bombe(p.bosse[i], p.demi[i], e) : 0), p.z[i] + p.dx[i] * e * c]; };
   const abscisse = (p, i, x, z) => i * p.pas + (x - p.x[i]) * p.dx[i] + (z - p.z[i]) * p.dz[i];
 
   // Le milieu d'une voiture posée en (x, y, z) est-il entre les poteaux et sous le bandeau de l'arche du morceau c ? L'arche penche avec la route.
@@ -293,7 +327,9 @@
     if (ta !== tb) { pente = Math.tan(p.pente[ta ? b : a]); dy = pente * l; } // au bord d'un trou, la route continue tout droit
     const y0 = ta && !tb ? p.h[b] - dy : p.h[a], ea = ecart(p, a, x, z), e = T.e = ea + (ecart(p, b, x, z) - ea) * borne(t, 0, 1), X = p.dx[a] + (p.dx[b] - p.dx[a]) * t, Z = p.dz[a] + (p.dz[b] - p.dz[a]) * t; let d = 0;
     if (p.dev) { const va = p.dev[ta ? b : a], vb = p.dev[tb ? a : b]; d = va + (vb - va) * borne(t, 0, 1); pente -= e * (vb - va) / l; }
-    T.y = y0 + dy * t - e * d; T.gx = X * pente + Z * d; T.gz = Z * pente - X * d; return T;
+    T.y = y0 + dy * t - e * d; T.gx = X * pente + Z * d; T.gz = Z * pente - X * d;
+    if (p.bosse) { const f = borne(t, 0, 1), ba = p.bosse[a], db = p.bosse[b] - ba, D = p.demi[a] + (p.demi[b] - p.demi[a]) * f, r = e / D, c = 1 - r * r; if (c > 0) { const g = -2 * (ba + db * f) * r / D; T.y += (ba + db * f) * c; pente = db / l * c; T.gx += X * pente - Z * g; T.gz += Z * pente + X * g; } }
+    return T;
   }
   // La même chose quand la route est un mur, où une hauteur ne suffit plus : remplit aussi M, la distance g du point (x, y, z) à la route, son dessus (nx, ny, nz), le point de la route le plus proche et le sens de la route.
   const M = { g: 0, nx: 0, ny: 1, nz: 0, x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 1 };
@@ -307,6 +343,12 @@
     T.i = t < 0.5 ? a : b; T.e = e; T.y = M.y; T.plein = !p.trou[a] && !p.trou[b] && t > -0.01 && t < 1.01; T.levre = false; return M;
   }
   const hauteur = (p, i, x, z) => surface(p, i, x, z).y;
+  // Le sol hors de la route, sous une roue en (x, z) : l'herbe, ou le dessus du plus haut bloc dont elle vient par le dessus. y : la hauteur d'où elle vient. SOCLE.dur : ce n'est pas de l'herbe.
+  const SOCLE = { y: 0, dur: false };
+  function socle(p, x, z, y) {
+    SOCLE.y = p.sol; SOCLE.dur = false; const l = p.dessus.get(Math.floor(x / 8) * 4096 + Math.floor(z / 8)); if (l) for (const q of l) if (q.haut > SOCLE.y && y >= q.haut - MARCHE && x >= q.x && x <= q.x2 && z >= q.z && z <= q.z2) { SOCLE.y = q.haut; SOCLE.dur = !CUBES[q.t].tendre; }
+    return SOCLE;
+  }
   // Piliers sous la route en hauteur, sauf là où ils tomberaient sur une autre portion : [x, z, hauteur du haut]
   function piliers(p, de, a) {
     const l = [];
@@ -538,7 +580,7 @@
     }
     repecher(v) { // comme dans Trackmania : retour au dernier checkpoint, avec la vitesse qu'elle y avait
       const p = this.piste, q = v.passage, i = this.libre(q.idx);
-      Object.assign(v, { x: p.x[i], px: p.x[i], z: p.z[i], pz: p.z[i], y: p.h[i], py: p.h[i], vol: false, herbe: false, idx: i, dist: q.dist, v: q.v, volant: 0, glisse: 0, bloque: 1.5, repere: q.dist, tRepere: this.t });
+      Object.assign(v, { x: p.x[i], px: p.x[i], z: p.z[i], pz: p.z[i], y: lieu(p, i, 0)[1], py: lieu(p, i, 0)[1], vol: false, herbe: false, idx: i, dist: q.dist, v: q.v, volant: 0, glisse: 0, bloque: 1.5, repere: q.dist, tRepere: this.t });
       v.a = v.pa = Math.atan2(p.dx[i], p.dz[i]); this.asseoir(v);
     }
     // Circuit avec sauts et raccourcis : hauteur, vol, herbe et checkpoints. Rend true si la voiture est perdue : trop loin du circuit, ou dans l'herbe sans aucun moyen de remonter.
@@ -718,10 +760,10 @@
             const b = a + 1 === p.n ? 0 : a + 1, l1 = (x - p.x[b]) * p.dx[b] + (z - p.z[b]) * p.dz[b]; if (l1 > 0 || l1 < -4 || !b && p.ouvert) continue;
             carreau(p, a, b, x, z, l0, l1); if (T.plein && T.y > H && Math.abs(T.e) <= p.demi[T.i] + BORDURE && this.porte(v, x, y, z, px, py, pz)) { H = T.y; gx = T.gx; gz = T.gz; m = T.i; }
           }
-          if (H < p.sol) { H = p.sol; gx = gz = 0; m = -1; }
+          if (p.dessus) { const s = socle(p, x, z, Math.max(py, y - v.y + py)); if (H < s.y) { H = s.y; gx = gz = 0; m = s.dur ? -2 : -1; } } else if (H < p.sol) { H = p.sol; gx = gz = 0; m = -1; }
         }
         const c = 1 / Math.sqrt(1 + gx * gx + gz * gz), g = (y - H) * c; S[k * 4] = g; S[k * 4 + 1] = -gx * c; S[k * 4 + 2] = c; S[k * 4 + 3] = -gz * c;
-        if (g < CAISSE.course || !p.sauts) { nb++; X -= gx * c; Y += c; Z -= gz * c; if (m < 0) herbe++; else if (route < 0 || k > 1) route = m; }
+        if (g < CAISSE.course || !p.sauts) { nb++; X -= gx * c; Y += c; Z -= gz * c; if (m < 0) herbe += m + 2; else if (route < 0 || k > 1) route = m; }
       }
       v.roues = nb; if (!nb) return;
       const c = 1 / Math.sqrt(X * X + Y * Y + Z * Z); v.Nx = X * c; v.Ny = Y * c; v.Nz = Z * c; v.mou = herbe / nb;
@@ -752,9 +794,9 @@
         }
         if (m < 0 && l) chercher(p, l);
         if (p.annexes) for (const q of p.annexes) { const l = q.cases.get(cle); if (l) chercher(q, l); }
-        if (p.sauts && y - p.sol < g) { g = y - p.sol; nx = nz = 0; ny = 1; m = -1; sur = null; }
+        let dur = false; if (p.sauts) { const s = p.dessus && socle(p, x, z, Math.max(py, y - v.y + py)), H = s ? s.y : p.sol; if (y - H < g) { g = y - H; nx = nz = 0; ny = 1; m = -1; sur = null; dur = !!s && s.dur; } }
         S[k * 4] = g; S[k * 4 + 1] = nx; S[k * 4 + 2] = ny; S[k * 4 + 3] = nz;
-        if (g < CAISSE.course || !p.sauts) { nb++; X += nx; Y += ny; Z += nz; if (!sur) herbe++; else if (sur !== p) { annexe = sur; iAnnexe = m; } else if (route < 0 || k > 1) route = m; }
+        if (g < CAISSE.course || !p.sauts) { nb++; X += nx; Y += ny; Z += nz; if (!sur) herbe += dur ? 0 : 1; else if (sur !== p) { annexe = sur; iAnnexe = m; } else if (route < 0 || k > 1) route = m; }
       }
       v.roues = nb; if (!nb) return;
       const c = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); v.Nx = X * c; v.Ny = Y * c; v.Nz = Z * c; v.mou = herbe / nb; v.annexe = annexe; v.iAnnexe = iAnnexe;
@@ -803,6 +845,7 @@
     cognerMurs(v, R, px, pz, l, py) {
       const r = CAISSE.flanc + MUR.epais / 2;
       for (const q of l) {
+        if (q.plafond) { if (v.x > q.x && v.x < q.x2 && v.z > q.z && v.z < q.z2 && v.y + CARROSSERIE > q.y && py + CARROSSERIE <= q.y + 0.3) { v.y = q.y - CARROSSERIE; v.uy = Math.min(0, v.uy); } continue; }
         if (q.toit) { this.cognerToit(v, px, py, pz, q); continue; } if (q.r) { this.cognerRond(v, R, px, pz, q); continue; } if (q.amp !== undefined && (v.x - q.cx) ** 2 + (v.z - q.cz) ** 2 > (q.l / 2 + q.amp + 6) ** 2) continue;
         const ex = q.x2 - q.x, ez = q.z2 - q.z, l2 = ex * ex + ez * ez || 1, L = Math.sqrt(l2), avant = Math.sign((px - q.x) * ez - (pz - q.z) * ex) || 1; let fond = 0, nx = 0, nz = 0;
         for (let u = -1.7; u < 2; u += 1.7) {
@@ -904,6 +947,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
+  G.Sim = { CARROSSERIE, CUBES, BARRIERE, PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BORDURE, piliers, surface, lieu, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, evoluer, Monde, dureeAuto, rejouer, recompense, morceau, rangerZones, borne };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);
