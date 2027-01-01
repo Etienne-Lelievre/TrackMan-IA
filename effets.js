@@ -66,11 +66,11 @@
     }
     rouler(vue, v, monde, f, dt, force, nuage, gomme) { // les deux roues arrière d'une voiture ; gomme : elle marque la route
       const P = vue.place(v, f, monde, this.P), q = this.q; vue.orienter(v, v.pa + (v.a - v.pa) * f, f); const n = vue.haut, T = v.traine ||= [null, null];
-      v.bouffees = (v.bouffees || 0) + dt * (gomme ? 26 : 40) * force;
+      v.bouffees = (v.bouffees || 0) + dt * (gomme ? 26 : 40) * force; const nb = Math.floor(v.bouffees); v.bouffees -= nb; // autant de bouffées pour chaque roue
       for (const c of [0, 1]) {
         const [u, w] = S.ROUES[2 + c], vide = v.sol[8 + c * 4]; if (vide > 0.3) { T[c] = null; continue; }
         q.set(-u, 0, w).applyQuaternion(vue.q); const x = P.x + q.x - n.x * vide, y = P.y + q.y - n.y * vide, z = P.z + q.z - n.z * vide; q.set(LARGE, 0, 0).applyQuaternion(vue.q);
-        if (v.bouffees >= 1 - c * 0.5) { v.bouffees -= 1 - c * 0.5; this.bouffee(v, x, y, z, n, dt, force, nuage, gomme); }
+        for (let k = 0; k < nb; k++) this.bouffee(v, x, y, z, n, dt, force, nuage, gomme);
         if (!gomme) continue;
         const ici = [x - q.x + n.x * 0.03, y - q.y + n.y * 0.03, z - q.z + n.z * 0.03, x + q.x + n.x * 0.03, y + q.y + n.y * 0.03, z + q.z + n.z * 0.03, force], la = T[c], d = la ? Math.hypot(ici[0] - la[0], ici[1] - la[1], ici[2] - la[2]) : Infinity;
         if (d < PAS) continue; if (d > TROU) { ici[6] = 0; T[c] = ici; continue; } // une trace commence et finit en douceur
