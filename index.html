@@ -29,7 +29,7 @@
   <ol id="podium" hidden></ol>
   <canvas id="mini" aria-hidden="true"></canvas>
   <canvas id="touches" aria-hidden="true"></canvas>
-  <div id="pouces" hidden><button data-touche="g" aria-label="Gauche"></button><button data-touche="d" aria-label="Droite"></button><button data-touche="b">Frein</button><button data-touche="h">Gaz</button></div>
+  <div id="pouces" hidden><button data-touche="g" aria-label="Gauche"></button><button data-touche="d" aria-label="Droite"></button><button data-touche="b" title="Frein, puis marche arrière">Frein</button><button data-touche="h">Gaz</button></div>
   <p id="effet" hidden></p>
   <div id="barre">
     <button id="bPause" aria-pressed="false">Pause</button>
@@ -144,6 +144,7 @@
     <div id="rCommandes"></div>
     <p class="note">Volant : progressif, on peut tourner ou accélérer un peu. Touches : tout ou rien, comme au clavier dans Trackmania. Changer les commandes des IA efface les temps, pas ce qu'elles savent.</p>
     <h2>Conduite</h2>
+    <p class="note">Pour reculer, comme dans Trackmania : garde le frein enfoncé une fois la voiture arrêtée. Elle recule jusqu'à 60 km/h, et l'accélérateur la freine puis la fait repartir. Les IA peuvent le faire aussi.</p>
     <p class="note">Pour déraper, comme dans Trackmania : à plus de 90 km/h sur la route, tourne fort et garde le frein enfoncé environ une demi-seconde, puis garde le volant tourné. Un freinage court ne fait pas déraper. Sur la glace, pas besoin de freiner : le volant met la voiture de travers, elle continue sur son élan, et ce sont les gaz qui la font tourner.</p>
     <div id="rVoiture"></div>
     <button id="bOrigine">Réglages d'origine</button>
@@ -173,7 +174,7 @@
   <section id="o-courses" role="tabpanel" hidden>
     <h2>Qui prend le départ ?</h2>
     <div id="partants" class="liste"></div>
-    <p class="note">Garde des IA depuis l'onglet Progrès pour les retrouver ici. Pour conduire : flèches, ZQSD, une manette, ou les boutons à l'écran sur un téléphone. La touche R te remet au départ. Volant ou touches se choisit dans l'onglet Voiture. Une sortie de piste coûte 1,5 s. Toutes partent du même endroit que pendant l'entraînement, au milieu de la route. Quand tu conduis, les IA sont des fantômes : tu passes à travers.</p>
+    <p class="note">Garde des IA depuis l'onglet Progrès pour les retrouver ici. Pour conduire : flèches, ZQSD, une manette, ou les boutons à l'écran sur un téléphone. Garder le frein une fois arrêté fait reculer. La touche R te remet au départ. Volant ou touches se choisit dans l'onglet Voiture. Une sortie de piste coûte 1,5 s. Toutes partent du même endroit que pendant l'entraînement, au milieu de la route. Quand tu conduis, les IA sont des fantômes : tu passes à travers.</p>
     <div id="rCourse"></div>
     <button id="bCourse" class="fort">Lancer la course</button>
   </section>
