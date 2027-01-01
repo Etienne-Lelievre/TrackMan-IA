@@ -475,11 +475,22 @@
     r.cubes = c.cubes.map((q, i) => { if (!C.has(i)) return q; const [a, b] = f(q.x + q.l / 2, q.z + q.p / 2), [l, p] = t & 1 ? [q.p, q.l] : [q.l, q.p]; dehors(a - l / 2, b - p / 2); dehors(a + l / 2, b + p / 2); return { ...q, x: surPas(a - l / 2), z: surPas(b - p / 2), l, p, y: Math.round(borne(q.y + monte, 0, HAUT)) }; });
     r.zones = (c.zones || []).map((q, i) => { if (!Z.has(i)) return q; const [a, b] = f(q.x, q.z); return { ...q, x: a, z: b, ...(q.y === undefined ? {} : { y: q.y + h }) }; }); r.objets = (lot.objets || []).map(q => f(q.x, q.z)); return r;
   }
-  // Ajoute une copie des routes entières et des blocs du lot, à la même place. piste : celle de la route qu'on modifie. Les lignes ne sont pas copiées. Rend { libres, cubes, lot } : lot désigne les copies.
-  function copierLot(c, lot, piste) {
-    if (c.cubes.length + lot.cubes.length > MAX_CUBES) throw new Error(`${MAX_CUBES} blocs au plus`); if (c.libres.filter(F => !F.base).length + lot.routes.length > 60) throw new Error('60 morceaux détachés au plus');
-    const neuves = lot.routes.map(n => { const F = routeDe(c, n), ici = F === c, { base, elements, boucle, ...G } = ici ? { points: c.points, ...capsDe(c.points, piste), nom: 'assemblage', o: {}, elements: c.elements, boucle: !c.ouvert } : F, l = (elements || []).filter(q => !LIGNES[q.t]); return { ...G, points: G.points.map(q => q.slice()), ...(l.length ? { elements: l.map(q => ({ ...q })) } : {}), ...(base ? base.ouvert ? {} : { boucle: true } : boucle ? { boucle: true } : {}) }; });
-    return { libres: [...c.libres, ...neuves], cubes: [...c.cubes, ...lot.cubes.map(i => ({ ...c.cubes[i] }))], lot: { routes: neuves.map((_, i) => c.libres.length + i), points: [], cubes: lot.cubes.map((_, i) => c.cubes.length + i), zones: [] } };
+  /* Le bout de la route F entre les points de, a (compris), comme un morceau à part, avec ce qui est posé dessus. Sur une boucle, de peut être après a. p : la piste de F ; l : ses objets. */
+  function extrait(P, boucle, l, de, a, p) {
+    const n = P.length, m = boucle ? (a - de + n) % n : a - de, cap = k => { const i = p.place(k); return Math.atan2(p.dx[i], p.dz[i]); }, Q = Array.from({ length: m + 1 }, (_, k) => P[(de + k) % n].slice()); if (Q[m][3]) Q[m][3] = 0; // plus rien après le dernier point
+    const el = l.filter(q => !LIGNES[q.t]).map(q => ({ ...q, u: boucle ? (q.u - de + n) % n : q.u - de })).filter(q => q.u >= 0 && q.u <= m); return { points: Q, c0: cap(de), c1: cap(a), nom: 'assemblage', o: {}, ...(el.length ? { elements: el } : {}) };
+  }
+  // D'où à où vont les points choisis : sur une boucle, le plus grand vide entre deux points choisis reste dehors.
+  function portionDe(points, n, boucle) { const s = [...points].sort((a, b) => a - b), der = s.length - 1; if (!boucle) return [s[0], s[der]]; let m = der, v = s[0] + n - s[der]; for (let j = 0; j < der; j++) if (s[j + 1] - s[j] > v) { v = s[j + 1] - s[j]; m = j; } return [s[(m + 1) % s.length], s[m]]; }
+  // Une copie des routes, du bout de route choisi et des blocs du lot : { libres, cubes }. piste : celle de la route qu'on modifie ; el : ses objets. Les lignes ne sont pas copiées.
+  function extraireLot(c, lot, piste, el = c.elements || []) {
+    const libres = lot.routes.map(n => { const F = routeDe(c, n), { base, elements, boucle, ...G } = F === c ? { points: c.points, ...capsDe(c.points, piste), nom: 'assemblage', o: {}, elements: el, boucle: !c.ouvert } : F, l = (elements || []).filter(q => !LIGNES[q.t]); return { ...G, points: G.points.map(q => q.slice()), ...(l.length ? { elements: l.map(q => ({ ...q })) } : {}), ...(base ? base.ouvert ? {} : { boucle: true } : boucle ? { boucle: true } : {}) }; });
+    if (lot.points.length > 1) libres.push(extrait(c.points, !c.ouvert, el, ...portionDe(lot.points, c.points.length, !c.ouvert), piste)); return { libres, cubes: lot.cubes.map(i => ({ ...c.cubes[i] })) };
+  }
+  // Ajoute à c des routes et des blocs extraits. Rend { libres, cubes, lot } : lot désigne ce qui vient d'arriver.
+  function poserLot(c, { libres, cubes }) {
+    if (c.cubes.length + cubes.length > MAX_CUBES) throw new Error(`${MAX_CUBES} blocs au plus`); if (c.libres.filter(F => !F.base).length + libres.length > 60) throw new Error('60 morceaux détachés au plus');
+    return { libres: [...c.libres, ...libres], cubes: [...c.cubes, ...cubes], lot: { routes: libres.map((_, i) => c.libres.length + i), points: [], cubes: cubes.map((_, i) => c.cubes.length + i), zones: [] } };
   }
 
   /* ---------- Vérifications ---------- */
@@ -559,6 +570,6 @@
     return m;
   }
 
-  G.Editeur = { routeActive, etendueLot, bougerLot, copierLot, CUBES, PAS, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
+  G.Editeur = { routeActive, etendueLot, bougerLot, extraireLot, poserLot, CUBES, PAS, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);
