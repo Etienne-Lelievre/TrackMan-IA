@@ -27,7 +27,7 @@ const TEXTES = {
   'Points de la meilleure voiture': "Le détail des points de la première du classement à la dernière génération. Sert à voir quelle règle compte vraiment, pour corriger tes curseurs.",
   // Voiture
   'Adhérence': "La force avec laquelle les pneus tiennent la route. Plus c'est haut, plus la voiture peut prendre un virage vite sans glisser tout droit.",
-  'Dérapage': "Jusqu'où l'arrière peut glisser quand on freine en tournant. Sur « aucun », la voiture ne dérape jamais.",
+  'Dérapage': "Jusqu'où l'arrière peut glisser quand on freine en tournant. Sur la glace, la voiture glisse de toute façon. Sur « aucun », elle ne dérape jamais, même sur la glace.",
   'Rapidité du volant': "Le temps que met le volant à tourner. Haut, la voiture réagit tout de suite. Bas, elle tourne avec du retard et il faut anticiper.",
   'Poids dans les côtes': "L'effet des pentes sur la vitesse. Sur « aucun », monter ne ralentit pas. À 100 %, la voiture perd de la vitesse en montée et en gagne en descente, comme dans la réalité.",
   // IA
