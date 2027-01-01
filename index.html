@@ -15,11 +15,11 @@
   <canvas id="plan" tabindex="0" hidden aria-label="Vue du circuit. Clique un endroit de la route pour le modifier, les flèches du clavier le déplacent."></canvas>
   <div id="etiquettes" aria-hidden="true"></div>
   <header>
-    <div><p id="version">v.1.49</p><h1>IA Circuit</h1></div>
+    <div><p id="version">v.1.50</p><h1>IA Circuit</h1></div>
     <dl id="chiffres">
-      <div><dt id="lGen">Génération</dt><dd id="nGen">1</dd></div>
+      <div><dt data-aide="Génération"><span id="lGen">Génération</span></dt><dd id="nGen">1</dd></div>
       <div><dt>Entraînement</dt><dd id="nDuree">0 s</dd></div>
-      <div><dt id="lPiste">En piste</dt><dd id="nPiste">0</dd></div>
+      <div><dt data-aide="En piste"><span id="lPiste">En piste</span></dt><dd id="nPiste">0</dd></div>
       <div><dt>Temps</dt><dd id="nTemps">0,000 s</dd></div>
       <div><dt>Meilleur tour</dt><dd id="nTour">aucun</dd></div>
       <div><dt>FPS</dt><dd id="nFps">0</dd></div>
@@ -33,9 +33,9 @@
   <p id="effet" hidden></p>
   <div id="barre">
     <button id="bPause" aria-pressed="false">Pause</button>
-    <fieldset id="vitesses"><legend>Vitesse</legend></fieldset>
+    <fieldset id="vitesses"><legend data-aide="Vitesse de la simulation">Vitesse</legend></fieldset>
     <label class="choix"><span>Caméra</span> <select id="camera" aria-label="Caméra"><option value="foule">Foule</option><option value="tete">Première</option><option value="pilote">Vue pilote</option><option value="circuit">Circuit entier</option><option value="stade">Stade</option><option value="libre">Visite libre</option></select></label>
-    <label class="coche"><input type="checkbox" id="cRayons" checked> Rayons</label>
+    <span class="coche" data-aide="Rayons"><label class="coche"><input type="checkbox" id="cRayons" checked> Rayons</label></span>
     <label class="coche" id="perf" title="Pour un PC peu puissant ou un téléphone : image plus simple, sans ombres ni fumée. Les IA et les temps ne changent pas."><input type="checkbox" id="cPerf"> <span>Mode performance</span></label>
     <button id="bPlein" aria-pressed="false" aria-label="Agrandir la vue" title="Agrandir la vue"></button>
     <button id="bRetour" class="fort" hidden>Reprendre l'entraînement</button>
@@ -86,9 +86,9 @@
   <nav role="tablist" aria-label="Réglages"></nav>
 
   <section id="o-progres" role="tabpanel">
-    <h2>Le cerveau de la première, en direct</h2>
+    <h2 data-aide="Cerveau en direct">Le cerveau de la première, en direct</h2>
     <canvas id="cerveau" aria-label="Réseau de neurones de la voiture en tête"></canvas>
-    <h2>Temps au tour</h2>
+    <h2 data-aide="Temps au tour">Temps au tour</h2>
     <div class="rang"><button id="bRecord" class="fort" disabled>Voir le record, une seule voiture</button></div>
     <p id="infoRecord" class="note"></p>
     <dl id="chronos"></dl>
@@ -96,7 +96,7 @@
     <canvas id="courbeT" aria-label="Courbe du record et du meilleur tour de chaque génération"></canvas>
     <h2>Records battus</h2>
     <ol id="records"></ol>
-    <h2>Distance parcourue par génération</h2>
+    <h2 data-aide="Distance et médiane">Distance parcourue par génération</h2>
     <canvas id="courbe" aria-label="Courbe de la meilleure distance et de la distance médiane"></canvas>
     <div class="rang"><button id="bRevoir" class="fort">Revoir les progrès</button><button id="bGarder">Garder cette IA</button><button id="bZero">Repartir de zéro</button></div>
     <p class="note">Revoir les progrès fait partir ensemble la meilleure voiture de plusieurs générations, de la première à aujourd'hui.</p>
@@ -122,14 +122,14 @@
       <div class="rang"><button id="bZAnnuler">Annuler</button><button id="bZVider">Tout effacer</button></div>
     </div>
     <p id="infoZones" role="status"></p>
-    <h2>Récompenses</h2>
+    <h2 data-aide="Récompenses">Récompenses</h2>
     <div id="rPlus"></div>
-    <h2>Punitions</h2>
+    <h2 data-aide="Punitions">Punitions</h2>
     <div id="rMoins"></div>
     <p class="note">Une punition trop forte par rapport aux récompenses leur apprend à ne plus avancer. Un changement met quelques dizaines de générations à se voir.</p>
     <button id="bRegles0">Réglages d'origine</button>
     <p id="infoScript" hidden>Ton script de l'onglet IA calcule ses propres points. Utilise v.points dedans pour que ces réglages comptent.</p>
-    <h2>Points de la meilleure voiture</h2>
+    <h2 data-aide="Points de la meilleure voiture">Points de la meilleure voiture</h2>
     <dl id="detail"></dl>
   </section>
 
@@ -152,7 +152,7 @@
   </section>
 
   <section id="o-ia" role="tabpanel" hidden>
-    <h2>Apprentissage</h2>
+    <h2 data-aide="Apprentissage">Apprentissage</h2>
     <div id="rIA"></div>
     <h2>Entraînement plus rapide</h2>
     <p class="note">Coche une vitesse pour la faire apparaître en bas, à côté de Max. Les IA apprennent pareil, et l'entraînement continue même quand l'onglet est caché.</p>
@@ -160,10 +160,10 @@
     <p id="cPlusInfo" class="note">Plus rapide que Max, sans faire travailler tout le processeur.</p>
     <label class="coche"><input type="checkbox" id="cTurbo" aria-describedby="cTurboInfo"> Turbo</label>
     <p id="cTurboInfo" class="note"><b>Consomme beaucoup :</b> le processeur travaille presque à fond, l'appareil chauffe et la batterie se vide vite.</p>
-    <h2>Forme du cerveau</h2>
+    <h2 data-aide="Forme du cerveau">Forme du cerveau</h2>
     <div id="rCerveau"></div>
     <p class="note">Changer la forme du cerveau fait repartir l'IA de zéro.</p>
-    <h2>Script de l'IA</h2>
+    <h2 data-aide="Script de l'IA">Script de l'IA</h2>
     <textarea id="script" spellcheck="false" aria-label="Script de l'IA" rows="22"></textarea>
     <p id="etatScript" role="status"></p>
     <div class="rang"><button id="bScript" class="fort">Appliquer le script</button><button id="bScript0">Script d'origine</button></div>
@@ -185,6 +185,7 @@
 <script src="sauvegarde.js"></script>
 <script src="effets.js"></script>
 <script src="scene.js"></script>
+<script src="aide.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

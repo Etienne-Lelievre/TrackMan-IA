@@ -20,6 +20,7 @@ Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraîn
 | `scene.js` | La 3D : stade, circuit, voitures |
 | `effets.js` | Fumée, traces de pneus, poussière et couleur des pneus selon le sol |
 | `app.js` | L'interface : apprentissage, éditeur, réglages, courses |
+| `aide.js` | Les points d'interrogation : tous les textes d'explication sont en haut du fichier |
 | `ouvrier.js` | Les vitesses Max+ et Turbo, à cocher dans l'onglet IA : les générations calculées sur les autres cœurs du processeur |
 | `sauvegarde.js` | Le fichier d'export et sa relecture |
 | `three.min.js`, `GLTFLoader.js` | [three.js](https://threejs.org), licence MIT |
@@ -33,6 +34,7 @@ node test-sauvegarde.js     # l'export se relit à l'identique
 node test-editeur.js        # pièces, dévers, sols, turbos, blocs, murs, circuits ouverts, types de route, blocs cubiques
 node test-circuits.js       # circuits tout faits et vrais circuits : virages, sauts et croisements
 node test-tours.js          # nombre de tours des IA
+node test-aide.js           # chaque point d'interrogation a son texte
 node test-turbo.js          # en Turbo, les résultats sont exactement ceux du calcul normal
 node test-conduite.js       # dérapage, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers, tunnels, décors, barrières, routes bombées, blocs cubiques
