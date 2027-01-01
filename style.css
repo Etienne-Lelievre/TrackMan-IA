@@ -102,20 +102,22 @@ input[type=color]{width:100%;height:44px;padding:3px;border:2px solid #9db2bd;bo
 #etiquettes{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #etiquettes b{position:absolute;left:0;top:0;padding:1px 8px;color:#fff;background:var(--ink);font:600 14px/1.5 var(--titre);white-space:nowrap}
 @media(min-width:861px){#vue:has(#podium:not([hidden])) #annonce{right:296px}}
+#perf i{font-style:normal}
+@media(max-width:1440px){#barre .choix span,#perf i{display:none}#perf span{display:inline-block}#perf span::first-letter{text-transform:uppercase}} /* la barre tient sur une ligne */
 @media(max-width:860px){
 body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,56fr) minmax(0,44fr)}
 h1{font-size:20px}dd{font-size:15px;white-space:nowrap}dt{font-size:12px}#version{font-size:12px}
 #vue header{right:0;flex-wrap:nowrap;gap:14px;padding:6px 12px;align-items:center}#vue header>div{flex:none}#chiffres{flex:1;display:grid;grid-template-columns:repeat(3,auto);gap:2px 10px}
 #mini{width:104px;height:80px;bottom:calc(var(--barre,104px) + 8px);left:10px}
 #touches{width:96px;height:64px;bottom:calc(var(--barre,104px) + 8px);right:10px}#effet{right:10px;bottom:calc(var(--barre,104px) + 78px)}
-#barre{padding:4px 10px;gap:2px 10px}#barre legend,#barre .choix span,#barre .coche:not(#perf){display:none}#annonce{top:calc(var(--entete,80px) + 8px)}#annonce b{font-size:18px}
+#barre{padding:4px 10px;gap:2px 10px}#barre legend,#barre .choix span,#barre .coche:not(#perf,#stade){display:none}#annonce{top:calc(var(--entete,80px) + 8px)}#annonce b{font-size:18px}
 #podium{top:calc(var(--entete,80px) + 6px);right:10px;max-height:calc(100% - var(--entete,80px) - var(--barre,104px) - 100px);font-size:14px}
 }
 /* Agrandir la vue, sur un petit écran seulement ; quand on conduit au doigt, c'est toujours le cas */
 #bPlein{display:none;margin-left:auto;width:44px;padding:0;background:var(--gris) center/22px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22' fill='none' stroke='%2310222e' stroke-width='2.5'%3E%3Cpath d='M2 8V2h6M14 2h6v6M20 14v6h-6M8 20H2v-6'/%3E%3C/svg%3E")}
 #bPlein[aria-pressed=true]{background-color:#8fd4ff}
 @media(max-width:860px),(max-height:500px){
-#bPlein{display:block;order:-1}#bPause,#vitesses{order:-2}#bPause{padding:0 9px}#vitesses label{min-width:38px;padding:0 6px}#barre select{padding:0 6px}#vue:has(#pouces:not([hidden])) #perf{display:none}textarea{font-size:16px} /* en dessous de 16 px, l'iPhone zoome tout seul */
+#bPlein{display:block;order:-1}#bPause,#vitesses{order:-2}#bPause{padding:0 9px}#vitesses label{min-width:38px;padding:0 6px}#barre select{padding:0 6px}#vue:has(#pouces:not([hidden])) :is(#perf,#stade){display:none}textarea{font-size:16px} /* en dessous de 16 px, l'iPhone zoome tout seul */
 body.plein:not(.en-atelier),body:has(#pouces:not([hidden])){grid-template:minmax(0,1fr)/minmax(0,1fr)}
 body.plein aside,body:has(#pouces:not([hidden])) aside,#vue:has(#pouces:not([hidden])) #bPlein{display:none}
 }
@@ -187,7 +189,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
 @media(max-height:500px) and (orientation:landscape){
 body:not(.plein):not(:has(#pouces:not([hidden]))){grid-template:minmax(0,1fr)/minmax(0,1fr) 310px}
 #vue header{right:0;padding:3px 12px}#version,h1{display:none}#chiffres{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:10px}dd{font-size:16px}dt{font-size:12px;white-space:nowrap}
-#barre{flex-wrap:nowrap;overflow-x:auto;padding:2px 10px}#barre>*{flex:none}#barre legend,#barre .choix span,#barre .coche:not(#perf){display:none}
+#barre{flex-wrap:nowrap;overflow-x:auto;padding:2px 10px}#barre>*{flex:none}#barre legend,#barre .choix span,#barre .coche:not(#perf,#stade){display:none}
 nav{overflow-x:auto}nav button{flex:none;padding:0 10px;min-height:44px}
 #hautA{padding:3px 10px}#hautA button,#familles button{min-height:38px}#hautA input{min-height:38px}
 #conseil{display:none}#palette{padding:3px 10px}#ligneP{min-height:0}#vuesA{margin-bottom:4px}#tuiles{padding:3px 2px}
