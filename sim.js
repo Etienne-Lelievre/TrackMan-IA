@@ -481,9 +481,8 @@
       Object.assign(this, { piste, auto, o: piste.ouvert ? { ...options, tours: 1 } : options, t: 0, tic: 0, fini: false });
       this.entree = new Float64Array(64); this.R = { s: 0, c: 1, fx: 0, fy: 0, fz: 1, rx: -1, ry: 0, rz: 0, dx: 0, dy: 0, dz: 1, ey: 0 }; this.L = new Float64Array(40); const D = piste.depart;
       const Z = this.zones = options.zones && options.zones.length ? options.zones : null; if (Z) this.parts = rangerZones(piste, Z);
-      this.voitures = cerveaux.map((c, i) => {
-        const e = options.course && cerveaux.length > 1 ? (i / (cerveaux.length - 1) - 0.5) * (piste.demi[D] * 2 - 4) : 0;
-        const [x, y, z] = lieu(piste, D, e), a = Math.atan2(piste.dx[D], piste.dz[D]);
+      this.voitures = cerveaux.map((c, i) => { // toutes au même endroit, au milieu de la route, à l'entraînement comme en course
+        const [x, y, z] = lieu(piste, D, 0), a = Math.atan2(piste.dx[D], piste.dz[D]);
         const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, fort: false, effets: new Float64Array(7), agit: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
       });

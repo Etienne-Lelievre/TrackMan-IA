@@ -21,4 +21,10 @@ const p = S.creerPiste(rond, 14); assert.strictEqual(S.dureeAuto(p), S.dureeAuto
   const m = new S.Monde(q, S.AUTO, [c], o), v = m.voitures[0]; while (!m.fini) m.pas(); assert(v.numeroMeilleur, 'elle fait un tour');
   assert.strictEqual(S.rejouer(q, S.AUTO, c, v.numeroMeilleur, o), v.meilleurTour); assert.strictEqual(S.rejouer(q, S.AUTO, c, 2, { ...o, tours: 1 }), 0);
   assert.strictEqual(S.rejouer(q, S.AUTO, c, 1, { ...o, piloter: () => ({ volant: 0, gaz: 1 }) }), 0, 'tout droit, elle ne finit pas'); }
+// En course, toutes partent du départ de l'entraînement, et une IA y fait exactement le même tour.
+for (const sauts of [false, true]) {
+  const q = S.creerPiste(rond, 14, sauts), c = S.cerveauNeuf(7, 8), seule = new S.Monde(q, S.AUTO, [c], { duree: 6 }), course = new S.Monde(q, S.AUTO, [{ angles: S.anglesVue(7), humain: true }, c, c], { course: true, tours: 1, duree: 6 }), lieu = v => [v.x, v.y, v.z, v.a];
+  for (const v of course.voitures) assert.deepStrictEqual(lieu(v), lieu(seule.voitures[0]), 'même départ');
+  while (!seule.fini) { seule.pas(); course.pas([1, 1]); } assert.deepStrictEqual(lieu(course.voitures[1]), lieu(seule.voitures[0]), 'la personne ne la gêne pas');
+}
 console.log('OK');

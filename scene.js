@@ -4,7 +4,7 @@
   // Les couleurs écrites en #hex sont celles de l'écran ; la lumière se calcule en linéaire.
   const style = THREE.Color.prototype.setStyle; THREE.Color.prototype.setStyle = function (s) { style.call(this, s); return this.convertSRGBToLinear(); };
   const SOLEIL = new THREE.Vector3(-190, 165, 120).normalize(), HORIZON = '#c3d5dc';
-  const MAX = 1000, V3 = THREE.Vector3;
+  const MAX = 1000, FANTOMES = 30, V3 = THREE.Vector3;
   const coul = c => new THREE.Color(c), S = Sim;
   const hasard = x => () => (x = (x * 16807) % 2147483647) / 2147483647; // toujours le même décor pour un circuit
 
@@ -539,6 +539,12 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         if (k === 'peinture') m.setColorAt(0, coul('#fff')); // avant count = 0 : la place des couleurs est réservée ici
         m.count = 0;
       }
+      // Les fantômes : les IA quand quelqu'un conduit. D'abord leur profondeur seule, sinon on verrait l'intérieur de la caisse, puis leur couleur ; un peu en retrait : dans la voiture de la personne, ils ne scintillent pas.
+      if (this.spectres) for (const m of this.spectres) { this.s.remove(m); m.material.dispose(); m.dispose(); }
+      const S0 = this.spectres = ['peinture', 'sombre'].filter(k => geo[k]).flatMap(k => [0, 1].map(passe => {
+        const o = this[k].material, m = new THREE.InstancedMesh(geo[k], new THREE.MeshStandardMaterial({ color: o.color, roughness: o.roughness, envMapIntensity: o.envMapIntensity, transparent: true, opacity: 0.42, colorWrite: !!passe, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: passe ? 4 : 8 }), FANTOMES);
+        m.renderOrder = passe - 2; m.frustumCulled = false; if (k === 'peinture') m.setColorAt(0, coul('#fff')); m.count = 0; this.s.add(m); return m; // avant la fumée
+      })); for (const m of S0) { m.instanceMatrix = S0[0].instanceMatrix; if (m.instanceColor) m.instanceColor = S0[0].instanceColor; }
       if (this.poste) { this.s.remove(this.poste.g); this.vider(this.poste.g); } this.poste = new Poste(geo.poste || 'gt'); this.poste.g.visible = false; this.s.add(this.poste.g);
       if (this.peinture && this.sombre) this.sombre.instanceMatrix = this.peinture.instanceMatrix; // mêmes positions : calculées et envoyées une seule fois
     }
@@ -567,7 +573,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
     voitures(monde, ordre, f, couleur, bord) {
       this.bouger(Math.max(0, monde.t - (1 - f) * S.DT)); if (!leger) this.effets.avancer(this, monde, ordre, f);
-      const P = {}, O = bord && this.place(bord, f, monde, {}), oa = bord && bord.pa + (bord.a - bord.pa) * f, n = Math.min(MAX, ordre.length); let k = 0;
+      const P = {}, O = bord && this.place(bord, f, monde, {}), oa = bord && bord.pa + (bord.a - bord.pa) * f, n = Math.min(MAX, ordre.length), duel = ordre.some(v => v.humain), S0 = this.spectres; let k = 0, fant = 0;
       const vus = leger && (this.tronc ||= new THREE.Frustum()).setFromProjectionMatrix(this.m.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)), bulle = this.bulle ||= new THREE.Sphere(new V3(), 15); // ce que montrait l'image d'avant, avec de la marge
       for (let r = n - 1; r >= 0; r--) {
         const v = ordre[r]; this.place(v, f, monde, P); if (vus && v !== bord && !vus.intersectsSphere((bulle.center.set(P.x, P.y, P.z), bulle))) continue;
@@ -575,13 +581,15 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         const a = v.pa + (v.a - v.pa) * f + P.tour; this.orienter(v, a, f);
         if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); if (v.sale) for (const m of this.poste.roues) { const c = m.material.color, s = v.sale; c.set('#15191d').multiplyScalar(1 - s[3]); c.r += s[0]; c.g += s[1]; c.b += s[2]; } continue; }
         this.m.compose(this.v.set(P.x, P.y + 0.04 * (Math.exp(-r / 270) - 1), P.z), this.q, this.un); // la première a les roues pile sur la route ; les autres s'enfoncent un peu, de 4 cm au plus, pour que des voitures superposées ne scintillent pas
+        if (duel && !v.humain && fant < FANTOMES) { S0[0].setMatrixAt(fant, this.m); if (S0[0].instanceColor) S0[0].setColorAt(fant, couleur(v, r)); fant++; continue; }
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
         if (this.peinture) this.peinture.setColorAt(k, couleur(v, r)); if (this.sombre) { if (v.sale) this.sale.array.set(v.sale, k * 4); else this.sale.array.fill(0, k * 4, k * 4 + 4); }
         k++;
       }
       for (const g of [this.peinture, this.sombre]) if (g) { g.count = k; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true; } if (this.sombre) this.sale.needsUpdate = true;
+      for (const m of S0) { m.count = fant; if (fant) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } }
     }
-    sansVoitures() { for (const g of [this.peinture, this.sombre]) if (g) g.count = 0; this.effets.montrer(false); this.lignes.visible = this.chocs.visible = false; }
+    sansVoitures() { for (const g of [this.peinture, this.sombre, ...this.spectres]) if (g) g.count = 0; this.effets.montrer(false); this.lignes.visible = this.chocs.visible = false; }
     rayons(v, f, monde, visible) {
       this.lignes.visible = this.chocs.visible = visible; if (!visible) return;
       const P = this.place(v, f, monde, {}), a = v.pa + (v.a - v.pa) * f, L = this.lignes.geometry.attributes.position, C = this.chocs.geometry.attributes.position, an = v.cerveau.angles;
