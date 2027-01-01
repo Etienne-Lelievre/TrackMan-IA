@@ -13,6 +13,8 @@
 
   // Le sol sous les pneus, numéro dans SOLS : celui de la route, d'une route à part, ou l'herbe du terrain.
   const solSous = (v, p) => { if (v.mou >= 0.5) return HERBE; const q = v.herbe ? v.annexe : p; return q && q.sols ? q.sols[v.herbe ? v.iAnnexe : v.idx] : 0; };
+  // Ce point du sol est-il sur la route dessinée, bordures comprises ? Les roues portent encore un peu après le bord d'un tremplin (T.levre, sim.js), et une roue peut être dans l'herbe quand les autres sont sur la route : pas de trace là.
+  const surRoute = (v, p, x, y, z) => { const sur = (q, i) => { const T = S.surface(q, i, x, z), k = T.i; return T.plein && Math.abs(q.ch && q.ch[k] < 1 ? S.lateral(q, k, x, y, z) : T.e) + LARGE <= q.demi[k] + S.BORDURE; }; return v.herbe ? !v.annexe || sur(v.annexe, v.iAnnexe) : sur(p, v.idx) || !!v.annexe && sur(v.annexe, v.iAnnexe); };
   // De 0 (elle roule droit, ou tourne sans glisser) à 1 (en plein dérapage) : l'angle entre son nez et là où elle va, ou depuis combien de temps elle freine fort en tournant (v.charge), ce qui lance le dérapage.
   // À 130 km/h, un dérapage de la personne ne met la voiture de travers que de 1 à 3 degrés : l'angle seul ne suffit pas. Le volant seul ne compte jamais : aux touches il est toujours à fond, même presque en ligne droite.
   const derape = v => Math.max(S.borne((Math.abs(v.glisse) - 0.01) / 0.06, 0, 1), 0.8 * S.borne((v.charge - 0.1) / 0.3, 0, 1));
@@ -71,7 +73,7 @@
       v.bouffees = (v.bouffees || 0) + dt * (gomme ? 26 : 40) * force; const nb = Math.floor(v.bouffees); v.bouffees -= nb; // autant de bouffées pour chaque roue
       for (const c of [0, 1]) {
         const [u, w] = S.ROUES[2 + c], vide = v.sol[8 + c * 4]; if (vide > 0.3) { T[c] = null; continue; }
-        q.set(-u, 0, w).applyQuaternion(vue.q); const x = P.x + q.x - n.x * vide, y = P.y + q.y - n.y * vide, z = P.z + q.z - n.z * vide; q.set(LARGE, 0, 0).applyQuaternion(vue.q);
+        q.set(-u, 0, w).applyQuaternion(vue.q); const x = P.x + q.x - n.x * vide, y = P.y + q.y - n.y * vide, z = P.z + q.z - n.z * vide; if (gomme && !surRoute(v, monde.piste, x, y, z)) { T[c] = null; continue; } q.set(LARGE, 0, 0).applyQuaternion(vue.q);
         for (let k = 0; k < nb; k++) this.bouffee(v, x, y, z, n, dt, force, nuage, gomme);
         if (!gomme) continue;
         const ici = [x - q.x + n.x * 0.03, y - q.y + n.y * 0.03, z - q.z + n.z * 0.03, x + q.x + n.x * 0.03, y + q.y + n.y * 0.03, z + q.z + n.z * 0.03, glace ? -force : force], la = T[c], d = la ? Math.hypot(ici[0] - la[0], ici[1] - la[1], ici[2] - la[2]) : Infinity;
@@ -85,5 +87,5 @@
       A.teinte.array.set([nuage[0], nuage[1], nuage[2], (gomme ? 0.42 : 0.4) * force], k * 4); A.ne.array[k] = this.h.value; A.vie.array[k] = (gomme ? 0.9 : 1.2) * (0.8 + Math.random() * 0.5);
     }
   }
-  G.Effets = { Effets, solSous, derape, patine, salir, PNEUS, POUSSIERE, FONDU }; if (typeof module !== 'undefined') module.exports = G.Effets;
+  G.Effets = { Effets, solSous, surRoute, derape, patine, salir, PNEUS, POUSSIERE, FONDU }; if (typeof module !== 'undefined') module.exports = G.Effets;
 })(typeof window !== 'undefined' ? window : globalThis);
