@@ -469,16 +469,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         maille(pos, mat, uv, col);
       };
       const plein = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, vertexColors: true }), lueur = c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, toneMapped: false }), CYAN = '#5fdcff';
-      // 64 m sur 16 m : 16 rangs, deux escaliers. Les sièges passent d'une couleur à l'autre en montant, comme des pixels
-      const sieges = (teintes, graine) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(2048, 1024, x => { // deux motifs l'un sur l'autre : 32 rangs, tout l'étage
-        const h = hasard(graine), HABITS = ['#ffffff', '#dfe7f2', '#22303a', '#d42a22', '#ffc81e', '#8fd4ff', '#e2b199']; x.fillStyle = '#39444e'; x.fillRect(0, 0, 2048, 1024);
-        for (let r = 0; r < 32; r++) for (let k = 0; k < 124; k++) {
-          const X = 48 + k * 16 + (k > 61 ? 32 : 0), Y = 1024 - 32 - r * 32, t = r / 31 * (teintes.length - 1) + h() * 1.1 - 0.55;
-          x.fillStyle = teintes[S.borne(Math.round(t), 0, teintes.length - 1)]; x.fillRect(X + 1, Y + 6, 14, 24); x.fillStyle = '#00000030'; x.fillRect(X + 1, Y + 25, 14, 5);
-          if (h() < 0.2) { x.fillStyle = HABITS[h() * 7 | 0]; x.fillRect(X + 2, Y + 11, 12, 16); x.fillStyle = ['#e2b199', '#8a5a3c', '#f0cdb4', '#3a2a22'][h() * 4 | 0]; x.fillRect(X + 5, Y + 3, 7, 8); }
-        }
-        for (const X of [4, 1028]) { x.fillStyle = '#c9d2d9'; x.fillRect(X, 0, 36, 1024); x.fillStyle = '#8e9aa3'; for (let r = 0; r < 64; r++) x.fillRect(X, r * 16, 36, 4); }
-      }) });
+      // Tribunes lisses, sans sièges ni public : de larges gradins unis, du bleu sombre au bleu clair
+      const gradins = (...teintes) => new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true, map: motif(4, 256, x => { teintes.forEach((c, k) => { const h = 256 / teintes.length; x.fillStyle = c; x.fillRect(0, 256 - (k + 1) * h, 4, h); }); }) });
       const ruban = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, map: motif(2048, 64, x => { // panneaux lumineux, marques inventées
         [['IA CIRCUIT', '#1d4fc4', '#fff'], ['NEURONE', '#0b151d', '#6fe0ff'], ['TURBO 300', '#e9f1f8', '#1d4fc4'], ['VIRAGE', '#0b151d', '#fff']].forEach(([m, f, e], k) => { x.fillStyle = f; x.fillRect(k * 512, 0, 512, 64); x.fillStyle = e; x.font = '700 52px "Saira Semi Condensed", "Arial Narrow", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(m, k * 512 + 256, 35); });
       }) });
@@ -486,8 +478,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const verre = (o = 1) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: vitrage, roughness: 0.15, metalness: 0.3, transparent: o < 1, opacity: o });
       // Bord du terrain, puis deux étages de tribunes séparés par des loges vitrées
       bande([[0, 0], [0, 3]], ruban, 96, 3); bande([[0, 3], [5, 3]], plein('#eef3f6'));
-      bande([[5, 3], [42, 24, 0.85]], sieges(['#0f2250', '#163a8c', '#1d56cf', '#2f7be6'], 5), 64, 0); bande([[42, 24], [42, 31]], verre(), 6, 7); bande([[42, 31, 0.5], [38, 31, 0.8]], plein('#dfe5ea')); bande([[38, 31], [38, 34]], ruban, 96, 3);
-      bande([[38, 34], [92, 72, 0.85]], sieges(['#1d56cf', '#2f7be6', '#5fb0f2', '#9fd2fa', '#c9e6ff'], 9), 64, 0); bande([[92, 72, 0.8], [104, 72, 0.8]], plein('#dfe5ea'));
+      bande([[5, 3], [42, 24, 0.85]], gradins('#1c2d55', '#223a6e', '#294888', '#3156a2'), 64, 0); bande([[42, 24], [42, 31]], verre(), 6, 7); bande([[42, 31, 0.5], [38, 31, 0.8]], plein('#dfe5ea')); bande([[38, 31], [38, 34]], ruban, 96, 3);
+      bande([[38, 34], [92, 72, 0.85]], gradins('#3156a2', '#4169b3', '#557ec2', '#6d95d0', '#88add9', '#a5c4e2'), 64, 0); bande([[92, 72, 0.8], [104, 72, 0.8]], plein('#dfe5ea'));
       // La coque : une courbe du sol jusqu'au bord du toit, opaque en bas, transparente au-dessus des tribunes
       const courbe = new THREE.SplineCurve([[98, -0.45], [108, 20], [115, 46], [112, 70], [97, 88], [73, 97], [45, 95]].map(q => new THREE.Vector2(...q))).getPoints(24).map(q => [q.x, q.y]), epaule = 14;
       bande(courbe.slice(0, epaule + 1), verre(), 8, 8); bande(courbe.slice(epaule), verre(0.28), 8, 8);
