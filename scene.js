@@ -27,12 +27,12 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
   const PROFIL = [[0.3, 0], [0.42, S.BARRIERE.haut - 0.12], [0.55, S.BARRIERE.haut], [1.48, S.BARRIERE.haut], [1.6, S.BARRIERE.haut - 0.12], [1.6, 0]]; // coupe d'une barrière : distance au bord de la route, hauteur
   // Ajoute du grain à une matière d'après la position dans le monde ; code : GLSL qui modifie diffuseColor.
   // oeil : la caméra, tirée de viewMatrix, car three.js ne remplit pas cameraPosition pour les matières Lambert et Basic.
-  function grain(mat, cle, code, uni = {}) {
+  function grain(mat, cle, code, uni = {}, fin = '') { // fin : GLSL qui modifie la couleur finale, gl_FragColor
     mat.customProgramCacheKey = () => cle + (leger ? '-leger' : '');
     mat.onBeforeCompile = s => {
       Object.assign(s.uniforms, uni);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde=(modelMatrix*vec4(transformed,1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (leger ? '#define LEGER\n' : '') + 'varying vec3 vMonde;\n' + Object.keys(uni).map(k => `uniform vec4 ${k};`).join('') + BRUIT).replace('#include <color_fragment>', `#include <color_fragment>\n{vec2 q=vMonde.xz;vec3 oeil=-viewMatrix[3].xyz*mat3(viewMatrix);float pres=1.-smoothstep(40.,220.,distance(oeil,vMonde));${code}}`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (leger ? '#define LEGER\n' : '') + 'varying vec3 vMonde;\n' + Object.keys(uni).map(k => `uniform vec4 ${k};`).join('') + BRUIT).replace('#include <color_fragment>', `#include <color_fragment>\n{vec2 q=vMonde.xz;vec3 oeil=-viewMatrix[3].xyz*mat3(viewMatrix);float pres=1.-smoothstep(40.,220.,distance(oeil,vMonde));${code}}`).replace('#include <fog_fragment>', `{vec3 oeil=-viewMatrix[3].xyz*mat3(viewMatrix);${fin}}`);
     };
     return mat;
   }
@@ -499,7 +499,10 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       this.tableau(...(this.lignesEcran || ['IA CIRCUIT', '']));
       // Dehors : la même herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
       // Deux morceaux : un disque autour du stade et une couronne jusqu'à 400 km, car un seul disque aussi grand manquerait de précision de près
-      const pre = grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', TONTE);
+      // Une légère brume fond l'herbe lointaine dans le ciel. Elle ne touche que cette herbe, loin du stade ET loin de la caméra : le stade et le circuit restent nets, même vus de très loin. loin : centre, début, épaisseur en mètres
+      const pre = grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', TONTE,
+        { loin: { value: new THREE.Vector4(cx, cz, this.demiStade + 1200, 7000) }, ciel: { value: new THREE.Vector4(...coul(HORIZON).convertLinearToSRGB().toArray(), 1) } },
+        'float d=min(distance(oeil,vMonde),distance(vMonde.xz,loin.xy));gl_FragColor.rgb=mix(ciel.rgb,gl_FragColor.rgb,exp(-max(d-loin.z,0.)/loin.w));');
       for (const g of [new THREE.CircleGeometry(6000, 64), new THREE.RingGeometry(6000, 4e5, 64)]) { const m = new THREE.Mesh(g, pre); m.rotation.x = -Math.PI / 2; m.position.set(cx, y0 - 0.6, cz); G.add(m); }
     }
     tableau(haut, bas) {
