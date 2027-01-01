@@ -882,9 +882,9 @@
       v.vol = !v.roues || v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < 0.6; // couchée sur le côté, ses pneus ne tiennent plus rien
       // vrille : les roues d'un seul côté sont dans le vide, l'autre côté pousse encore. La voiture bascule, et garde cet élan en l'air (radians par seconde, autour de son axe avant).
       if (v.roues) v.vrille = (S[0] > VIDE && S[8] > VIDE) !== (S[4] > VIDE && S[12] > VIDE) ? v.wx * R.fx + v.wy * R.fy + v.wz * R.fz : 0;
-      if (p.droit && !v.vol && !enVol && p.droit[v.idx] && !v.herbe) { // dans un looping et à ses deux bouts, seul le volant tourne le nez : il suit la route sans pencher d'un côté. Sinon les secousses des roues la feraient dériver peu à peu vers un bord
+      const ici = v.herbe ? v.annexe : p; if (ici && ici.droit && !v.vol && !enVol && ici.droit[v.herbe ? v.iAnnexe : v.idx]) { // dans un looping et à ses deux bouts, seul le volant tourne le nez : il suit la route sans pencher d'un côté. Sinon les secousses des roues la feraient dériver peu à peu vers un bord
         const { Nx, Ny, Nz } = v, h = f[0] * A + f[1] * B + f[2] * D, x = f[0] - h * A, y = f[1] - h * B, z = f[2] - h * D, k = (x * Nx + y * Ny + z * Nz) / (1 + A * Nx + B * Ny + D * Nz), X = x - k * (A + Nx), Y = y - k * (B + Ny), Z = z - k * (D + Nz), l = -(X * v.nx + Y * v.ny + Z * v.nz) / (Nx * v.nx + Ny * v.ny + Nz * v.nz), m = 1 / Math.hypot(X + l * Nx, Y + l * Ny, Z + l * Nz);
-        this.repere(v); this.tournerNez(v, R, (X + l * Nx) * m, (Z + l * Nz) * m, (Y + l * Ny) * m); this.repere(v);
+        this.repere(v); this.tournerNez(v, R, (X + l * Nx) * m, (Z + l * Nz) * m, (Y + l * Ny) * m); this.repere(v); const w = v.wx * Nx + v.wy * Ny + v.wz * Nz; v.wx -= w * Nx; v.wy -= w * Ny; v.wz -= w * Nz; // et elle n'en ressort pas en pivotant toute seule
       }
       if (v.vol) { if (!enVol) v.tVol = this.t; v.v = (v.v < 0 ? -1 : 1) * Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz); }
       else if (enVol) { // elle retombe : seule la vitesse le long du sol reste, et un choc violent en fait perdre
