@@ -6,7 +6,7 @@
   const DT = 0.02, PORTEE = 100, DEVANT = [15, 35, 60, 90];
   const GRAVITE = 20, EMPATTEMENT = 2.8, BRAQUAGE = 0.45, TRAINEE = 0.003;
   // La route est une dalle de 1,6 m d'épaisseur, avec 1,6 m de bordure de chaque côté (mode sauts). Depuis l'herbe, une voiture monte une marche de 30 cm au plus ; plus haut, elle bute contre le flanc, et passe dessous dès qu'il y a 1,2 m de vide.
-  const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2, VIDE = 0.5; // VIDE : une roue à plus de cette hauteur n'a plus de route sous elle
+  const MARCHE = 0.3, BORDURE = 1.6, DALLE = 1.6, CARROSSERIE = 1.2, VIDE = 0.5, GARDE = 0.15; // GARDE : hauteur du dessous de la caisse. VIDE : une roue à plus de cette hauteur n'a plus de route sous elle
   // Une arche (départ, checkpoint, arrivée) : ses poteaux ronds sont à 0,8 m du bord de la route, son bandeau à 6,3 m de haut. Elle est solide, et scene.js la dessine avec ces mêmes nombres.
   const PORTE = { cote: 0.8, haut: 6.3, rayon: 0.4, bandeau: 2.2, epais: 1.2 };
   // Dérapage, comme dans Trackmania : freiner à fond en tournant fort, à plus de `depart` m/s et sur la route, pendant plus de `delai` s. L'arrière part alors peu à peu (`vers` rad/s, à partir de `plein` m/s ; moins si elle va moins vite). Un freinage court ou volant droit ne fait rien.
@@ -855,12 +855,13 @@
     }
     // Les côtés d'une route trop haute, son dessous et les piliers arrêtent la voiture.
     cogner(v, R, px, py, pz, p) {
+      if (v.roues < 4 && !(v.herbe && !v.annexe)) this.basculer(v, R, px, py, pz, p); const passe = (k, e) => { const E = lieu(p, k, e); return (E[0] - px) * v.pnx + (E[1] - py) * v.pny + (E[2] - pz) * v.pnz < MARCHE; }; // l'arête était-elle sous la caisse ? Alors la voiture tombe de la route, elle ne s'y cogne pas
       const c = Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8), l = p.cases.get(c), P = p.poteaux && p.poteaux.get(c), C = CAISSE;
       if (p.ch && l) this.cognerRaide(v, R, px, py, pz, p, l);
       if (l) for (const k of l) {
         if (v.y >= p.haut[k] - MARCHE || p.ch && p.ch[k] < 1) continue; const e = ecart(p, k, v.x, v.z), long = (v.x - p.x[k]) * p.dx[k] + (v.z - p.z[k]) * p.dz[k]; const D = p.demi[k] + BORDURE, n = p.n, q = p.trou[k] ? 0 : p.trou[(k + 1) % n] ? 1 : p.trou[(k + n - 1) % n] ? -1 : 0;
         if (q && Math.abs(e) < D && ((px - p.x[k]) * p.dx[k] + (pz - p.z[k]) * p.dz[k]) * q > 0) { // le bout de la route, avant ou après un saut. Seulement en venant du vide : une voiture qui monte un tremplin raide est aussi plus bas que son bord, mais dessus
-          const fond = Math.abs(R.fx * p.dx[k] + R.fz * p.dz[k]) * C.nez + Math.abs(R.rx * p.dx[k] + R.rz * p.dz[k]) * C.flanc - long * q; if (fond > 0 && fond < 4 && v.y < p.h[k] - (p.dev ? e * p.dev[k] : 0) - MARCHE && v.y + CARROSSERIE > p.h[k] - (p.dev ? e * p.dev[k] : 0) - DALLE) { this.buter(v, p.dx[k] * q, p.dz[k] * q, Math.min(0.3, fond)); break; }
+          const fond = Math.abs(R.fx * p.dx[k] + R.fz * p.dz[k]) * C.nez + Math.abs(R.rx * p.dx[k] + R.rz * p.dz[k]) * C.flanc - long * q; if (fond > 0 && fond < 4 && v.y < p.h[k] - (p.dev ? e * p.dev[k] : 0) - MARCHE && v.y + CARROSSERIE > p.h[k] - (p.dev ? e * p.dev[k] : 0) - DALLE && !passe(k, e)) { this.buter(v, p.dx[k] * q, p.dz[k] * q, Math.min(0.3, fond)); break; }
         }
         if (Math.abs(long) > p.pas * 0.75) continue;
         const bord = Math.abs(e) - Math.abs(R.fx * p.dz[k] - R.fz * p.dx[k]) * C.nez - Math.abs(R.rx * p.dz[k] - R.rz * p.dx[k]) * C.flanc; if (bord >= D) continue;
@@ -868,20 +869,43 @@
         const H = T.y, dessus = py + MARCHE >= H + T.gx * (px - v.x) + T.gz * (pz - v.z); if (v.y >= H - MARCHE || v.y + CARROSSERIE <= H - DALLE || dessus && Math.abs(e) <= D) continue;
         const e0 = ecart(p, k, px, pz), s = Math.sign(e0);
         if (v.vol && v.uy > 0 && py + CARROSSERIE <= H - DALLE + 0.3 && Math.abs(e0) < D) { this.choquer(v, v.uy); v.y = Math.max(py, H - DALLE - CARROSSERIE); v.uy = 0; continue; } // un plafond
-        if (Math.abs(e0) > D - 0.5) { this.buter(v, -p.dz[k] * s, p.dx[k] * s, Math.min(0.3, D - bord)); break; } // par le côté
+        if (Math.abs(e0) > D - 0.5 && !passe(k, D * s)) { this.buter(v, -p.dz[k] * s, p.dx[k] * s, Math.min(0.3, D - bord)); break; } // par le côté
       }
       if (l) for (let bout = -1; bout < 2; bout += 2) { // sous une route qui redescend, le nez ou l'arrière touche en premier
         const u = bout * C.nez, x = v.x + R.fx * u, y = v.y + R.fy * u, z = v.z + R.fz * u;
         for (const k of l) {
           if (y >= p.haut[k] - MARCHE || p.ch && p.ch[k] < 1) continue; const long = (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; if (Math.abs(long) > p.pas * 0.75 || Math.abs(ecart(p, k, x, z)) > p.demi[k] + BORDURE) continue;
           surface(p, k, x, z); const bas = T.y - DALLE - 0.8, g = Math.sqrt(T.gx * T.gx + T.gz * T.gz); if (!T.plein || y >= T.y - MARCHE || y <= bas || g < 0.02 || py + MARCHE >= T.y + T.gx * (px - x) + T.gz * (pz - z)) continue;
-          this.buter(v, T.gx / g, T.gz / g, Math.min(0.3, (y - bas) / g)); break;
+          if (passe(k, ecart(p, k, x, z))) continue; this.buter(v, T.gx / g, T.gz / g, Math.min(0.3, (y - bas) / g)); break;
         }
       }
-      if (P) for (const q of P) {
-        if (v.y > q[2]) continue; const x = v.x - q[0], z = v.z - q[1], a = x * R.fx + z * R.fz, b = x * R.rx + z * R.rz, u = a - borne(a, -C.nez, C.nez), w = b - borne(b, -C.flanc, C.flanc), d = Math.hypot(u, w); if (d >= 0.7) continue;
-        const X = d ? (u * R.fx + w * R.rx) / d : x, Z = d ? (u * R.fz + w * R.rz) / d : z, m = Math.hypot(X, Z) || 1; this.buter(v, X / m, Z / m, 0.7 - d);
+      if (P) { // la caisse vue du ciel : un rectangle dans le sens du nez, même penchée ou sur le côté
+        const c = Math.hypot(R.fx, R.fz), fx = c > 0.01 ? R.fx / c : R.s, fz = c > 0.01 ? R.fz / c : R.c, m = CARROSSERIE / 2, L = c * C.nez + Math.abs(R.rx * fx + R.rz * fz) * C.flanc + Math.abs(v.nx * fx + v.nz * fz) * m, F = Math.abs(R.fx * fz - R.fz * fx) * C.nez + Math.abs(R.rx * fz - R.rz * fx) * C.flanc + Math.abs(v.nx * fz - v.nz * fx) * m;
+        for (const q of P) {
+          if (v.y > q[2]) continue; const x = v.x + v.nx * m - q[0], z = v.z + v.nz * m - q[1], a = x * fx + z * fz, b = z * fx - x * fz, u = a - borne(a, -L, L), w = b - borne(b, -F, F), d = Math.hypot(u, w); if (d >= 0.7) continue;
+          const X = d ? (u * fx - w * fz) / d : x, Z = d ? (u * fz + w * fx) / d : z, l = Math.hypot(X, Z) || 1; this.buter(v, X / l, Z / l, 0.7 - d);
+        }
       }
+    }
+    // Une voiture qui tombe de la route : le dessous de la caisse repose sur l'arête, sur le côté ou au bout, et bascule autour. Seule l'arête dont elle vient par le dessus compte.
+    basculer(v, R, px, py, pz, p) {
+      const l = p.cases.get(Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8)), C = CAISSE; if (!l) return; let fond = 0, A = 0, B = 0;
+      const arete = (P, Q) => { // le point de l'arête PQ le plus enfoncé sous la caisse, dans son repère : vers l'avant, à droite, en haut
+        let de = 0, a = 1; const X = P[0] - v.x, Y = P[1] - v.y, Z = P[2] - v.z, x = Q[0] - P[0], y = Q[1] - P[1], z = Q[2] - P[2];
+        const a0 = X * R.fx + Y * R.fy + Z * R.fz, a1 = x * R.fx + y * R.fy + z * R.fz, b0 = X * R.rx + Y * R.ry + Z * R.rz, b1 = x * R.rx + y * R.ry + z * R.rz, h0 = X * v.nx + Y * v.ny + Z * v.nz, h1 = x * v.nx + y * v.ny + z * v.nz;
+        for (const [q, d, m] of [[a0, a1, C.nez], [b0, b1, C.flanc]]) { if (Math.abs(d) < 1e-9) { if (Math.abs(q) > m) return; continue; } const t = (-m - q) / d, u = (m - q) / d; de = Math.max(de, Math.min(t, u)); a = Math.min(a, Math.max(t, u)); } if (de > a) return;
+        const t = h1 > 0 ? a : de, h = h0 + h1 * t - GARDE; if (h <= fond || (X + x * t + v.x - px) * v.pnx + (Y + y * t + v.y - py) * v.pny + (Z + z * t + v.z - pz) * v.pnz >= MARCHE) return; fond = h; A = a0 + a1 * t; B = b0 + b1 * t;
+      };
+      for (const k of l) {
+        if (p.ch && p.ch[k] < 1) continue; const e = ecart(p, k, v.x, v.z), long = (v.x - p.x[k]) * p.dx[k] + (v.z - p.z[k]) * p.dz[k], D = p.demi[k] + BORDURE; if (Math.abs(long) > 5 || Math.abs(e) > D + 3) continue;
+        const b = k + 1 < p.n ? k + 1 : p.ouvert ? -1 : 0, q = k ? k - 1 : p.ouvert ? -1 : p.n - 1;
+        if (b >= 0 && !p.trou[b] && Math.abs(e) > D - 3) { const s = e < 0 ? -1 : 1; arete(lieu(p, k, D * s), lieu(p, b, (p.demi[b] + BORDURE) * s)); }
+        if (b >= 0 && p.trou[b] || q >= 0 && p.trou[q]) arete(lieu(p, k, -D), lieu(p, k, D));
+      }
+      if (!fond) return; const r = A, f = -B, rr = r / C.tangage, ff = f / C.roulis, m = 1 + r * rr + f * ff, x = R.rx * rr + R.fx * ff, y = R.ry * rr + R.fy * ff, z = R.rz * rr + R.fz * ff; // de quoi une poussée de 1 vers le haut de la caisse la fait tourner
+      const u = v.ux * v.nx + v.uy * v.ny + v.uz * v.nz + (v.wx * R.rx + v.wy * R.ry + v.wz * R.rz) * r + (v.wx * R.fx + v.wy * R.fy + v.wz * R.fz) * f;
+      if (u < 0) { const j = -u / m; v.ux += v.nx * j; v.uy += v.ny * j; v.uz += v.nz * j; v.wx += x * j; v.wy += y * j; v.wz += z * j; if (!v.roues) v.vrille = v.wx * R.fx + v.wy * R.fy + v.wz * R.fz; }
+      const j = fond / m; v.x += v.nx * j; v.y += v.ny * j; v.z += v.nz * j; this.pivoter(v, R, x * j, y * j, z * j);
     }
     // Une route en mur vue de côté : devant, si la voiture n'est pas déjà posée dessus, et derrière.
     cognerRaide(v, R, px, py, pz, p, l) {
