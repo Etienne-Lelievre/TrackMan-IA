@@ -15,7 +15,7 @@
   <canvas id="plan" tabindex="0" hidden aria-label="Vue du circuit. Clique un endroit de la route pour le modifier, les flèches du clavier le déplacent."></canvas>
   <div id="etiquettes" aria-hidden="true"></div>
   <header>
-    <div><p id="version">v.1.44</p><h1>IA Circuit</h1></div>
+    <div><p id="version">v.1.46</p><h1>IA Circuit</h1></div>
     <dl id="chiffres">
       <div><dt id="lGen">Génération</dt><dd id="nGen">1</dd></div>
       <div><dt>Entraînement</dt><dd id="nDuree">0 s</dd></div>
@@ -29,12 +29,15 @@
   <ol id="podium" hidden></ol>
   <canvas id="mini" aria-hidden="true"></canvas>
   <canvas id="touches" aria-hidden="true"></canvas>
+  <div id="pouces" hidden><button data-touche="g" aria-label="Gauche"></button><button data-touche="d" aria-label="Droite"></button><button data-touche="b">Frein</button><button data-touche="h">Gaz</button></div>
   <p id="effet" hidden></p>
   <div id="barre">
     <button id="bPause" aria-pressed="false">Pause</button>
     <fieldset id="vitesses"><legend>Vitesse</legend></fieldset>
-    <label class="choix">Caméra <select id="camera"><option value="foule">Foule</option><option value="tete">Première</option><option value="pilote">Vue pilote</option><option value="circuit">Circuit entier</option><option value="stade">Stade</option><option value="libre">Visite libre</option></select></label>
+    <label class="choix"><span>Caméra</span> <select id="camera" aria-label="Caméra"><option value="foule">Foule</option><option value="tete">Première</option><option value="pilote">Vue pilote</option><option value="circuit">Circuit entier</option><option value="stade">Stade</option><option value="libre">Visite libre</option></select></label>
     <label class="coche"><input type="checkbox" id="cRayons" checked> Rayons</label>
+    <label class="coche" id="perf" title="Pour un PC peu puissant ou un téléphone : image plus simple, sans ombres ni fumée. Les IA et les temps ne changent pas."><input type="checkbox" id="cPerf"> <span>Mode performance</span></label>
+    <button id="bPlein" aria-pressed="false" aria-label="Agrandir la vue" title="Agrandir la vue"></button>
     <button id="bRetour" class="fort" hidden>Reprendre l'entraînement</button>
   </div>
   <div id="atelier" hidden>
@@ -163,7 +166,7 @@
   <section id="o-courses" role="tabpanel" hidden>
     <h2>Qui prend le départ ?</h2>
     <div id="partants" class="liste"></div>
-    <p class="note">Garde des IA depuis l'onglet Progrès pour les retrouver ici. Pour conduire : flèches, ZQSD, ou une manette. Volant ou touches se choisit dans l'onglet Voiture. Une sortie de piste coûte 1,5 s. Les voitures ne se touchent pas.</p>
+    <p class="note">Garde des IA depuis l'onglet Progrès pour les retrouver ici. Pour conduire : flèches, ZQSD, une manette, ou les boutons à l'écran sur un téléphone. Volant ou touches se choisit dans l'onglet Voiture. Une sortie de piste coûte 1,5 s. Les voitures ne se touchent pas.</p>
     <div id="rCourse"></div>
     <button id="bCourse" class="fort">Lancer la course</button>
   </section>

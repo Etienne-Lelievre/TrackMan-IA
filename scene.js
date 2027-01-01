@@ -11,15 +11,20 @@
   const image = c => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t; };
   const BITUME = 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);'; // le grain de la route
   const BRUIT = `float hach(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-    float bruit(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,0)),f.x),mix(hach(i+vec2(0,1)),hach(i+vec2(1,1)),f.x),f.y);}`;
+    float bruit(vec2 p){
+#ifdef LEGER
+return .5;
+#endif
+vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,0)),f.x),mix(hach(i+vec2(0,1)),hach(i+vec2(1,1)),f.x),f.y);}`;
+  let leger = false; // le mode performance, voir alleger()
   const PROFIL = [[0.3, 0], [0.42, S.BARRIERE.haut - 0.12], [0.55, S.BARRIERE.haut], [1.48, S.BARRIERE.haut], [1.6, S.BARRIERE.haut - 0.12], [1.6, 0]]; // coupe d'une barrière : distance au bord de la route, hauteur
   // Ajoute du grain à une matière d'après la position dans le monde ; code : GLSL qui modifie diffuseColor.
   function grain(mat, cle, code, uni = {}) {
-    mat.customProgramCacheKey = () => cle;
+    mat.customProgramCacheKey = () => cle + (leger ? '-leger' : '');
     mat.onBeforeCompile = s => {
       Object.assign(s.uniforms, uni);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMonde=(modelMatrix*vec4(transformed,1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMonde;\n' + Object.keys(uni).map(k => `uniform vec4 ${k};`).join('') + BRUIT).replace('#include <color_fragment>', `#include <color_fragment>\n{vec2 q=vMonde.xz;float pres=1.-smoothstep(40.,220.,distance(cameraPosition,vMonde));${code}}`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (leger ? '#define LEGER\n' : '') + 'varying vec3 vMonde;\n' + Object.keys(uni).map(k => `uniform vec4 ${k};`).join('') + BRUIT).replace('#include <color_fragment>', `#include <color_fragment>\n{vec2 q=vMonde.xz;float pres=1.-smoothstep(40.,220.,distance(cameraPosition,vMonde));${code}}`);
     };
     return mat;
   }
@@ -49,8 +54,8 @@
     }
     g.computeVertexNormals(); g.translate(x, y, z); return g;
   }
-  const roue = (r, l, x, z) => { const g = new THREE.CylinderGeometry(r, r, l, 14); g.rotateZ(Math.PI / 2); g.translate(x, r * Math.cos(Math.PI / 14), z); g.setAttribute('pneu', g.attributes.uv); return g; }; // 14 côtés : c'est un plat, et non une arête, qui touche le sol
-  const casque = (x, y, z) => { const g = new THREE.SphereGeometry(0.24, 10, 8); g.translate(x, y, z); return g; };
+  const roue = (r, l, x, z) => { const n = leger ? 10 : 14, g = new THREE.CylinderGeometry(r, r, l, n); g.rotateZ(Math.PI / 2); g.translate(x, r * Math.cos(Math.PI / n), z); g.setAttribute('pneu', g.attributes.uv); return g; }; // 10 ou 14 côtés, pas 8 ni 12 : c'est un plat, et non une arête, qui touche le sol
+  const casque = (x, y, z) => { const g = new THREE.SphereGeometry(0.24, leger ? 6 : 10, leger ? 4 : 8); g.translate(x, y, z); return g; };
 
   /* ---------- Modèles fournis : l'avant est vers z+, longueur d'environ 5 m ---------- */
   // peinture : pièces colorées selon le classement ; sombre : pneus, vitres, pilote.
@@ -128,8 +133,8 @@
   }
 
   class Scene3D {
-    constructor(toile) {
-      this.r = new THREE.WebGLRenderer({ canvas: toile, antialias: true });
+    constructor(toile, perf) { // perf : démarre en mode performance
+      this.r = new THREE.WebGLRenderer({ canvas: toile, antialias: !perf, powerPreference: 'high-performance' }); this.finesse = 1;
       this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFSoftShadowMap;
       const s = this.s = new THREE.Scene();
       s.fog = new THREE.Fog(0xc3d5dc, 800, 3300); s.background = coul(HORIZON); // brume : même teinte que HORIZON, ajoutée après la conversion des couleurs
@@ -148,8 +153,11 @@
       s.add(this.lignes, this.chocs);
       this.vue = { cible: new V3(), cap: 0, lacet: 0, tangage: 0.27, dist: 50, pret: false };
       this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new V3(); this.haut = new V3(); this.nez = new V3(); this.rot = new THREE.Matrix4(); this.un = new V3(1, 1, 1); this.c = new THREE.Color();
-      this.effets = new Effets.Effets(s, BRUIT); this.modele(MODELES.formule());
+      this.effets = new Effets.Effets(s, BRUIT); this.alleger(!!perf); this.modele(MODELES.formule());
     }
+    /* Mode performance, pour les PC peu puissants et les téléphones : sans ombres portées, sans grain sur les sols, sans nuages, sans fumée ni traces, moins de points calculés, et les voitures hors de l'image ne sont pas dessinées.
+       Rien ne change pour la course. Après alleger(), rappeler taille() et modele(). Les matières éclairées se refont seules : three.js voit qu'il y a une ombre de plus ou de moins. */
+    alleger(oui) { leger = oui; this.finesse = 1; this.soleil.castShadow = !oui; this.ciel.material.defines = oui ? { LEGER: 1 } : {}; this.ciel.material.needsUpdate = true; this.effets.vider(); this.effets.montrer(!oui); }
 
     decor() { // le ciel (dégradé, soleil, nuages) et ses reflets sur les voitures
       const ciel = new THREE.Mesh(new THREE.SphereGeometry(2400, 48, 24), new THREE.ShaderMaterial({
@@ -558,10 +566,11 @@
     }
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
     voitures(monde, ordre, f, couleur, bord) {
-      this.bouger(Math.max(0, monde.t - (1 - f) * S.DT)); this.effets.avancer(this, monde, ordre, f);
+      this.bouger(Math.max(0, monde.t - (1 - f) * S.DT)); if (!leger) this.effets.avancer(this, monde, ordre, f);
       const P = {}, O = bord && this.place(bord, f, monde, {}), oa = bord && bord.pa + (bord.a - bord.pa) * f, n = Math.min(MAX, ordre.length); let k = 0;
+      const vus = leger && (this.tronc ||= new THREE.Frustum()).setFromProjectionMatrix(this.m.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)), bulle = this.bulle ||= new THREE.Sphere(new V3(), 15); // ce que montrait l'image d'avant, avec de la marge
       for (let r = n - 1; r >= 0; r--) {
-        const v = ordre[r]; this.place(v, f, monde, P);
+        const v = ordre[r]; this.place(v, f, monde, P); if (vus && v !== bord && !vus.intersectsSphere((bulle.center.set(P.x, P.y, P.z), bulle))) continue;
         if (O && v !== bord) { const x = P.x - O.x, z = P.z - O.z, s = Math.sin(oa), c = Math.cos(oa); if (Math.abs(x * c - z * s) < 2.1 && Math.abs(x * s + z * c) < 5.5 && Math.abs(P.y - O.y) < 3) continue; } // les voitures se traversent : celles qui sont dans la nôtre boucheraient la vue
         const a = v.pa + (v.a - v.pa) * f + P.tour; this.orienter(v, a, f);
         if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z }; this.poste.peinture.color.copy(couleur(v, r)); if (v.sale) for (const m of this.poste.roues) { const c = m.material.color, s = v.sale; c.set('#15191d').multiplyScalar(1 - s[3]); c.r += s[0]; c.g += s[1]; c.b += s[2]; } continue; }
@@ -636,7 +645,8 @@
       const so = this.soleil; so.target.position.copy(cible); so.position.copy(cible).addScaledVector(SOLEIL, 330);
       if (Math.abs((this.rOmbre || 0) - r) > 8) { this.rOmbre = r; so.shadow.normalBias = r * 0.0012; Object.assign(so.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 700 }); so.shadow.camera.updateProjectionMatrix(); }
     }
-    taille(l, h) { this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); this.r.setSize(l, h, false); this.cam.aspect = l / h; this.cam.updateProjectionMatrix(); }
+    taille(l, h) { const e = devicePixelRatio || 1; this.r.setPixelRatio(leger ? Math.min(1.5, e, Math.sqrt(1.5e6 / (l * h))) * this.finesse : Math.min(2, e)); // en mode performance, 1,5 million de points au plus
+       this.r.setSize(l, h, false); this.cam.aspect = l / h; this.cam.updateProjectionMatrix(); }
     dessiner() { this.r.render(this.s, this.cam); }
     /* ---------- Maquettes de l'éditeur : une pièce seule, photographiée pour sa tuile ---------- */
     maquette(p, nu, fleche) {

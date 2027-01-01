@@ -244,8 +244,15 @@ function revoirProgres() {
 }
 
 /* ---------- Scène et boucle ---------- */
-let scene;
-try { scene = new Vue3D.Scene3D($('toile')); } catch (e) {
+const tactile = matchMedia('(pointer: coarse)'); // un téléphone ou une tablette
+/* Mode performance : gardé dans ce navigateur et pas dans E, car il dépend de l'appareil. choixPerf : vrai, faux, ou null si personne n'a choisi ; il est alors mis d'office au tactile, et dès que l'image rame. */
+let scene, choixPerf = lireLocal('ia-perf', null), allege = choixPerf ?? tactile.matches, lent = 0;
+function alleger(oui) { allege = choixPerf = oui; lent = 0; ecrireLocal('ia-perf', oui); $('cPerf').checked = oui; scene.alleger(oui); mettreModele(E.modele); tailler(); }
+function surveiller(fps) { // appelée deux fois par seconde. Moins de 25 images par seconde pendant 4 secondes : on allège, puis on réduit la finesse de l'image, cran par cran
+  lent = fps < 25 && vitesse && vitesse <= 2 && !enPause && !enEdition() && !peint ? lent + 1 : 0; if (lent < 8) return; lent = 0;
+  if (!allege) { if (choixPerf === null) { alleger(true); annoncer('Ça rame : mode performance activé', 5); } } else if (scene.finesse > 0.6) { scene.finesse -= 0.15; tailler(); }
+}
+try { scene = new Vue3D.Scene3D($('toile'), allege); } catch (e) {
   $('annonce').replaceChildren(el('b', { textContent: "La 3D ne démarre pas : active l'accélération graphique du navigateur" })); throw e;
 }
 let images = 0, tFps = 0, ordre = null, suivie = null, acc = 0, enPause = false, vitesse = 1, compte = 0, repos = 0, tAnnonce = 0, dernier = 0, trace = [], ecran = Infinity, dessin = 2; // ecran : durée d'une image de l'écran, dessin : temps pris par l'affichage (ms)
@@ -308,7 +315,7 @@ function trame(t) {
   requestAnimationFrame(trame);
   reel = Math.min(1, (t - dernier) / 1000 || 0); dernier = t; const dt = Math.min(0.1, reel);
   if (tAnnonce && t > tAnnonce) annoncer('');
-  images++; if (t - tFps >= 500) { if (images > 5) ecran = Math.min(ecran, (t - tFps) / images); $('nFps').textContent = Math.round(images * 1000 / (t - tFps)); images = 0; tFps = t; }
+  images++; if (t - tFps >= 500) { if (images > 5) ecran = Math.min(ecran, (t - tFps) / images); const fps = images * 1000 / (t - tFps); $('nFps').textContent = Math.round(fps); images = 0; tFps = t; surveiller(fps); }
   if (enEdition() || peint) return trameEdition(dt); // pendant l'édition, l'apprentissage attend
   if (!Ed.pret(piste)) { scene.sansVoitures(); scene.camera('circuit', scene.centre, 0, dt); return scene.dessiner(); } // un circuit pas fini attend, sans voitures
   avancer(dt); const t0 = performance.now();
@@ -332,13 +339,13 @@ function etiqueter(f) {
 }
 let tAff = 0;
 function afficher(t) {
-  if (t - tAff < 60) return; tAff = t;
+  if (t - tAff < (allege ? 150 : 60)) return; tAff = t; montrerPouces();
   const ent = mode === 'entrainement', seul = mode === 'record', v0 = monde.voitures[0];
   $('nGen').textContent = ent ? E.gen : seul ? nb(E.champion.g) : (monde.o.tours > 1 ? Math.min(monde.o.tours, ordre[0].tours + 1) + ' sur ' + monde.o.tours : '1 tour');
   $('nDuree').textContent = dureeT(E.temps); $('nPiste').textContent = monde.vivantes + ' sur ' + monde.voitures.length; $('nTemps').textContent = sec(!seul ? monde.t : v0.tours >= E.champion.tour ? v0.dernierTour : v0.tTour);
   const rec = ent ? E.record : seul ? E.champion.t : Math.min(...monde.voitures.map(v => v.meilleurTour || Infinity)); $('nTour').textContent = rec && rec < Infinity ? sec(rec) : 'aucun';
   if (!ent && !seul) $('podium').replaceChildren(...ordre.map((v, i) => { const p = el('i'); p.style.background = v.css; p.style.boxShadow = 'inset 0 0 0 1px #0004'; return el('li', {}, el('b', { textContent: i + 1 }), p, el('span', { textContent: v.nom }), document.createTextNode(v.arrivee ? (i ? ecartT(v.arrivee - ordre[0].arrivee) : sec(v.arrivee)) : v.mort ? (v.sorti ? 'sortie' : 'arrêtée') : nb(Math.max(0, v.dist)) + ' m')); }));
-  dessinerMini(); if (!$('o-progres').hidden) dessinerCerveau();
+  dessinerMini(); if (!$('o-progres').hidden && $('cerveau').clientWidth) dessinerCerveau();
 }
 
 /* ---------- Petits dessins 2D ---------- */
@@ -1251,7 +1258,7 @@ function onglet(k) { // null : quitte seulement le plan
   if (k === null) { k = ouvert === 'circuit' ? 'progres' : ouvert; peint = false; } if (k !== 'points') peint = false; const avant = ouvert; ouvert = k;
   if (enchaine && piste !== enchaine[enEdition() ? 'edition' : 'course']) { piste = enchaine[enEdition() ? 'edition' : 'course']; voirLibres(); scene.piste(piste, enEdition()); }
   for (const [q] of ONGLETS) { $('o-' + q).hidden = q !== k; $('t-' + q).setAttribute('aria-selected', q === k); }
-  const edite = k === 'circuit' || peint; scene.zones(E.zones, peint); if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('touches').hidden = $('chiffres').hidden = edite || !Ed.pret(piste); $('barre').hidden = edite; montrerEdition();
+  const edite = k === 'circuit' || peint; scene.zones(E.zones, peint); if (edite) retour(); $('peinture').hidden = !peint; $('bPeindre').textContent = peint ? "Voir l'IA dessus" : 'Peindre sur le circuit'; $('mini').hidden = $('touches').hidden = $('chiffres').hidden = edite || !Ed.pret(piste); $('barre').hidden = edite; montrerPouces(); montrerEdition();
   if (!edite && !Ed.pret(piste)) annoncer('Circuit pas fini. ' + PAS_FINI, 8); if (edite) { cadrer(); Object.assign(C, Cb); } else if (avant === 'circuit') scene.vue.pret = false; if (k === 'progres') dessinerCourbe(); if (k === 'points') { compterZones(); dessinerDetail(); }
 }
 const VIT = [[1, '×1'], [2, '×2'], [5, '×5'], [0, 'Max']];
@@ -1271,6 +1278,28 @@ addEventListener('keydown', e => {
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('bPause').click(); }
 });
 addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLowerCase()]; if (t) touches.delete(t); }); addEventListener('blur', () => touches.clear());
+$('cPerf').checked = allege; $('cPerf').onchange = e => alleger(e.target.checked);
+// Petit écran : agrandir la vue cache les réglages. Téléphone couché, c'est le cas d'office.
+const couche = matchMedia('(orientation: landscape) and (max-height: 500px)');
+function agrandir(oui) { document.body.classList.toggle('plein', oui); $('bPlein').setAttribute('aria-pressed', oui); $('bPlein').title = $('bPlein').ariaLabel = oui ? 'Montrer les réglages' : 'Agrandir la vue'; }
+$('bPlein').onclick = () => agrandir(!document.body.classList.contains('plein')); couche.onchange = () => agrandir(couche.matches); agrandir(couche.matches);
+/* Conduire au doigt : chaque doigt tient la touche qui est sous lui, et peut glisser de l'une à l'autre. */
+const pouces = new Map();
+function appuyer() { const l = [...pouces.values()]; for (const b of $('pouces').children) { const t = b.dataset.touche, oui = l.includes(t); b.classList.toggle('tenu', oui); oui ? touches.add(t) : touches.delete(t); } }
+function montrerPouces() { const oui = tactile.matches && !!(suivie && suivie.humain); if (oui !== $('pouces').hidden) return; $('pouces').hidden = !oui; pouces.clear(); appuyer(); }
+$('pouces').onpointerdown = $('pouces').onpointermove = e => { if (e.type === 'pointermove' && !pouces.has(e.pointerId)) return; e.preventDefault(); const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('#pouces button'); pouces.set(e.pointerId, b ? b.dataset.touche : ''); appuyer(); };
+$('pouces').onpointerup = $('pouces').onpointercancel = e => { pouces.delete(e.pointerId); appuyer(); }; $('pouces').oncontextmenu = e => e.preventDefault();
+{ // l'éditeur à deux doigts : pincer pour zoomer. Le deuxième doigt annule ce que le premier commençait, sauf s'il déplace déjà quelque chose
+  const doigts = new Map(), ecart = () => { const [a, b] = [...doigts.values()]; return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])); }; let pince = false;
+  const suivre = e => {
+    if (e.target !== plan || e.pointerType !== 'touch') return; const bas = e.type === 'pointerdown', fini = e.type === 'pointerup' || e.type === 'pointercancel'; if (bas && e.isPrimary) { doigts.clear(); pince = false; }
+    if (bas && doigts.size && geste && geste.bouge) return e.stopPropagation(); // on tient déjà un objet
+    if (bas || doigts.has(e.pointerId) && !fini) { const avant = doigts.size > 1 && !bas ? ecart() : 0; doigts.set(e.pointerId, [e.clientX, e.clientY]); if (avant) Cb.dist = S.borne(Cb.dist * avant / ecart(), 25, 3000); }
+    if (bas && doigts.size === 2) { pince = true; if (geste && geste.type === 'zone') appliquerZones(); geste = trait = null; }
+    if (pince || !doigts.has(e.pointerId)) e.stopPropagation(); if (fini) { doigts.delete(e.pointerId); if (!doigts.size) pince = false; }
+  };
+  for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) $('vue').addEventListener(t, suivre, true);
+}
 {
   const c = $('toile'), doigts = new Map(), vue = () => enVisite() ? Cv : scene.vue, zoomer = k => { const V = vue(); V.dist = S.borne(V.dist * k, 7, enVisite() ? 1700 : 260); };
   const tirer = (x, y) => { const m = 2 * Cv.dist * Math.tan(25 * Math.PI / 180) / c.clientHeight; deplacer(-x * m, y * m / Math.max(0.3, Math.sin(Cv.tangage)), 0); }; // le sol suit la souris
@@ -1288,7 +1317,8 @@ addEventListener('keyup', e => { const t = TOUCHES[e.key] || TOUCHES[e.key.toLow
 }
 
 /* ---------- Départ ---------- */
-const observeur = new ResizeObserver(() => { tailler(); dessinerCourbe(); });
+const observeur = new ResizeObserver(() => { tailler(); dessinerCourbe(); }), hauteurs = new ResizeObserver(() => { for (const [n, q] of [['--barre', $('barre')], ['--entete', document.querySelector('header')]]) $('vue').style.setProperty(n, q.offsetHeight + 'px'); }); // --barre et --entete : ce qui flotte sur la vue se range au-dessus de l'une et sous l'autre
+hauteurs.observe($('barre')); hauteurs.observe(document.querySelector('header'));
 refaireNuancier(); montrerLier(); voirLibres(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); changerPhysique(); verifierRecord(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); etaitPret = pretCourse(); observeur.observe($('vue'));
 document.fonts?.ready.then(() => { scene.piste(piste); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
