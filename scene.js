@@ -309,17 +309,20 @@
     }
     /* Les blocs cubiques. Chaque forme (sorte, taille, couleur) n'est construite qu'une fois, puis copiée partout où elle sert. */
     cubes(p, G) {
-      const de = new Map(), bassins = p.cubes.filter(q => q.t === 'bassin');
-      for (const q of p.cubes) { // un bassin contre un autre n'a pas de rebord entre les deux : ils ne font qu'un
-        const colle = q.t === 'bassin' ? [[q.x, 'x2', 'z'], [q.x2, 'x', 'z'], [q.z, 'z2', 'x'], [q.z2, 'z', 'x']].map(([v, c, d]) => bassins.some(b => b !== q && b.y === q.y && b[c] === v && b[d] <= q[d] && b[d + '2'] >= q[d + '2']) ? 1 : 0).join('') : '', k = [q.t, q.l, q.p, q.h, q.c, q.y > 0, colle].join();
-        if (de.has(k)) de.get(k).l.push(q); else de.set(k, { l: [q], colle });
-      }
+      const de = new Map(), lacs = new Map();
+      for (const q of p.cubes) { const k = q.t === 'bassin' ? 'lac' + q.y : [q.t, q.l, q.p, q.h, q.c, q.y > 0].join(), m = q.t === 'bassin' ? lacs : de; if (m.has(k)) m.get(k).l.push(q); else m.set(k, { l: [q] }); }
+      for (const { l } of lacs.values()) de.set('lac' + l.map(q => [q.x, q.z, q.l, q.p, q.c, q.y > 0]).join(), { l: [{ ...l[0], x: 0, z: 0 }], lac: this.contour(l) }); // les bassins d'un même niveau ne font qu'un plan d'eau
       const memo = this._cubes ||= new Map(); if (memo.size > 300) memo.clear();
-      for (const [k, { l, colle }] of de) { if (!memo.has(k)) memo.set(k, this.formeCube(l[0], colle)); for (const [f, mat] of [[memo.get(k).dur, this.matCube(false)], [memo.get(k).eau, this.matCube(true)]]) if (f) { const g = new THREE.BufferGeometry(); for (const a in f) g.setAttribute(a, new THREE.BufferAttribute(f[a], 3)); this.semer(g, null, l.map(q => [q.x, q.bas, q.z, 0, 1, 1, 1]), mat, G); const m = G.children[G.children.length - 1]; m.castShadow = f === memo.get(k).dur; m.receiveShadow = true; } }
+      for (const [k, { l, lac }] of de) { if (!memo.has(k)) memo.set(k, this.formeCube(l[0], lac)); for (const [f, mat] of [[memo.get(k).dur, this.matCube(false)], [memo.get(k).eau, this.matCube(true)]]) if (f) { const g = new THREE.BufferGeometry(); for (const a in f) g.setAttribute(a, new THREE.BufferAttribute(f[a], 3)); this.semer(g, null, l.map(q => [q.x, q.bas, q.z, 0, 1, 1, 1]), mat, G); const m = G.children[G.children.length - 1]; m.castShadow = f === memo.get(k).dur; m.receiveShadow = true; } }
       if (G.userData.cubes) { const b = G.userData.boite = new THREE.Box3(); for (const q of p.cubes) { b.expandByPoint(new V3(q.x, q.bas, q.z)); b.expandByPoint(new V3(q.x2, q.haut + (S.CUBES[q.t].arbres ? 4 : 0), q.z2)); } }
     }
     matCube(eau) { const k = eau ? '_eau' : '_cube'; return this[k] ||= eau ? grain(new THREE.MeshLambertMaterial({ vertexColors: true }), 'eau', 'diffuseColor.rgb*=.86+.2*bruit(q*.12)+.12*bruit(q*.9+3.);') : grain(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8, envMapIntensity: 0.4 }), 'cube', TROUEE + 'diffuseColor.rgb*=.9+.14*bruit(vMonde.xz*.4+vMonde.y*.5);', { vise: this.vise }); }
-    formeCube({ t, l, p, h, c, y }, colle) { // la forme, son coin en (0, 0, 0) : { dur, eau }, des listes de facettes
+    contour(l) { // des bassins qui se touchent ou se chevauchent : les cases de leur réunion, { x0, x1, z0, z1, c (couleur), vide(i, j) : pas d'eau dans la case d'à côté }
+      const axe = (a, b) => [...new Set(l.flatMap(q => [q[a], q[a] + q[b]]))].sort((u, v) => u - v), X = axe('x', 'l'), Z = axe('z', 'p'), eau = new Map(), N = Z.length;
+      for (const q of l) for (let i = X.indexOf(q.x); X[i] < q.x + q.l; i++) for (let j = Z.indexOf(q.z); Z[j] < q.z + q.p; j++) eau.set(i * N + j, q.c);
+      return [...eau].map(([k, c]) => { const j = k % N, i = (k - j) / N; return { x0: X[i], x1: X[i + 1], z0: Z[j], z1: Z[j + 1], c, vide: (a, b) => !eau.has((i + a) * N + j + b) }; }); // X et Z finissent par un bord sans case : pas de confusion d'une rangée à l'autre
+    }
+    formeCube({ t, l, p, h, c, y }, lac) { // la forme, son coin en (0, 0, 0) : { dur, eau }, des listes de facettes
       const listes = { dur: [[], [], []], eau: [[], [], []] }, teinte = COUL_CUBES[c], noir = '#23292e', herbe = '#4c8a34', fond = '#14191d';
       const face = (a, b, d, f, n, q, dans = 'dur') => { const [P, N, C] = listes[dans], k = coul(q), r = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], s = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], bon = (r[1] * s[2] - r[2] * s[1]) * n[0] + (r[2] * s[0] - r[0] * s[2]) * n[1] + (r[0] * s[1] - r[1] * s[0]) * n[2] > 0; for (const v of bon ? [a, b, d, b, f, d] : [a, d, b, b, d, f]) { P.push(...v); N.push(...n); C.push(k.r, k.g, k.b); } }; // a, b, d, f : les coins, en N ; n : la normale
       const pave = (x0, y0, z0, x1, y1, z1, q) => { for (const [n, s] of [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1]]) { const m = [x0, y0, z0], M = [x1, y1, z1], u = (n + 1) % 3, w = (n + 2) % 3, v = (i, j) => { const r = [0, 0, 0]; r[n] = s ? M[n] : m[n]; r[u] = i ? M[u] : m[u]; r[w] = j ? M[w] : m[w]; return r; }, N = [0, 0, 0]; N[n] = s ? 1 : -1; face(v(0, 0), v(1, 0), v(0, 1), v(1, 1), N, q); } };
@@ -327,23 +330,26 @@
       const cotes = [[l, (u, y, d) => [u, y, d], [0, 0, -1]], [l, (u, y, d) => [u, y, p - d], [0, 0, 1]], [p, (u, y, d) => [d, y, u], [-1, 0, 0]], [p, (u, y, d) => [l - d, y, u], [1, 0, 0]]];
       const pan = ([, L, n], u0, u1, y0, y1, d, q) => face(L(u0, y0, d), L(u1, y0, d), L(u0, y1, d), L(u1, y1, d), n, q);
       const poutre = (C, u0, y0, u1, y1, e, d0, d1, q) => { const [, L, n] = C, a = u1 - u0, b = y1 - y0, k = Math.hypot(a, b) || 1, x = -b / k * e / 2, z = a / k * e / 2, N = ([i, j]) => { const o = L(0, 0, 0), v = L(i, j, 0); return [v[0] - o[0], v[1] - o[1], v[2] - o[2]]; }; face(L(u0 + x, y0 + z, d0), L(u1 + x, y1 + z, d0), L(u0 - x, y0 - z, d0), L(u1 - x, y1 - z, d0), n, q); for (const s of [1, -1]) face(L(u0 + x * s, y0 + z * s, d0), L(u1 + x * s, y1 + z * s, d0), L(u0 + x * s, y0 + z * s, d1), L(u1 + x * s, y1 + z * s, d1), N([x * s / e * 2, z * s / e * 2]), q); };
-      const bas = y > 0 ? 0 : -0.3, haut = h - 0.15, cases = L => Math.max(1, Math.round(L / 8)); // haut : le même dessus que dans sim.js
+      const bas = y > 0 ? 0 : -0.3, haut = h - 0.15, cases = L => Math.max(1, Math.round(L / 8)); // haut : le même dessus que dans sim.js. Deux couleurs ne se recouvrent jamais au même niveau, sinon elles scintillent
       const treillis = (C, y0, y1, plein) => { const w = C[0], N = cases(w), e = Math.min(0.6, (y1 - y0) * 0.14); if (plein) pan(C, 0, w, y0, y1, 0.7, fond); for (let k = 0; k < N; k++) { const a = w * k / N, b = w * (k + 1) / N; poutre(C, a, y0, b, y1, e, 0.1, 0.5, noir); poutre(C, a, y1, b, y0, e, 0.12, 0.5, noir); if (k) poutre(C, a, y0, a, y1, e, 0.06, 0.5, noir); } };
       const panneau = (C, y0, y1, q) => { const w = C[0], N = Math.max(1, Math.round(w / 2)), a = coul(q), sombre = '#' + a.clone().multiplyScalar(0.72).convertLinearToSRGB().getHexString(); for (let k = 0; k < N; k++) pan(C, w * k / N, w * (k + 1) / N, y0, y1, 0.3, k & 1 ? q : sombre); };
       const coins = (e, y0, y1, q) => { for (const x of [0, l - e]) for (const z of [0, p - e]) pave(x, y0, z, x + e, y1, z + e, q); }, ceinture = (C, y, e, q) => poutre(C, 0, y, C[0], y, e, 0, 0.8, q), dessus = (q, d = 0) => face([d, haut, d], [l - d, haut, d], [d, haut, p - d], [l - d, haut, p - d], [0, 1, 0], q), dessous = q => { if (y > 0) face([0, 0, 0], [l, 0, 0], [0, 0, p], [l, 0, p], [0, -1, 0], q); };
       if (t === 'bassin') {
-        const H = 0.3, e = 0.7, [x0, x1, z0, z1] = [...colle].map(v => +v ? 0 : e), m = '#e9edee', eau = S.CUBES.bassin.bas; face([0, eau, 0], [l, eau, 0], [0, eau, p], [l, eau, p], [0, 1, 0], '#0a86b4', 'eau');
-        if (x0) pave(0, bas, 0, e, H, p, teinte); if (x1) pave(l - e, bas, 0, l, H, p, teinte); if (z0) pave(0, bas, 0, l, H, e, teinte); if (z1) pave(0, bas, p - e, l, H, p, teinte);
+        const H = 0.3, e = 0.7, eau = S.CUBES.bassin.bas; for (const { x0, x1, z0, z1, c, vide } of lac) { // le rebord ne suit que le tour du plan d'eau
+          face([x0, eau, z0], [x1, eau, z0], [x0, eau, z1], [x1, eau, z1], [0, 1, 0], '#0a86b4', 'eau'); const bord = (a, b, d, f) => pave(a, bas, b, d, H, f, COUL_CUBES[c]);
+          if (vide(-1, 0)) bord(x0, z0, x0 + e, z1); if (vide(1, 0)) bord(x1 - e, z0, x1, z1); if (vide(0, -1)) bord(x0, z0, x1, z0 + e); if (vide(0, 1)) bord(x0, z1 - e, x1, z1);
+          for (const a of [-1, 1]) for (const b of [-1, 1]) if (vide(a, b) && !vide(a, 0) && !vide(0, b)) { const x = a < 0 ? x0 : x1 - e, z = b < 0 ? z0 : z1 - e; bord(x, z, x + e, z + e); } // un coin rentrant
+        }
       } else if (t === 'tour') { // un étage sur trois est un treillis noir, le bas toujours
-        const N = Math.max(1, Math.round(h / 8)), e = Math.min(1.4, h * 0.3); coins(1.1, bas, haut, noir); dessus(herbe); dessous(noir); cotes.forEach(C => { for (let k = 0; k < N; k++) { const a = k ? haut * k / N : bas, b = haut * (k + 1) / N; if (N > 1 && k % 3 === 0) treillis(C, a, b, true); else panneau(C, a, b, teinte); if (k && (k % 3 < 2)) ceinture(C, a, 0.7, noir); } ceinture(C, haut - e / 2, e, noir); });
+        const N = Math.max(1, Math.round(h / 8)), e = Math.min(1.4, h * 0.3); coins(1.1, bas, haut - 0.1, noir); dessus(herbe, 0.8); dessous(noir); cotes.forEach(C => { for (let k = 0; k < N; k++) { const a = k ? haut * k / N : bas, b = haut * (k + 1) / N; if (N > 1 && k % 3 === 0) treillis(C, a, b, true); else panneau(C, a, b, teinte); if (k && (k % 3 < 2)) ceinture(C, a, 0.7, noir); } ceinture(C, haut - e / 2, e, noir); });
       } else if (t === 'treillis') {
         const N = Math.max(1, Math.round(h / 8)); coins(0.7, bas, haut, teinte); dessus(teinte); dessous(teinte); cotes.forEach(C => { for (let k = 0; k < N; k++) { treillis(C, k ? haut * k / N : 0, haut * (k + 1) / N); ceinture(C, haut * k / N + 0.3, 0.6, teinte); } ceinture(C, haut - 0.3, 0.6, teinte); });
       } else if (t === 'dalle') {
         coins(0.9, bas, haut, teinte); dessus(teinte); dessous(teinte); cotes.forEach(C => { if (h >= 3) treillis(C, bas, haut, true); else pan(C, 0, C[0], bas, haut, 0, teinte); ceinture(C, haut - 0.4, 0.8, teinte); if (h >= 3) ceinture(C, 0.3, 0.6, teinte); });
       } else if (t === 'cube') {
-        pave(0.25, bas, 0.25, l - 0.25, haut, p - 0.25, teinte); coins(0.8, bas, haut, '#ffffff'); cotes.forEach(C => { ceinture(C, haut - 0.4, 0.8, '#ffffff'); ceinture(C, 0.4, 0.8, '#ffffff'); }); dessus('#ffffff'); face([0.8, haut + 0.02, 0.8], [l - 0.8, haut + 0.02, 0.8], [0.8, haut + 0.02, p - 0.8], [l - 0.8, haut + 0.02, p - 0.8], [0, 1, 0], teinte);
+        pave(0.25, bas + 0.1, 0.25, l - 0.25, haut - 0.1, p - 0.25, teinte); coins(0.8, bas, haut, '#ffffff'); dessus(teinte, 0.8); cotes.forEach(C => { ceinture(C, haut - 0.4, 0.8, '#ffffff'); ceinture(C, 0.4, 0.8, '#ffffff'); });
       } else { // plateau et plateau avec mare
-        const e = Math.min(0.9, h * 0.4); dessus(herbe); dessous(noir); cotes.forEach(C => { panneau(C, bas, haut, teinte); ceinture(C, haut - e / 2, e, '#3f7a2c'); });
+        const e = Math.min(0.9, h * 0.4); dessus(herbe, 0.8); dessous(noir); cotes.forEach(C => { panneau(C, bas, haut, teinte); ceinture(C, haut - e / 2, e, '#3f7a2c'); });
         if (S.CUBES[t].rond) { const R = S.CUBES[t].rond * Math.min(l, p), x = l / 2, z = p / 2, P = (a, r, y) => [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; for (let k = 0; k < 36; k++) { const a = k / 18 * Math.PI, b = (k + 1) / 18 * Math.PI; face(P(a, 0, h), P(b, R, h), P(a, R, h), P(a, R, h), [0, 1, 0], '#0a86b4', 'eau'); face(P(a, R, h + 0.1), P(b, R, h + 0.1), P(a, R + 1, h + 0.1), P(b, R + 1, h + 0.1), [0, 1, 0], '#e9edee'); for (const [r, s] of [[R, -1], [R + 1, 1]]) face(P(a, r, haut), P(b, r, haut), P(a, r, h + 0.1), P(b, r, h + 0.1), [Math.cos(a) * s, 0, Math.sin(a) * s], '#e9edee'); } }
       }
       return Object.fromEntries(Object.entries(listes).map(([k, [P, N, C]]) => [k, P.length ? { position: new Float32Array(P), normal: new Float32Array(N), color: new Float32Array(C) } : null]));
