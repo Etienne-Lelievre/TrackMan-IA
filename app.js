@@ -1362,7 +1362,7 @@ $('pouces').onpointerup = $('pouces').onpointercancel = e => { pouces.delete(e.p
 const observeur = new ResizeObserver(() => { tailler(); dessinerCourbe(); }), hauteurs = new ResizeObserver(() => { for (const [n, q] of [['--barre', $('barre')], ['--entete', document.querySelector('header')]]) $('vue').style.setProperty(n, q.offsetHeight + 'px'); }); // --barre et --entete : ce qui flotte sur la vue se range au-dessus de l'une et sous l'autre
 hauteurs.observe($('barre')); hauteurs.observe(document.querySelector('header'));
 refaireNuancier(); montrerLier(); voirLibres(); scene.piste(piste); scene.zones(E.zones); mettreModele(E.modele); changerPhysique(); verifierRecord(); lancerGen(); reglagesCircuit(); reglagesPoints(); dessinerPinceau(); reglagesIA(); fondre(); dessinerJournal(); onglet('progres'); histoire(); etaitPret = pretCourse(); observeur.observe($('vue'));
-document.fonts?.ready.then(() => { scene.piste(piste); });
+document.fonts?.ready.then(() => { scene.piste(piste); scene.tableau(...scene.lignesEcran); });
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) pause(true);
 requestAnimationFrame(trame);
 window.__etat = () => ({ mode, gen: E.gen, record: E.record, records: E.records, champion: E.champion, zones: E.zones, regles: E.regles, detail, E, choix, C, Cb, Cv, scene, toucher, poignees, get outil() { return outil; }, script: E.script, versPx, hist: E.hist, monde, piste, ordre }); // pour les vérifications
