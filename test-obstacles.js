@@ -17,6 +17,12 @@ for (const [pente, dev] of [[25, 0], [40, 0], [0, 40], [0, 90]]) { const P = dro
   const q = lancer(P, [{ t: 'bumper', u: 4, e: la, l: 4 }], e, v0); assert(q.z < rien.z - 4 && Number.isFinite(q.v.v + q.v.a), nom('bumper') + ' : ' + q.z + ' contre ' + rien.z);
   for (const [t, o] of [['mur', { l: 20 }], ['poteau', { l: 2 }]]) pres(lancer(P, [{ t, u: 4, e: la < 0 ? la + 5 : la - 5, ...o }], e, v0).z, rien.z, 1e-9, nom(t) + ' gêne à tort');
 }
+// Les chocs, que l'onglet Récompenses punit : aucun sur une route vide, un seul contre un mur de face, un par seconde en restant collée à un mur, aucun à côté d'un obstacle.
+for (const [pente, dev] of [[0, 0], [25, 0]]) { const P = droite(pente, dev), nom = ` (pente ${pente}, dévers ${dev})`, chocs = (el, e, d) => lancer(P, el, e, 30, d).v.chocs;
+  assert.strictEqual(chocs([]), 0, 'route vide' + nom); assert.strictEqual(chocs([{ t: 'poteau', u: 4, e: 5, l: 2 }], -3), 0, 'à côté' + nom);
+  for (const t of ['mur', 'poteau', 'bumper', 'mobile', 'bloc']) assert(chocs([{ t, u: 4, e: 0, l: t === 'mur' ? 30 : t === 'mobile' ? 9 : 3, a: 90, v: t === 'mobile' ? 1e9 : undefined }], 0) >= 1, t + ' : choc pas compté' + nom); }
+{ const p = mk(droite(0, 0), [{ t: 'mur', u: 4, e: 0, l: 60 }]), m = new S.Monde(p, S.AUTO, [{ angles: S.anglesVue(7), humain: true }], { duree: 99 }), v = m.voitures[0], mur = p.murs[0], cote = volant => { Object.assign(v, { idx: p.place(3.2), x: 2.5, z: 95, px: 2.5, pz: 95, a: 0, v: 12, chocs: 0, tChoc: -1, volant: 0, glisse: 0 }); m.asseoir(v); for (let k = 0; k < 125; k++) m.pas([volant, 0.2]); return v.chocs; };
+  assert(mur); const n = Math.max(cote(0.4), cote(-0.4)); assert(n >= 2 && n <= 3, 'collée au mur 2,5 s : ' + n + ' chocs'); assert.strictEqual(m.bilan(v).chocs, v.chocs); }
 // Les rayons des IA voient un obstacle qui bouge, même loin plus haut dans la pente ou sur une route verticale.
 for (const [pente, dev] of [[0, 0], [30, 0], [0, 90]]) { const p = mk(droite(pente, dev), [{ t: 'mobile', u: 4, e: 0, l: 7 }]), m = new S.Monde(p, S.AUTO, [{ angles: [0], touches: false }], { duree: 9 }), v = m.voitures[0], i = p.place(3), [x, y, z] = S.lieu(p, i, 0); Object.assign(v, { idx: i, x, y, z, a: 0, v: 0 }); m.asseoir(v); pres(m.regarder(v, new Float64Array(64))[0] * 100, 120 - z, 1, `mur mobile vu (pente ${pente}, dévers ${dev})`); }
 // Un mur plus large qu'une route en hauteur s'arrête au bord ; posé à plat dans l'herbe, il continue.
