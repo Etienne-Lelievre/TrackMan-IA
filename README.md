@@ -4,6 +4,8 @@ Une foule de voitures pilotées par des réseaux de neurones apprend à conduire
 
 **Le site : https://etienne-lelievre.github.io/TrackMan-IA/**
 
+Le site marche aussi sur téléphone, avec des boutons à l'écran pour conduire. Le mode performance (en bas de la vue) simplifie l'image pour les appareils peu puissants : il se met tout seul sur téléphone ou quand l'image rame, et ne change ni les IA ni les temps.
+
 Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraînement sont gardés dans le navigateur de chaque visiteur : le bouton Exporter (onglet Progrès) en fait un fichier, à reprendre avec Importer.
 
 ## Les fichiers

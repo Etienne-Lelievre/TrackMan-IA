@@ -13,15 +13,15 @@ dt{font-size:14px;line-height:1.1}
 dd{margin:0;font:700 24px/1.1 var(--titre);font-variant-numeric:tabular-nums}
 #annonce{position:absolute;left:0;right:0;top:112px;margin:0;text-align:center;pointer-events:none}
 #annonce b{display:inline-block;background:var(--rouge);color:#fff;font:700 24px/1.2 var(--titre);padding:8px 18px}
-#podium{position:absolute;right:16px;top:84px;width:min(270px,60%);max-height:calc(100% - 284px);overflow:auto;margin:0;padding:0;list-style:none;background:var(--fond)}
+#podium{position:absolute;right:16px;top:84px;width:min(270px,60%);max-height:calc(100% - var(--barre,64px) - 220px);overflow:auto;margin:0;padding:0;list-style:none;background:var(--fond)}
 #podium li{display:grid;grid-template-columns:24px 14px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 12px;font-variant-numeric:tabular-nums}
 #podium li+li{border-top:1px solid var(--gris)}
 #podium i,.liste i{width:14px;height:14px;border-radius:50%}
 #podium b{font-family:var(--titre)}
 #podium span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#mini{position:absolute;left:16px;bottom:84px;width:170px;height:130px;pointer-events:none}
-#touches{position:absolute;right:16px;bottom:84px;width:150px;height:100px;pointer-events:none}
-#effet{position:absolute;right:16px;bottom:192px;margin:0;padding:3px 10px;max-width:240px;background:var(--ink);color:#fff;font-weight:600;pointer-events:none}
+#mini{position:absolute;left:16px;bottom:calc(var(--barre,64px) + 20px);width:170px;height:130px;pointer-events:none}
+#touches{position:absolute;right:16px;bottom:calc(var(--barre,64px) + 20px);width:150px;height:100px;pointer-events:none}
+#effet{position:absolute;right:16px;bottom:calc(var(--barre,64px) + 128px);margin:0;padding:3px 10px;max-width:240px;background:var(--ink);color:#fff;font-weight:600;pointer-events:none}
 #barre{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 16px;background:var(--ink);color:#fff}
 fieldset{border:0;margin:0;padding:0;display:flex;align-items:center}
 legend{float:left;padding:0;margin-right:8px}
@@ -101,17 +101,33 @@ input[type=color]{width:100%;height:44px;padding:3px;border:2px solid #9db2bd;bo
 #etatScript{min-height:1.45em;overflow-wrap:anywhere}
 #etiquettes{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #etiquettes b{position:absolute;left:0;top:0;padding:1px 8px;color:#fff;background:var(--ink);font:600 14px/1.5 var(--titre);white-space:nowrap}
-@media(min-width:861px) and (max-width:1330px){#vue:has(#bRetour:not([hidden])) #mini,#vue:has(#bRetour:not([hidden])) #touches{bottom:132px}#vue:has(#bRetour:not([hidden])) #effet{bottom:240px}} /* la barre passe sur deux lignes */
 @media(min-width:861px){#vue:has(#podium:not([hidden])) #annonce{right:296px}}
 @media(max-width:860px){
 body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,56fr) minmax(0,44fr)}
-h1{font-size:28px}dd{font-size:19px}dt{font-size:13px}
-#vue header{right:0;gap:4px 16px;padding:6px 12px}dl{gap:2px 14px}
-#mini{width:104px;height:80px;bottom:108px;left:10px}
-#touches{width:96px;height:64px;bottom:108px;right:10px}#effet{right:10px;bottom:178px}
-#barre{padding:4px 10px;gap:2px 10px}legend,#barre .coche{display:none}#annonce{top:84px}#annonce b{font-size:18px}
-#podium{top:78px;max-height:calc(100% - 256px);font-size:14px}
+h1{font-size:20px}dd{font-size:15px;white-space:nowrap}dt{font-size:12px}#version{font-size:12px}
+#vue header{right:0;flex-wrap:nowrap;gap:14px;padding:6px 12px;align-items:center}#vue header>div{flex:none}#chiffres{flex:1;display:grid;grid-template-columns:repeat(3,auto);gap:2px 10px}
+#mini{width:104px;height:80px;bottom:calc(var(--barre,104px) + 8px);left:10px}
+#touches{width:96px;height:64px;bottom:calc(var(--barre,104px) + 8px);right:10px}#effet{right:10px;bottom:calc(var(--barre,104px) + 78px)}
+#barre{padding:4px 10px;gap:2px 10px}#barre legend,#barre .choix span,#barre .coche:not(#perf){display:none}#annonce{top:calc(var(--entete,80px) + 8px)}#annonce b{font-size:18px}
+#podium{top:calc(var(--entete,80px) + 6px);right:10px;max-height:calc(100% - var(--entete,80px) - var(--barre,104px) - 100px);font-size:14px}
 }
+/* Agrandir la vue, sur un petit écran seulement ; quand on conduit au doigt, c'est toujours le cas */
+#bPlein{display:none;margin-left:auto;width:44px;padding:0;background:var(--gris) center/22px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22' fill='none' stroke='%2310222e' stroke-width='2.5'%3E%3Cpath d='M2 8V2h6M14 2h6v6M20 14v6h-6M8 20H2v-6'/%3E%3C/svg%3E")}
+#bPlein[aria-pressed=true]{background-color:#8fd4ff}
+@media(max-width:860px),(max-height:500px){
+#bPlein{display:block;order:-1}#bPause,#vitesses{order:-2}#bPause{padding:0 9px}#vitesses label{min-width:38px;padding:0 6px}#barre select{padding:0 6px}#vue:has(#pouces:not([hidden])) #perf{display:none}textarea{font-size:16px} /* en dessous de 16 px, l'iPhone zoome tout seul */
+body.plein:not(.en-atelier),body:has(#pouces:not([hidden])){grid-template:minmax(0,1fr)/minmax(0,1fr)}
+body.plein aside,body:has(#pouces:not([hidden])) aside,#vue:has(#pouces:not([hidden])) #bPlein{display:none}
+}
+/* Conduire au doigt */
+#pouces{position:absolute;left:10px;right:10px;bottom:calc(var(--barre,104px) + 12px);display:flex;gap:8px;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none}
+#pouces button{pointer-events:auto;touch-action:none;flex:0 1 84px;height:84px;padding:0;border-radius:8px;background:#e4e4e4c0;font-size:17px;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#pouces [data-touche=b]{margin-left:auto}
+#pouces :not([data-touche=b],[data-touche=h])::before{content:"";display:block;width:30px;height:36px;margin:auto;background:var(--ink);clip-path:polygon(100% 0,100% 100%,0 50%)}
+#pouces [data-touche=d]::before{transform:scaleX(-1)}
+#pouces .tenu{background:#ffa62b}#pouces [data-touche=h].tenu{background:#00e000}#pouces [data-touche=b].tenu{background:#f0321c;color:#fff}
+#vue:has(#pouces:not([hidden])) #touches{display:none}#vue:has(#pouces:not([hidden])) #mini{bottom:auto;top:calc(var(--entete,80px) + 8px)}#vue:has(#pouces:not([hidden])) #effet{bottom:calc(var(--barre,104px) + 104px)}
+button,label,select{touch-action:manipulation}
 #records li:not(:has(b)){display:block}
 #barre{opacity:.999} /* sans ça, certains navigateurs laissent noire une bande de la vue 3D, haute comme la barre */
 h3{font:700 17px/1.2 var(--titre);margin:12px 0 2px}
@@ -167,3 +183,13 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
 .oter{min-height:36px;font-size:14px}
 @media(max-width:860px){#fCircuit{flex:none}#bFini{order:-2}#bPoser,#bConduire,#bTester{order:-1}#fCircuit input{width:170px}#hautA button{padding:0 11px;font-size:15px}#atelier #cartes{align-items:flex-end}.carte{width:100%;max-height:45%}#tuiles button,#tuiles canvas{width:92px}#tuiles canvas{height:57px}#familles{overflow-x:auto}#familles button{flex:none;padding:0 11px;font-size:15px}#vuesA{overflow-x:auto;margin-right:0}#vuesA button{flex:none}#bAnnuler,#bConduire{margin-left:0}}
 #hautA .attente{opacity:.55}#bPoser{background:#0f7a35;margin-left:auto}#bPoser:not([hidden])+#bConduire{margin-left:0}#bPoser:hover{background:#0b5c28}
+/* Téléphone couché : la vue à gauche, les réglages à droite, et tout sur une ligne */
+@media(max-height:500px) and (orientation:landscape){
+body:not(.plein):not(:has(#pouces:not([hidden]))){grid-template:minmax(0,1fr)/minmax(0,1fr) 310px}
+#vue header{right:0;padding:3px 12px}#version,h1{display:none}#chiffres{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:10px}dd{font-size:16px}dt{font-size:12px;white-space:nowrap}
+#barre{flex-wrap:nowrap;overflow-x:auto;padding:2px 10px}#barre>*{flex:none}#barre legend,#barre .choix span,#barre .coche:not(#perf){display:none}
+nav{overflow-x:auto}nav button{flex:none;padding:0 10px;min-height:44px}
+#hautA{padding:3px 10px}#hautA button,#familles button{min-height:38px}#hautA input{min-height:38px}
+#conseil{display:none}#palette{padding:3px 10px}#ligneP{min-height:0}#vuesA{margin-bottom:4px}#tuiles{padding:3px 2px}
+#tuiles button{flex:none;flex-direction:row;align-items:center;max-width:none;width:auto;padding:0 8px 0 0}#tuiles canvas{width:65px;height:40px;margin:0}
+}
