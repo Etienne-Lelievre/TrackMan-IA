@@ -24,6 +24,7 @@
   const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.2, gaz: 0.5, frein: 0.25, vitesse: 1, libre: true }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 },
     { nom: 'Herbe', adherence: 0.7, gaz: 0.7, vitesse: 0.7 }, { nom: 'Sable', adherence: 0.55, gaz: 0.6, vitesse: 0.65 }, { nom: 'Neige', adherence: 0.42, gaz: 0.7, vitesse: 0.9 }, { nom: 'Plastique', adherence: 0.8, gaz: 1.2, vitesse: 1.15 }, { nom: 'Bois', adherence: 0.5, gaz: 1, vitesse: 1 }];
   const RAIDE = 60, COLLE = [10, 22], DECOLLE = 1, TENUE = 2; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
+  const EPAVE = 5; // une voiture éliminée finit sa chute : ses secondes de physique en plus, juste pour l'image
   const CHOC = 0.5; // m/s : aller moins vite que ça contre un obstacle n'est pas un choc
   const MUR = { epais: 0.5, haut: 2 }, BARRIERE = { cote: 0.6, haut: 0.9 }; // murs posés sur le circuit ; barrières d'une route à barrières : le milieu du mur est à `cote` mètres du bord de la route
   const TURBO = { duree: 0.8, pousse: 28, vitesse: 1.6, longueur: 8 }, SUPER = { duree: 1, pousse: 45, vitesse: 2.2 }, ELAN = 12, FUITE = 40; // ELAN et FUITE : route ajoutée avant le départ et après l'arrivée d'un circuit ouvert (m)
@@ -562,7 +563,7 @@
       this.t += DT; this.tic++; if (this.mobiles) for (const q of this.mobiles) placerMobile(q, this.t);
       for (const v of this.voitures) {
         v.px = v.x; v.pz = v.z; v.pa = v.a; v.py = v.y; v.pnx = v.nx; v.pny = v.ny; v.pnz = v.nz; v.pfx = v.fx; v.pfy = v.fy; v.pfz = v.fz;
-        if (v.mort) continue;
+        if (v.mort) { if (p.sauts && o.epaves !== false && this.t - v.mort < EPAVE) this.epave(v); continue; }
         if (v.bloque > 0) { v.bloque -= DT; v.tTour += DT; continue; }
         if (v.humain) { v.vVolant = clavier ? clavier[0] : 0; v.vGaz = clavier ? clavier[1] : 0; }
         else if (decide && (!v.vol || v.cerveau.t[0] > v.cerveau.rayons + 9)) { // en l'air, elle choisit seulement de freiner, ou non : le volant reste comme au décollage, et un frein enfoncé le reste (la rotation est déjà arrêtée). Une IA gardée d'avant n'y sent rien et n'y décide rien
@@ -609,7 +610,7 @@
           } else this.eliminer(v, true);
         } else if (v.percute && !v.arrivee) this.eliminer(v, false);
         else if (v.humain && Math.abs(v.v) > 1) { v.tRepere = this.t; v.repere = v.dist; } // la personne roule, où elle veut et dans n'importe quel sens : elle n'est pas bloquée
-        else if (this.t - v.tRepere > (v.herbe || (v.humain && p.sauts) ? 10 : 4)) { // presque à l'arrêt depuis 4 s, ou n'avance plus vers le checkpoint
+        else if (this.t - v.tRepere > (v.herbe && (v.annexe || p.etapes[v.etape].entree >= 0) || (v.humain && p.sauts) ? 10 : 4)) { // presque à l'arrêt depuis 4 s, ou n'avance plus vers le checkpoint
           if (o.repeche && p.sauts && v.dist - v.repere < 6) this.repecher(v);
           if (!o.repeche && v.dist - v.repere < 6) this.eliminer(v, false);
           v.repere = v.dist; v.tRepere = this.t;
@@ -683,7 +684,17 @@
       if (v.herbe || s.lien && q > s.long) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
       else if (q <= s.long && e <= p.demi[v.idx] + 3) d = Math.min(s.long * p.pas, q * p.pas + abscisse(p, v.idx, v.x, v.z) - v.idx * p.pas);
       v.dist = Math.max(v.dist, v.tours * p.L + (s.de - p.depart) * p.pas + d);
-      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 && (!v.humain || p.strict) || this.surLeToit(v) || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
+      const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 && (!v.humain || p.strict) && !this.auToit(v) || this.surLeToit(v) || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
+    }
+    auToit(v) { // posée sur un tunnel : elle y reste, et n'est perdue qu'en touchant l'herbe
+      const l = !v.mou && this.piste.dessus && this.piste.dessus.get(Math.floor(v.x / 8) * 4096 + Math.floor(v.z / 8)); return !!l && l.some(q => q.toit && v.y > q.bas - 1);
+    }
+    epave(v) { // une voiture éliminée freine, tombe et rebondit sur ce qu'elle rencontre. Rien ne compte plus dans son bilan
+      const { chocs, tChoc, percute, raccourcis, coupe, plusLongVol } = v, S = v.sol; v.volant = 0; v.gaz = v.vol || Math.abs(v.v) < 1 ? 0 : -Math.sign(v.v);
+      if (!v.vol) this.conduire(v); this.bouger(v); let fond = 0, n = 0;
+      for (let k = 0; k < 16; k += 4) { const h = v.nx * S[k + 1] + v.ny * S[k + 2] + v.nz * S[k + 3], d = S[k] + CARROSSERIE * h; if (h < 0 && -d > fond) { fond = -d; n = k; } } // son propre toit touche le sol : elle se couche dessus
+      if (fond) { const X = S[n + 1], Y = S[n + 2], Z = S[n + 3], d = v.ux * X + v.uy * Y + v.uz * Z, j = d < 0 ? 1.3 * d : 0, f = 1 - 3 * DT; v.x += X * fond; v.y += Y * fond; v.z += Z * fond; v.ux = (v.ux - j * X) * f; v.uy -= j * Y; v.uz = (v.uz - j * Z) * f; const b = 20 * DT; v.wx = v.wx * 0.8 + (Y * v.nz - Z * v.ny) * b; v.wy = v.wy * 0.8 + (Z * v.nx - X * v.nz) * b; v.wz = v.wz * 0.8 + (X * v.ny - Y * v.nx) * b; if (v.vrille) v.vrille = v.vrille * 0.8 + 1e-9; }
+      Object.assign(v, { chocs, tChoc, percute, raccourcis, coupe, plusLongVol });
     }
     surLeToit(v) { // le toit, ou une roue retournée, touche le sol
       if (v.roues) return v.nx * v.Nx + v.ny * v.Ny + v.nz * v.Nz < -0.2;
@@ -1076,7 +1087,7 @@
   }
   // Ce que l'évolution retient de chaque voiture, une fois la génération finie.
   const resumer = m => m.voitures.map(v => ({ cerveau: v.cerveau, dist: v.dist, tours: v.tours, meilleurTour: v.meilleurTour, numeroMeilleur: v.numeroMeilleur, raccourcis: v.raccourcis, coupe: v.coupe, bilan: m.bilan(v) }));
-  const essayer = (piste, auto, cerveaux, options) => { const m = new Monde(piste, auto, cerveaux, options); while (!m.fini) m.pas(); return resumer(m); }; // une génération entière, d'un coup. Les voitures ne se touchent pas : par petits groupes, chacune fait exactement la même course
+  const essayer = (piste, auto, cerveaux, options) => { const m = new Monde(piste, auto, cerveaux, { ...options, epaves: false }); while (!m.fini) m.pas(); return resumer(m); }; // une génération entière, d'un coup. Les voitures ne se touchent pas : par petits groupes, chacune fait exactement la même course
   const recompense = v => v.points; // total des réglages de l'onglet Récompenses
 
   // Les circuits fournis : [x, z, hauteur]
