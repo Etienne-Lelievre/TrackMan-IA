@@ -115,7 +115,7 @@ h1{font-size:20px}dd{font-size:15px;white-space:nowrap}dt{font-size:12px}#versio
 #bPlein{display:none;margin-left:auto;width:44px;padding:0;background:var(--gris) center/22px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22' fill='none' stroke='%2310222e' stroke-width='2.5'%3E%3Cpath d='M2 8V2h6M14 2h6v6M20 14v6h-6M8 20H2v-6'/%3E%3C/svg%3E")}
 #bPlein[aria-pressed=true]{background-color:#8fd4ff}
 @media(max-width:860px),(max-height:500px){
-#bPlein{display:block;order:-1}#bPause,#vitesses{order:-2}#vue:has(#pouces:not([hidden])) #perf{display:none}textarea{font-size:16px} /* en dessous de 16 px, l'iPhone zoome tout seul */
+#bPlein{display:block;order:-1}#bPause,#vitesses{order:-2}#bPause{padding:0 9px}#vitesses label{min-width:38px;padding:0 6px}#barre select{padding:0 6px}#vue:has(#pouces:not([hidden])) #perf{display:none}textarea{font-size:16px} /* en dessous de 16 px, l'iPhone zoome tout seul */
 body.plein:not(.en-atelier),body:has(#pouces:not([hidden])){grid-template:minmax(0,1fr)/minmax(0,1fr)}
 body.plein aside,body:has(#pouces:not([hidden])) aside,#vue:has(#pouces:not([hidden])) #bPlein{display:none}
 }

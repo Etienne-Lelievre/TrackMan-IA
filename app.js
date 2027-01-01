@@ -249,7 +249,7 @@ const tactile = matchMedia('(pointer: coarse)'); // un téléphone ou une tablet
 let scene, choixPerf = lireLocal('ia-perf', null), allege = choixPerf ?? tactile.matches, lent = 0;
 function alleger(oui) { allege = choixPerf = oui; lent = 0; ecrireLocal('ia-perf', oui); $('cPerf').checked = oui; scene.alleger(oui); mettreModele(E.modele); tailler(); }
 function surveiller(fps) { // appelée deux fois par seconde. Moins de 25 images par seconde pendant 4 secondes : on allège, puis on réduit la finesse de l'image, cran par cran
-  lent = fps < 25 && vitesse && vitesse <= 2 && !enPause && !enEdition() && !peint ? lent + 1 : 0; if (lent < 8) return; lent = 0;
+  lent = fps < 25 && (vitesse === 1 || vitesse === 2) && !enPause && !enEdition() && !peint ? lent + 1 : 0; if (lent < 8) return; lent = 0;
   if (!allege) { if (choixPerf === null) { alleger(true); annoncer('Ça rame : mode performance activé', 5); } } else if (scene.finesse > 0.6) { scene.finesse -= 0.15; tailler(); }
 }
 try { scene = new Vue3D.Scene3D($('toile'), allege); } catch (e) {
