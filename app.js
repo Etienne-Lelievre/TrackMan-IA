@@ -17,7 +17,7 @@ const CORPS = `  // v.points : le total de l'onglet Récompenses.
   // v.distance (m), v.tours, v.temps (s), v.longueur (m)
   // v.vitesseMoyenne, v.vitesseMax (km/h)
   // v.meilleurTour (s, 0 si aucun), v.ecartMoyen (m)
-  // v.zonesVertes, v.zonesRouges, v.coupsDeVolant
+  // v.zonesVertes, v.zonesRouges, v.coupsDeVolant, v.chocs
   // v.sorti, v.arrete (true ou false)
   return v.points;
 `, ANCIEN_CORPS = `  // Tu peux utiliser :
@@ -47,7 +47,7 @@ ${CORPS}}
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
   couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], cubes: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, bords: false, pose: false, vide: false, absolu: false, elements: null, raccourci: false, toursIA: 0, touches: false, touchesToi: true, physique: 0, temps: 0 }; // temps : secondes passées à entraîner les IA (ni pause, ni course, ni éditeur, ni onglet caché). touches, touchesToi : les IA, la personne, conduisent aux touches (tout ou rien) ou au volant (progressif). toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
-const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
+const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, choc: 50, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS).replace('v.zonesRouges, v.coupsDeVolant\n', 'v.zonesRouges, v.coupsDeVolant, v.chocs\n');
 const lireTours = n => S.borne(Math.round(+n) || 0, 0, 10); E.toursIA = lireTours(E.toursIA);
 const lireZones = z => (Array.isArray(z) ? z : []).filter(q => q && [q.x, q.z, q.r, q.p].every(Number.isFinite) && q.p).slice(0, 400).map(q => ({ x: q.x, z: q.z, ...(Number.isFinite(q.y) && { y: q.y }), r: S.borne(q.r, 1, 12), p: q.p })); E.zones = lireZones(E.zones); E.cubes = Ed.lireCubes(E.cubes);
 E.points = Ed.lirePoints(E.points) || copie(DEFAUT.points); E.elements = Ed.lireElements(E.elements); 
@@ -133,7 +133,7 @@ function compiler(code) {
   const f = window.__ia; delete window.__ia;
   if (erreur || !f) throw new Error(erreur || 'le script ne démarre pas');
   if (!f.recompense) throw new Error('la fonction recompense(v) manque');
-  const p = f.recompense({ raccourcis: 0, metresCoupes: 0, plusLongVol: 0, points: 100, pointsZones: 0, zonesVertes: 0, zonesRouges: 0, coupsDeVolant: 0, distance: 100, tours: 0, temps: 5, vitesseMoyenne: 72, vitesseMax: 90, meilleurTour: 0, sorti: true, arrete: false, ecartMoyen: 1, longueur: 600 });
+  const p = f.recompense({ raccourcis: 0, metresCoupes: 0, plusLongVol: 0, points: 100, pointsZones: 0, zonesVertes: 0, zonesRouges: 0, coupsDeVolant: 0, chocs: 0, distance: 100, tours: 0, temps: 5, vitesseMoyenne: 72, vitesseMax: 90, meilleurTour: 0, sorti: true, arrete: false, ecartMoyen: 1, longueur: 600 });
   if (!Number.isFinite(p)) throw new Error('recompense(v) doit rendre un nombre');
   if (f.piloter) f.piloter({ rayons: Array(E.rayons).fill(50), vitesse: 80, virages: [0, 0, 0, 0], ecart: 0, distance: 10 }, { volant: 0, gaz: 1 });
   return f;
@@ -178,7 +178,7 @@ const oublierTemps = () => { E.record = 0; E.raccourci = false; E.records = []; 
 function compter(b) {
   const r = E.regles, ref = b.longueur / 10; // tour rapide : secondes gagnées par rapport à un tour à 36 km/h
   return [['Distance', b.distance * r.metre], ['Arrivée en avance', b.avance * r.metre], ['Tours complets', b.tours * r.tour], ['Tour rapide', b.meilleurTour ? Math.max(0, ref - b.meilleurTour) * r.rapide : 0], ['Vitesse moyenne', b.vitesseMoyenne * r.vitesse], ['Zones vertes et rouges', b.pointsZones],
-    ['Sortie de piste', b.sorti ? -r.sortie : 0], ['Arrêt', b.arrete ? -r.arret : 0], ['Coups de volant', -b.coupsDeVolant * r.coups], ['Loin du milieu', -b.ecartMoyen * r.milieu]];
+    ['Sortie de piste', b.sorti ? -r.sortie : 0], ['Chocs', -b.chocs * r.choc], ['Arrêt', b.arrete ? -r.arret : 0], ['Coups de volant', -b.coupsDeVolant * r.coups], ['Loin du milieu', -b.ecartMoyen * r.milieu]];
 }
 const total = d => d.reduce((s, q) => s + q[1], 0);
 let detail = null;
@@ -1313,7 +1313,7 @@ $('bZVider').onclick = () => { annuleZ.push(JSON.stringify(E.zones)); E.zones = 
 function reglagesPoints() {
   const r = (nom, cle, max, pas, unite, signe = '-') => reglage(nom, E.regles[cle], 0, max, pas, v => v ? signe + nb(v, pas < 1 ? 1 : 0) + unite : 'aucun', v => { E.regles[cle] = v; }, sauver);
   $('rPlus').replaceChildren(r('Avancer', 'metre', 5, 0.1, ' par mètre', '+'), r('Finir un tour', 'tour', 2000, 50, ' par tour', '+'), r('Faire un tour rapide', 'rapide', 200, 5, ' par seconde gagnée', '+'), r('Rouler vite', 'vitesse', 50, 1, ' par km/h de moyenne', '+'));
-  $('rMoins').replaceChildren(r('Sortir de la piste', 'sortie', 2000, 50, ''), r("S'arrêter", 'arret', 2000, 50, ''), r('Zigzaguer', 'coups', 50, 1, ' par coup de volant'), r("S'éloigner du milieu", 'milieu', 500, 10, ' par mètre'));
+  $('rMoins').replaceChildren(r('Sortir de la piste', 'sortie', 2000, 50, ''), r('Percuter un obstacle', 'choc', 500, 10, ' par choc'), r("S'arrêter", 'arret', 2000, 50, ''), r('Zigzaguer', 'coups', 50, 1, ' par coup de volant'), r("S'éloigner du milieu", 'milieu', 500, 10, ' par mètre'));
 }
 $('bRegles0').onclick = () => { E.regles = { ...REGLES }; reglagesPoints(); sauver(); };
 function dessinerDetail() {

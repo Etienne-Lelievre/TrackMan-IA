@@ -41,7 +41,7 @@ node test-aide.js           # chaque point d'interrogation a son texte
 node test-turbo.js          # en Turbo, les résultats sont exactement ceux du calcul normal
 node test-conduite.js       # dérapage, marche arrière, glace, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers, tunnels, décors, barrières, routes bombées, blocs cubiques
-node test-obstacles.js      # obstacles d'équerre sur les routes en pente, penchées ou verticales
+node test-obstacles.js      # obstacles d'équerre sur les routes en pente, penchées ou verticales, et chocs comptés pour la punition
 node test-effets.js        # couleur des pneus selon le sol, fondu, fumée en dérapage seulement
 node test-herbe.js          # rouler dans l'herbe, checkpoints, anciennes IA
 node test-portes.js         # les arches : passage compté dessous, poteaux et bandeau solides
