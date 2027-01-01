@@ -15,7 +15,7 @@
   <canvas id="plan" tabindex="0" hidden aria-label="Vue du circuit. Clique un endroit de la route pour le modifier, les flèches du clavier le déplacent."></canvas>
   <div id="etiquettes" aria-hidden="true"></div>
   <header>
-    <div><p id="version">v.1.73</p><h1>IA Circuit</h1></div>
+    <div><p id="version">v.1.74</p><h1>IA Circuit</h1></div>
     <dl id="chiffres">
       <div><dt data-aide="Génération"><span id="lGen">Génération</span></dt><dd id="nGen">1</dd></div>
       <div><dt>Entraînement</dt><dd id="nDuree">0 s</dd></div>
@@ -145,6 +145,7 @@
     <p class="note">Volant : progressif, on peut tourner ou accélérer un peu. Touches : tout ou rien, comme au clavier dans Trackmania. Changer les commandes des IA efface les temps, pas ce qu'elles savent.</p>
     <h2>Conduite</h2>
     <p class="note">Pour reculer, comme dans Trackmania : garde le frein enfoncé une fois la voiture arrêtée. Elle recule jusqu'à 60 km/h, et l'accélérateur la freine puis la fait repartir. Les IA peuvent le faire aussi.</p>
+    <p class="note">En l'air, comme dans Trackmania : un coup de frein arrête net la rotation. La voiture garde l'inclinaison qu'elle a à cet instant jusqu'au sol, et sa trajectoire ne change pas.</p>
     <p class="note">Pour déraper, comme dans Trackmania : à plus de 90 km/h sur la route, tourne fort et garde le frein enfoncé environ une demi-seconde, puis garde le volant tourné. Un freinage court ne fait pas déraper. Sur la glace, pas besoin de freiner : le volant met la voiture de travers, elle continue sur son élan, et ce sont les gaz qui la font tourner.</p>
     <div id="rVoiture"></div>
     <button id="bOrigine">Réglages d'origine</button>
