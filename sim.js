@@ -679,7 +679,7 @@
     conduire(v) { // au moins une roue au sol : gaz, frein et volant dans le plan de la route
       const { piste: p, auto: A } = this, i = v.idx, ici = v.herbe ? v.annexe : p, su = ici && ici.sols && !v.mou ? SOLS[ici.sols[v.herbe ? v.iAnnexe : i]] : null, k = su ? su.gaz : 1 - (1 - A.herbe) * v.mou, tient = v.roues > 1 ? 1 : 0.5; // l'herbe ralentit et glisse, selon le nombre de roues dedans. Sur deux roues, tout le poids est sur elles : elle tient autant
       const F = v.agit > 0 ? v.effets : null, T = v.fort ? SUPER : TURBO; if (F) { if (F[2] && v.gaz > 0 || F[3] && v.gaz < 0) v.gaz = 0; if (F[4]) v.volant = 0; } // ce qu'une plaque a coupé
-      let vM = A.vitesseMax * (su ? su.vitesse : k) * (F && F[6] ? 0.5 : 1), pousse = v.gaz * (v.gaz > 0 ? A.acceleration * k : A.freinage * (su && su.frein || k)) * tient, R = this.repere(v);
+      let vM = A.vitesseMax * (su ? su.vitesse : k) * (F && F[6] ? 0.5 : 1), pousse = v.gaz * (v.gaz > 0 ? A.acceleration : A.freinage) * (v.gaz < 0 && su && su.frein || k) * tient, R = this.repere(v);
       const { Nx, Ny, Nz } = v;
       this.cap(v, R);
       // Un mur : plus elle va vite, plus son poids la plaque contre la route au lieu de la tirer vers le bas. colle : 0 à 1
