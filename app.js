@@ -5,6 +5,7 @@ const S = Sim, Ed = Editeur, $ = id => document.getElementById(id), el = (t, o =
 const nb = (x, d = 0) => x.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 // 20,214 s ou 1:02,345. ecart : -0,012 s
 const sec = t => { t = Math.round(t * 1000) / 1000; return t < 60 ? nb(t, 3) + ' s' : Math.floor(t / 60) + ':' + (t % 60 < 10 ? '0' : '') + nb(t % 60, 3); };
+const dureeT = s => { const m = Math.floor(s / 60), h = Math.floor(m / 60), d2 = n => String(n).padStart(2, '0'); return h ? nb(h) + ' h ' + d2(m % 60) + ' min' : m ? m + ' min ' + d2(Math.floor(s % 60)) + ' s' : Math.floor(s) + ' s'; }; // temps d'entraînement
 const ecartT = d => (d > 0.0005 ? '+' : d < -0.0005 ? '-' : '') + nb(Math.abs(d), 3) + ' s';
 const copie = o => JSON.parse(JSON.stringify(o));
 const lireLocal = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -44,7 +45,7 @@ ${CORPS}}
 
 /* ---------- État ---------- */
 const DEFAUT = { points: copie(S.CIRCUITS[0].points), largeur: S.CIRCUITS[0].largeur, nom: S.CIRCUITS[0].nom, auto: { ...S.AUTO }, modele: 'formule', quarts: 0,
-  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, bords: false, pose: false, vide: false, absolu: false, elements: null, raccourci: false, toursIA: 0, touches: false, touchesToi: true, physique: 0 }; // touches, touchesToi : les IA, la personne, conduisent aux touches (tout ou rien) ou au volant (progressif). toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
+  couleurs: ['#e0231c', '#ffc81e', '#1fc44b'], pop: 300, mutation: 0.35, rayons: 7, neurones: 8, script: SCRIPT, gen: 1, hist: [], journal: [], photos: [], record: 0, records: null, champion: null, tours: 3, zones: [], regles: {}, sauts: false, ouvert: false, strict: false, doux: false, bords: false, pose: false, vide: false, absolu: false, elements: null, raccourci: false, toursIA: 0, touches: false, touchesToi: true, physique: 0, temps: 0 }; // temps : secondes passées à entraîner les IA (ni pause, ni course, ni éditeur, ni onglet caché). touches, touchesToi : les IA, la personne, conduisent aux touches (tout ou rien) ou au volant (progressif). toursIA : tours que font les IA à chaque génération, 0 sans limite. tours : ceux d'une course
 const E = Object.assign(copie(DEFAUT), lireLocal('ia-circuit', {}));
 const REGLES = { metre: 1, tour: 0, rapide: 0, vitesse: 0, sortie: 0, arret: 0, coups: 0, milieu: 0 }; E.regles = { ...REGLES, ...E.regles }; E.auto = { ...S.AUTO, ...E.auto }; E.script = E.script.replace(ANCIEN_CORPS, CORPS);
 const lireTours = n => S.borne(Math.round(+n) || 0, 0, 10); E.toursIA = lireTours(E.toursIA);
@@ -201,7 +202,7 @@ function changerMonde(raison, pisteChange) { // le circuit ou la voiture change 
   oublierTemps(); if (E.journal[0]?.[1] !== raison) noter(raison);
   if (mode !== 'entrainement') retour(); lancerGen(); sauver(); dessinerCourbe();
 }
-function zero() { pop = neufs(E.pop); Object.assign(E, { gen: 1, hist: [], journal: [], photos: [], record: 0, records: [], champion: null, raccourci: false }); retour(); lancerGen(); dessinerJournal(); dessinerCourbe(); dessinerPartants(); sauver(); }
+function zero() { pop = neufs(E.pop); Object.assign(E, { gen: 1, temps: 0, hist: [], journal: [], photos: [], record: 0, records: [], champion: null, raccourci: false }); retour(); lancerGen(); dessinerJournal(); dessinerCourbe(); dessinerPartants(); sauver(); }
 
 /* ---------- Courses ---------- */
 const TEINTES = ['#f0431e', '#1769c2', '#ffc81e', '#1fa84b', '#8b3fc0', '#ff8fb0', '#0aa6a6', '#ffffff', '#10222e', '#ff8a1f'];
@@ -264,6 +265,7 @@ function clavier() { // [volant, gaz] de la personne, à chaque pas de la simula
 function avancer(dt) {
   if (enPause) return;
   if (compte > 0) { compte -= dt; if (mode === 'course') annoncer(compte > 0 ? String(Math.ceil(compte)) : 'Partez !', 1); return; }
+  if (mode === 'entrainement') E.temps += reel;
   if (tourFait()) return finRecord();
   if (monde.fini) {
     if (mode !== 'entrainement') { if (mode !== 'fini') finCourse(); return; }
@@ -301,9 +303,10 @@ function choisirSuivie() {
   const v = ordre.find(v => !v.mort) || ordre[0];
   if (!suivie || (suivie.mort && !v.mort) || !monde.voitures.includes(suivie) || v.dist > suivie.dist + 4) suivie = v;
 }
+let reel = 0; // secondes depuis l'image d'avant, même quand l'affichage rame
 function trame(t) {
   requestAnimationFrame(trame);
-  const dt = Math.min(0.1, (t - dernier) / 1000 || 0); dernier = t;
+  reel = Math.min(1, (t - dernier) / 1000 || 0); dernier = t; const dt = Math.min(0.1, reel);
   if (tAnnonce && t > tAnnonce) annoncer('');
   images++; if (t - tFps >= 500) { if (images > 5) ecran = Math.min(ecran, (t - tFps) / images); $('nFps').textContent = Math.round(images * 1000 / (t - tFps)); images = 0; tFps = t; }
   if (enEdition() || peint) return trameEdition(dt); // pendant l'édition, l'apprentissage attend
@@ -332,7 +335,7 @@ function afficher(t) {
   if (t - tAff < 60) return; tAff = t;
   const ent = mode === 'entrainement', seul = mode === 'record', v0 = monde.voitures[0];
   $('nGen').textContent = ent ? E.gen : seul ? nb(E.champion.g) : (monde.o.tours > 1 ? Math.min(monde.o.tours, ordre[0].tours + 1) + ' sur ' + monde.o.tours : '1 tour');
-  $('nPiste').textContent = monde.vivantes + ' sur ' + monde.voitures.length; $('nTemps').textContent = sec(!seul ? monde.t : v0.tours >= E.champion.tour ? v0.dernierTour : v0.tTour);
+  $('nDuree').textContent = dureeT(E.temps); $('nPiste').textContent = monde.vivantes + ' sur ' + monde.voitures.length; $('nTemps').textContent = sec(!seul ? monde.t : v0.tours >= E.champion.tour ? v0.dernierTour : v0.tTour);
   const rec = ent ? E.record : seul ? E.champion.t : Math.min(...monde.voitures.map(v => v.meilleurTour || Infinity)); $('nTour').textContent = rec && rec < Infinity ? sec(rec) : 'aucun';
   if (!ent && !seul) $('podium').replaceChildren(...ordre.map((v, i) => { const p = el('i'); p.style.background = v.css; p.style.boxShadow = 'inset 0 0 0 1px #0004'; return el('li', {}, el('b', { textContent: i + 1 }), p, el('span', { textContent: v.nom }), document.createTextNode(v.arrivee ? (i ? ecartT(v.arrivee - ordre[0].arrivee) : sec(v.arrivee)) : v.mort ? (v.sorti ? 'sortie' : 'arrêtée') : nb(Math.max(0, v.dist)) + ' m')); }));
   dessinerMini(); if (!$('o-progres').hidden) dessinerCerveau();
