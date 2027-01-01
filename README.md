@@ -39,7 +39,7 @@ node test-circuits.js       # circuits tout faits et vrais circuits : virages, s
 node test-tours.js          # nombre de tours des IA
 node test-aide.js           # chaque point d'interrogation a son texte
 node test-turbo.js          # en Turbo, les résultats sont exactement ceux du calcul normal
-node test-conduite.js       # dérapage, routes à plat, marches trop hautes
+node test-conduite.js       # dérapage, glace, routes à plat, marches trop hautes
 node test-physique.js       # suspension, chocs, atterrissages, ponts, piliers, tunnels, décors, barrières, routes bombées, blocs cubiques
 node test-obstacles.js      # obstacles d'équerre sur les routes en pente, penchées ou verticales
 node test-effets.js        # couleur des pneus selon le sol, fondu, fumée en dérapage seulement

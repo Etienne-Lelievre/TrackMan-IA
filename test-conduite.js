@@ -14,7 +14,18 @@ const frein = virage(50, 1, 1, 0.5), moyen = virage(50, 1, 1, 0.3), sans = virag
 assert(frein.max > 0.3 && frein.max < 0.45, 'une demi-seconde de frein en tournant lance le dérapage'); assert(moyen.max > 0 && moyen.max < frein.max / 2, 'il monte peu à peu');
 assert(frein.v < sans.v && frein.cap > sans.cap && frein.cap < sans.cap * 1.12, 'il coûte de la vitesse et ne tourne guère plus serré qu\'en adhérence, sinon les IA dérapent partout');
 assert(Math.abs(frein.fin) < 0.01, 'volant relâché, elle se redresse');
-for (const [r, quoi] of [[virage(58, 1, 1, 0), 'sans frein, même très vite'], [virage(58, 1, 1, 0.15), 'freinage court'], [virage(58, 0, 1, 0.5), 'tout droit'], [virage(22, 1, 1, 0.5), 'trop lente'], [virage(50, 1, 1, 0.5, 3), 'sur la glace'], [sans, 'curseur à 0']]) assert(!r.max, 'pas de dérapage : ' + quoi);
+for (const [r, quoi] of [[virage(58, 1, 1, 0), 'sans frein, même très vite'], [virage(58, 1, 1, 0.15), 'freinage court'], [virage(58, 0, 1, 0.5), 'tout droit'], [virage(22, 1, 1, 0.5), 'trop lente'], [virage(50, 1, 1, 0.5, 2), 'sur la terre'], [virage(50, 1, 0, 0.5, 3), 'sur la glace, curseur à 0'], [sans, 'curseur à 0']]) assert(!r.max, 'pas de dérapage : ' + quoi);
+// Glace, à la vitesse de la vidéo d'Etienne (72 km/h) comme à 144 : le volant seul met la voiture de travers, elle continue sur son élan, et les gaz la font tourner. Volant droit, elle va tout droit.
+const glace = (vitesse, gaz, conduire = t => t < 1 ? 1 : 0.2, sol = () => 3) => { const t = []; lancer(Array.from({ length: 31 }, (_, k) => [0, k * 30 - 300, 0, sol(k * 30 - 300), 0, 120]), PLAINE, {}, (v, m) => { t.push({ x: v.x, z: v.z, v: v.v, nez: v.a, cap: v.a + v.glisse, glisse: v.glisse }); return [conduire(m.t), gaz]; }, v => { v.v = vitesse; }); return t; };
+for (const v of [20, 40]) {
+  const roue = glace(v, 0), gaz = glace(v, 1), a = roue[50], b = roue[0]; // une seconde de volant
+  assert(Math.abs(a.nez - b.nez) > 0.9 && Math.abs(a.cap - b.cap) < 0.25, `glace à ${v} m/s : le nez part, pas la voiture (${a.nez - b.nez}, ${a.cap - b.cap})`); assert(a.v > v * 0.8, 'elle garde son élan');
+  assert(Math.abs(gaz[150].cap - b.cap) > 1.5 * Math.abs(roue[150].cap - b.cap), 'les gaz la font tourner'); assert(Math.max(...gaz.map(q => Math.abs(q.glisse))) <= 1.3, 'jamais en tête à queue');
+  assert(glace(v, 1, () => 0).every(q => Math.abs(q.glisse) < 1e-9 && Math.abs(q.x) < 0.01), 'volant droit, tout droit');
+}
+// En quittant la glace de travers, elle se redresse sur la route sans à-coup
+const sortie = glace(30, 0.5, t => t < 1.2 ? 1 : 0, z => z < 60 ? 3 : 0), loin = sortie[sortie.length - 1];
+assert(sortie.some(q => Math.abs(q.glisse) > 0.9) && Math.abs(loin.glisse) < 0.01, 'redressée sur la route'); for (let k = 1; k < sortie.length; k++) assert(Math.abs(sortie[k].nez - sortie[k - 1].nez) < 0.08, 'le nez saute au pas ' + k);
 // À plat : l'herbe est au niveau de la route la plus basse, et aucun creux ne descend dessous
 for (const c of S.CIRCUITS) { const p = S.creerPiste(c.points, c.largeur, c.sauts, { ...c, trace: true }); assert.strictEqual(p.sol, Math.min(...c.points.map(q => q[2] || 0))); assert(Math.min(...p.base) === p.sol, c.nom + ' : la route devrait toucher l\'herbe'); }
 // Marches : depuis l'herbe, elle vise une route à la hauteur h, posée à côté d'un bout de route au sol

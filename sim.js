@@ -12,13 +12,15 @@
   // Dérapage, comme dans Trackmania : freiner à fond en tournant fort, à plus de `depart` m/s et sur la route, pendant plus de `delai` s. L'arrière part alors peu à peu (`vers` rad/s, à partir de `plein` m/s ; moins si elle va moins vite). Un freinage court ou volant droit ne fait rien.
   // Frein lâché, volant gardé, l'angle se referme doucement (`tenu` rad/s) ; volant relâché, contre-braqué ou sous `fin` m/s, il se referme vite (`retour`). angle : au plus (rad) ; serre : part de virage en plus à cet angle.
   const GLISSE = { depart: 90 / 3.6, plein: 140 / 3.6, fin: 70 / 3.6, delai: 0.2, vers: 1.6, tenu: 0.25, retour: 1.8, angle: 0.45, serre: 0.1 };
+  // Sur la glace, comme dans Trackmania : le volant ne tourne que le nez (`lacet` rad/s au plus, jusqu'à `angle` rad de travers), et la voiture continue sur son élan. Ce qui la fait tourner : les gaz, qui poussent là où pointe le nez, et le peu d'adhérence, entier dès `plein` rad de travers. redresse : volant lâché, le nez revient vers la route suivie (part par seconde).
+  const GLACE = { lacet: 1.3, angle: 1.3, plein: 0.15, redresse: 0.5 };
   // La voiture, pour les chocs et la suspension (masse 1). ROUES : place de chaque roue [à droite, devant], sous laquelle on cherche le sol. centre : hauteur du centre de gravité ; tangage, roulis : inertie ; raideur, frein : ressort et amortisseur d'une roue ;
   // course : de combien une roue descend avant de quitter le sol ; butee : de combien elle s'écrase au plus, au-delà c'est un choc. nez, flanc : demi-longueur et demi-largeur.
   const ROUES = [[0.9, 1.6], [-0.9, 1.6], [0.9, -1.6], [-0.9, -1.6]], CAISSE = { centre: 0.45, tangage: 1.8, roulis: 0.5, raideur: 62, frein: 5, course: GRAVITE / 4 / 62, butee: 0.03, nez: 2.65, flanc: 0.95 };
   const borne = (x, a, b) => x < a ? a : x > b ? b : x;
   const touche = x => x > 1 / 3 ? 1 : x < -1 / 3 ? -1 : 0; // conduite aux touches : à fond d'un côté, à fond de l'autre, ou relâché
-  // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins, et de la vitesse maximale.
-  const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.28, gaz: 0.5, vitesse: 1 }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 },
+  // Revêtements, dans le 4e nombre d'un point : 0 route, 1 trou, puis ceux-ci. Parts de l'adhérence, des gaz et freins (frein : si les freins sont à part), et de la vitesse maximale. libre : la voiture y glisse, voir GLACE.
+  const SOLS = [null, null, { nom: 'Terre', adherence: 0.6, gaz: 0.85, vitesse: 1 }, { nom: 'Glace', adherence: 0.2, gaz: 0.5, frein: 0.25, vitesse: 1, libre: true }, { nom: 'Boue', adherence: 0.7, gaz: 0.6, vitesse: 0.5 },
     { nom: 'Herbe', adherence: 0.7, gaz: 0.7, vitesse: 0.7 }, { nom: 'Sable', adherence: 0.55, gaz: 0.6, vitesse: 0.65 }, { nom: 'Neige', adherence: 0.42, gaz: 0.7, vitesse: 0.9 }, { nom: 'Plastique', adherence: 0.8, gaz: 1.2, vitesse: 1.15 }, { nom: 'Bois', adherence: 0.5, gaz: 1, vitesse: 1 }];
   const RAIDE = 60, COLLE = [10, 22], DECOLLE = 1, TENUE = 2; // au-delà de RAIDE degrés, la route devient un mur : la vitesse y colle la voiture, peu à peu entre ces deux vitesses (m/s)
   const MUR = { epais: 0.5, haut: 2 }, BARRIERE = { cote: 0.6, haut: 0.9 }; // murs posés sur le circuit ; barrières d'une route à barrières : le milieu du mur est à `cote` mètres du bord de la route
@@ -483,7 +485,7 @@
       const Z = this.zones = options.zones && options.zones.length ? options.zones : null; if (Z) this.parts = rangerZones(piste, Z);
       this.voitures = cerveaux.map((c, i) => { // toutes au même endroit, au milieu de la route, à l'entraînement comme en course
         const [x, y, z] = lieu(piste, D, 0), a = Math.atan2(piste.dx[D], piste.dz[D]);
-        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, fort: false, effets: new Float64Array(7), agit: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
+        const v = { y, py: y, ux: 0, uy: 0, uz: 0, nx: 0, ny: 1, nz: 0, pnx: 0, pny: 1, pnz: 0, wx: 0, wy: 0, wz: 0, Nx: 0, Ny: 1, Nz: 0, fx: 0, fy: 0, fz: 1, pfx: 0, pfy: 0, pfz: 1, fa: NaN, appui: 1, annexe: null, iAnnexe: 0, roues: 4, mou: 0, sol: new Float64Array(16), vol: false, herbe: false, etape: 0, tVol: 0, plusLongVol: 0, raccourcis: 0, coupe: 0, passage: { idx: D, dist: 0, v: 0 }, turbo: 0, fort: false, effets: new Float64Array(7), agit: 0, versX: 0, versY: NaN, versZ: 0, glisse: 0, charge: 0, large: 0, id: i, cerveau: c, humain: c.humain, x, z, a, px: x, pz: z, pa: a, v: 0, volant: 0, gaz: 0, vVolant: 0, vGaz: 0,
           idx: D, dist: 0, tours: 0, tTour: 0, meilleurTour: 0, sorti: false, mort: 0, arrivee: 0, vMax: 0, sommeEcart: 0, repere: 0, tRepere: 0, bloque: 0, sorties: 0, coups: 0, ptsZones: 0, zPlus: 0, zMoins: 0, vues: Z ? new Int32Array(Z.length).fill(-1) : null }; this.asseoir(v); return v;
       });
       this.vivantes = this.voitures.length; this.mobiles = [piste, ...(piste.annexes || [])].flatMap(q => q.mobiles || []).map(q => placerMobile({ ...q }, 0)); if (!this.mobiles.length) this.mobiles = null;
@@ -587,7 +589,7 @@
     }
     // Le volant demande `tourne` rad/s, les pneus tiennent `gauche` et `droite` au plus. v.glisse : angle entre là où elle va et son nez ; v.charge : depuis combien de temps elle freine fort en tournant.
     tourner(v, tourne, gauche, droite, prise, route) {
-      const max = GLISSE.angle * this.auto.derapage, tenu = borne(tourne, -gauche, droite), g = v.glisse;
+      const max = v.large = Math.max(GLISSE.angle * this.auto.derapage, v.large - GLISSE.retour * DT), tenu = borne(tourne, -gauche, droite), g = v.glisse; // v.large : de travers en quittant la glace, elle se redresse peu à peu
       v.charge = max && route && v.gaz < -0.7 && Math.abs(v.volant) > 0.5 && v.v > GLISSE.depart ? v.charge + DT : 0;
       const part = v.charge > GLISSE.delai ? GLISSE.vers * v.volant * Math.min(1, (v.v - GLISSE.depart) / (GLISSE.plein - GLISSE.depart)) * DT : 0;
       if (!part && !g) { v.a -= tenu * DT; return; }
@@ -595,6 +597,12 @@
       v.glisse = borne(n - borne(n, -r, r), -max, max);
       v.a -= tenu * (1 + GLISSE.serre * Math.min(1, Math.abs(g) / GLISSE.angle)) * DT + v.glisse - g;
       v.v = Math.max(0, v.v - prise * Math.sin(Math.abs(g)) * DT);
+    }
+    // Sur la glace : le nez et la direction suivie tournent chacun de leur côté. pente : ce que la pente la tire vers sa droite ; pousse : les gaz, le long du nez.
+    patiner(v, tourne, prise, pente, pousse) {
+      const g = v.glisse, s = Math.sin(g), c = Math.cos(g), tient = prise * borne(g / GLACE.plein, -1, 1), vise = borne(tourne, -GLACE.lacet, GLACE.lacet);
+      const nez = vise * (vise * g > 0 ? borne((GLACE.angle - Math.abs(g)) / 0.3, 0, 1) : 1) - g * GLACE.redresse * (1 - Math.abs(v.volant)), route = (tient * c + pente + pousse * s) / Math.max(v.v, 5);
+      v.v = Math.max(0, v.v - (tient * s + pousse * (1 - c)) * DT); v.glisse = borne(g + (nez - route) * DT, -GLACE.angle, GLACE.angle); v.a -= route * DT + v.glisse - g; v.charge = 0; v.large = Math.abs(v.glisse);
     }
     boucler(v, apres) { // apres : temps écoulé depuis la ligne
       v.tours++; const tour = v.tTour - apres;
@@ -671,7 +679,7 @@
     conduire(v) { // au moins une roue au sol : gaz, frein et volant dans le plan de la route
       const { piste: p, auto: A } = this, i = v.idx, ici = v.herbe ? v.annexe : p, su = ici && ici.sols && !v.mou ? SOLS[ici.sols[v.herbe ? v.iAnnexe : i]] : null, k = su ? su.gaz : 1 - (1 - A.herbe) * v.mou, tient = v.roues > 1 ? 1 : 0.5; // l'herbe ralentit et glisse, selon le nombre de roues dedans. Sur deux roues, tout le poids est sur elles : elle tient autant
       const F = v.agit > 0 ? v.effets : null, T = v.fort ? SUPER : TURBO; if (F) { if (F[2] && v.gaz > 0 || F[3] && v.gaz < 0) v.gaz = 0; if (F[4]) v.volant = 0; } // ce qu'une plaque a coupé
-      let vM = A.vitesseMax * (su ? su.vitesse : k) * (F && F[6] ? 0.5 : 1), pousse = v.gaz * (v.gaz > 0 ? A.acceleration : A.freinage) * k * tient, R = this.repere(v);
+      let vM = A.vitesseMax * (su ? su.vitesse : k) * (F && F[6] ? 0.5 : 1), pousse = v.gaz * (v.gaz > 0 ? A.acceleration : A.freinage) * (v.gaz < 0 && su && su.frein || k) * tient, R = this.repere(v);
       const { Nx, Ny, Nz } = v;
       this.cap(v, R);
       // Un mur : plus elle va vite, plus son poids la plaque contre la route au lieu de la tirer vers le bas. colle : 0 à 1
@@ -690,7 +698,8 @@
       v.v = borne(v.v + (pousse - TRAINEE * v.v * v.v) * DT, 0, Math.max(vM, v.v - (v.mou || su || F && F[6] ? A.freinage * k : 6) * DT)); // au-dessus de sa vitesse maximale (turbo, boue), elle ralentit peu à peu
       if (F && F[5] && !(v.turbo > 0)) v.v = v0;
       const tourne = v.v / EMPATTEMENT * Math.tan(v.volant * BRAQUAGE), prise = A.adherence * (su ? su.adherence : k) * tient, a0 = v.a, g0 = v.glisse, g = -bas * R.ey, droite = prise * appui + g, gauche = prise * appui - g; // dévers : la pente aide à tourner vers le bas et gêne vers le haut ; trop raide et trop lente, elle glisse
-      this.tourner(v, tourne, gauche / Math.max(v.v, gauche < 0 ? 8 : 1), droite / Math.max(v.v, droite < 0 ? 8 : 1), prise, !su && !(v.herbe && (v.mou || !v.annexe)));
+      if (su && su.libre && A.derapage) this.patiner(v, tourne * tient, prise * appui, g, Math.max(0, v.gaz) * A.acceleration * k * tient);
+      else this.tourner(v, tourne, gauche / Math.max(v.v, gauche < 0 ? 8 : 1), droite / Math.max(v.v, droite < 0 ? 8 : 1), prise, !su && !(v.herbe && (v.mou || !v.annexe)));
       const d = v.a - a0, c = Math.cos(d), s = Math.sin(d); v.a = a0;
       if (d) { this.tournerNez(v, R, R.fx * c - R.rx * s, R.fz * c - R.rz * s, R.fy * c - R.ry * s); this.repere(v); this.cap(v, R); }
       // Vitesse : v.v dans le plan du sol, plus ce qui l'écarte du sol (bosse) ou l'y enfonce (creux)
@@ -764,7 +773,7 @@
       if (v.roues) v.vrille = (S[0] > VIDE && S[8] > VIDE) !== (S[4] > VIDE && S[12] > VIDE) ? v.wx * R.fx + v.wy * R.fy + v.wz * R.fz : 0;
       if (v.vol) { if (!enVol) v.tVol = this.t; v.v = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz); }
       else if (enVol) { // elle retombe : seule la vitesse le long du sol reste, et un choc violent en fait perdre
-        const h = v.ux * v.Nx + v.uy * v.Ny + v.uz * v.Nz, x = v.ux - h * v.Nx, y = v.uy - h * v.Ny, z = v.uz - h * v.Nz, g = Math.atan2(x, z) - v.a, max = GLISSE.angle * this.auto.derapage;
+        const h = v.ux * v.Nx + v.uy * v.Ny + v.uz * v.Nz, x = v.ux - h * v.Nx, y = v.uy - h * v.Ny, z = v.uz - h * v.Nz, g = Math.atan2(x, z) - v.a, max = Math.max(GLISSE.angle * this.auto.derapage, v.large);
         v.v = Math.sqrt(x * x + y * y + z * z) * (1 - borne((choc - 6) * 0.012, 0, 0.5)); v.plusLongVol = Math.max(v.plusLongVol, this.t - v.tVol);
         if (v.v > 1 && (!p.ch3 || v.Ny > 0.5)) { const d = Math.atan2(Math.sin(g), Math.cos(g)); v.glisse = borne(d, -max, max); v.a += d - v.glisse; }
       }
@@ -911,7 +920,7 @@
       v.x += n[0] * fond; v.y += n[1] * fond; v.z += n[2] * fond; const U = [v.ux, v.uy, v.uz], l = Math.hypot(...U), d = fois(U, n); if (d >= 0 || !l) return;
       const f = rebond ? 1.8 : 1; v.ux -= f * d * n[0]; v.uy -= f * d * n[1]; v.uz -= f * d * n[2]; if (v.vol) return; // en l'air, le nez ne suit pas
       const F = [R.fx, R.fy, R.fz], G = [-R.rx, -R.ry, -R.rz], nez = a => { const c = Math.cos(a), s = Math.sin(a); this.tournerNez(v, R, F[0] * c + G[0] * s, F[2] * c + G[2] * s, F[1] * c + G[1] * s); this.repere(v); }, angle = V => Math.atan2(fois(V, G), fois(V, F)); // un angle se compte depuis le nez, vers la gauche
-      v.charge = 0; if (!rebond) { const a = angle(U), b = angle(n) - a; v.glisse = 0; v.v *= Math.sqrt(Math.max(0, 1 - (d / l) ** 2)); nez(a + (Math.sin(b) < 0 ? -1 : 1) * 3 * DT); return; }
+      v.charge = 0; if (!rebond) { const a = angle(U), b = angle(n) - a, vers = a + (Math.sin(b) < 0 ? -1 : 1) * 3 * DT; v.glisse = this.travers(v, vers); v.v *= Math.sqrt(Math.max(0, 1 - (d / l) ** 2)); nez(vers - v.glisse); return; }
       const e = angle([v.ux, v.uy, v.uz]), max = GLISSE.angle + 0.35, t = borne(e, -max, max); v.v = Math.max(Math.min(l, 6), 0.95 * l * Math.cos(Math.min(Math.PI / 2, Math.abs(e - t)))); v.glisse = borne(t, -GLISSE.angle, GLISSE.angle); nez(t - v.glisse); this.cap(v, R); v.ux = R.dx * v.v; v.uy = R.dy * v.v; v.uz = R.dz * v.v;
     }
     cognerToit(v, px, py, pz, q) { // le plafond d'un tunnel : on s'y cogne par-dessous, on glisse dessus, et de face à ses deux bouts
@@ -949,6 +958,10 @@
       const l1 = de(v.x, v.y, v.z, A), l = Math.abs(fois(F, A)) * C.nez + Math.abs(fois(D, A)) * C.flanc + PORTE.epais / 2, y0 = de(px, py, pz, N), s = de(px, py, pz, A) < 0 ? -1 : 1; if (l1 * s >= l) return;
       if (y0 <= bas + 0.05) this.repousser(v, N.map(q => -q), y1 - bas); else if (y0 >= haut - 0.05) this.repousser(v, N, haut - y1); else this.repousser(v, A.map(q => q * s), Math.min(2, l - l1 * s)); // par-dessous, par-dessus, ou de face
     }
+    travers(v, e) { // l'angle qui reste après un choc, e étant celui entre la sortie et le nez : aucun, sauf de travers sur la glace, où le nez revient peu à peu
+      if (!v.glisse || v.large === GLISSE.angle * this.auto.derapage) return 0;
+      const g = Math.atan2(Math.sin(e), Math.cos(e)); return borne(g - borne(g, -3 * DT, 3 * DT), -GLACE.angle, GLACE.angle);
+    }
     repousser(v, n, fond) { // comme buter(), dans une direction qui peut monter
       v.x += n[0] * fond; v.y += n[1] * fond; v.z += n[2] * fond; const h = Math.hypot(n[0], n[2]); if (h > 0.5) { const a = v.a; this.buter(v, n[0] / h, n[2] / h, 0); if (v.vol) v.a = a; return; } // en l'air, le nez ne suit pas
       const d = v.ux * n[0] + v.uy * n[1] + v.uz * n[2]; if (d >= 0) return; v.ux -= d * n[0]; v.uy -= d * n[1]; v.uz -= d * n[2]; if (!v.vol) v.v = Math.sqrt(v.ux * v.ux + v.uy * v.uy + v.uz * v.uz);
@@ -957,7 +970,7 @@
     buter(v, nx, nz, fond) {
       v.x += nx * fond; v.z += nz * fond; const l = Math.sqrt(v.ux * v.ux + v.uz * v.uz), d = v.ux * nx + v.uz * nz; if (d >= 0 || !l) return;
       const r = Math.atan2(v.ux, v.uz), droit = -d / l, cote = Math.sin(r) * nz - Math.cos(r) * nx;
-      v.ux -= d * nx; v.uz -= d * nz; v.a = r - (cote < 0 ? -1 : 1) * 3 * DT; v.glisse = v.charge = 0; v.v *= Math.sqrt(Math.max(0, 1 - droit * droit));
+      v.ux -= d * nx; v.uz -= d * nz; v.charge = 0; const vers = r - (cote < 0 ? -1 : 1) * 3 * DT; v.glisse = this.travers(v, vers - v.a); v.a = vers - v.glisse; v.v *= Math.sqrt(Math.max(0, 1 - droit * droit));
     }
     rejoindre(v, m) { // la voiture retrouve la route au morceau m
       const p = this.piste; let s = m - v.idx; if (!p.liens) { if (s > p.n / 2) s -= p.n; else if (s < -p.n / 2) s += p.n; }
