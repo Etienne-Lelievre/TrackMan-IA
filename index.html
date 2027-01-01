@@ -15,7 +15,7 @@
   <canvas id="plan" tabindex="0" hidden aria-label="Vue du circuit. Clique un endroit de la route pour le modifier, les flèches du clavier le déplacent."></canvas>
   <div id="etiquettes" aria-hidden="true"></div>
   <header>
-    <div><p id="version">v.1.56</p><h1>IA Circuit</h1></div>
+    <div><p id="version">v.1.57</p><h1>IA Circuit</h1></div>
     <dl id="chiffres">
       <div><dt data-aide="Génération"><span id="lGen">Génération</span></dt><dd id="nGen">1</dd></div>
       <div><dt>Entraînement</dt><dd id="nDuree">0 s</dd></div>
@@ -36,7 +36,8 @@
     <fieldset id="vitesses"><legend data-aide="Vitesse de la simulation">Vitesse</legend></fieldset>
     <label class="choix"><span>Caméra</span> <select id="camera" aria-label="Caméra"><option value="foule">Foule</option><option value="tete">Première</option><option value="pilote">Vue pilote</option><option value="circuit">Circuit entier</option><option value="stade">Stade</option><option value="libre">Visite libre</option></select></label>
     <span class="coche" data-aide="Rayons"><label class="coche"><input type="checkbox" id="cRayons" checked> Rayons</label></span>
-    <label class="coche" id="perf" title="Pour un PC peu puissant ou un téléphone : image plus simple, sans ombres ni fumée. Les IA et les temps ne changent pas."><input type="checkbox" id="cPerf"> <span>Mode performance</span></label>
+    <label class="coche" id="stade" title="Affiche ou cache le stade autour du circuit. Les IA et les temps ne changent pas."><input type="checkbox" id="cStade" checked> Stade</label>
+    <label class="coche" id="perf" title="Pour un PC peu puissant ou un téléphone : image plus simple, sans ombres ni fumée. Les IA et les temps ne changent pas."><input type="checkbox" id="cPerf"> <span><i>Mode </i>performance</span></label>
     <button id="bPlein" aria-pressed="false" aria-label="Agrandir la vue" title="Agrandir la vue"></button>
     <button id="bRetour" class="fort" hidden>Reprendre l'entraînement</button>
   </div>
