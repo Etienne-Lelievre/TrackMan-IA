@@ -57,7 +57,7 @@
       if (!dt) return; const un = 2 ** Math.max(0, Math.ceil(Math.log2(this.nb / SUIVIES))); this.nb = 0; // une voiture sur `un` laisse des traces
       ordre.forEach((v, rang) => {
         if (v.vol || v.mort) { if (!v.mort) salir(v, null, dt, FONDU_AIR); v.traine = null; return; }
-        const sol = solSous(v, p), nuage = sol ? this.poussiere[sol] : this.fumee, but = !nuage || v.v < 4 ? 0 : sol ? Math.min(1, v.v / 30) : derape(v); salir(v, this.pneus[sol], dt);
+        const sol = solSous(v, p), nuage = sol ? this.poussiere[sol] : this.fumee, but = !nuage || Math.abs(v.v) < 4 ? 0 : sol ? Math.min(1, Math.abs(v.v) / 30) : derape(v); salir(v, this.pneus[sol], dt);
         v.patine = (v.patine || 0) + (but - (v.patine || 0)) * (1 - Math.exp(-dt / 0.12)); const force = nuage && v.patine > 0.04 ? v.patine : 0; // adouci : elles naissent et s'éteignent peu à peu
         if (!force || dt > 0.25) { v.traine = null; return; } this.nb++; if (rang && !v.humain && v.id % un) { v.traine = null; return; }
         this.rouler(vue, v, monde, f, dt, force, nuage, !sol);
