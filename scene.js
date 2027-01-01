@@ -10,12 +10,14 @@
 
   const image = c => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t; };
   const BITUME = 'diffuseColor.rgb*=.86+.16*bruit(q*.35)+.12*bruit(q*1.7)+pres*.16*(bruit(q*14.)-.5);'; // le grain de la route
-  // L'herbe, la même dans le stade et dehors : damier de tonte de 16 m, fondu au loin quand une case fait moins d'un pixel (sinon il scintille), et brins de près.
+  // L'herbe, la même dans le stade et dehors : damier de tonte de 16 m, nuances et brins de près. Chaque motif se fond au loin quand il devient plus petit qu'un pixel, sinon il scintille.
   const HERBE = '#5f8f3c', TONTE = `
-        vec2 c=q/16.,t=step(.5,fract(c*.5)),w=fwidth(c);float damier=mix(abs(t.x-t.y),.5,smoothstep(.5,1.2,max(w.x,w.y)));
-        diffuseColor.rgb*=mix(.84,1.08,damier)*(.8+.28*bruit(q*.021)+.16*bruit(q*.11)+pres*.5*(bruit(q*vec2(5.,2.2))*.6+bruit(q*13.)*.4-.5));
-        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.22,1.06,.72),smoothstep(.45,.9,bruit(q*.013+4.))*.5);`;
-  const BRUIT = `float hach(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+        vec2 c=q/16.,t=step(.5,fract(c*.5)),w=fwidth(c);float g=max(w.x,w.y),damier=mix(abs(t.x-t.y),.5,smoothstep(.5,1.2,g));
+        vec3 n=mix(vec3(bruit(q*.021),bruit(q*.11),bruit(q*.013+4.)),vec3(.5,.5,.6),smoothstep(.4,1.,g*vec3(.34,1.8,.21)));
+        diffuseColor.rgb*=mix(.84,1.08,damier)*(.8+.28*n.x+.16*n.y+pres*.5*(bruit(q*vec2(5.,2.2))*.6+bruit(q*13.)*.4-.5));
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.22,1.06,.72),smoothstep(.45,.9,n.z)*.5);`;
+  // mod : loin du centre, les grands nombres manquent de précision et le grain devient un quadrillage.
+  const BRUIT = `float hach(vec2 p){p=mod(p,1024.);p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
     float bruit(vec2 p){
 #ifdef LEGER
 return .5;
@@ -143,9 +145,9 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       this.r = new THREE.WebGLRenderer({ canvas: toile, antialias: !perf, powerPreference: 'high-performance' }); this.finesse = 1;
       this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFSoftShadowMap;
       const s = this.s = new THREE.Scene();
-      s.fog = new THREE.Fog(0xc3d5dc, 800, 3300); s.background = coul(HORIZON); // brume : même teinte que HORIZON, ajoutée après la conversion des couleurs
+      s.background = coul(HORIZON);
       this.r.outputEncoding = THREE.sRGBEncoding; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 0.78;
-      this.cam = new THREE.PerspectiveCamera(50, 1, 1, 6500);
+      this.cam = new THREE.PerspectiveCamera(50, 1, 1, 5e5);
       s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.75));
       const so = this.soleil = new THREE.DirectionalLight('#ffe3b8', 1.85);
       so.castShadow = true; so.shadow.mapSize.set(2048, 2048); so.shadow.bias = -0.0001; so.shadow.normalBias = 0.06;
@@ -167,7 +169,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
 
     decor() { // le ciel (dégradé, soleil, nuages) et ses reflets sur les voitures
       const ciel = new THREE.Mesh(new THREE.SphereGeometry(2400, 48, 24), new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { soleil: { value: SOLEIL }, horizon: { value: coul(HORIZON) } },
+        side: THREE.BackSide, depthWrite: false, uniforms: { soleil: { value: SOLEIL }, horizon: { value: coul(HORIZON) } },
         vertexShader: 'varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}',
         fragmentShader: `varying vec3 d;uniform vec3 soleil,horizon;${BRUIT}
           float nuee(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*bruit(p);p=p*2.03+7.1;a*=.5;}return s;}
@@ -492,12 +494,13 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       this.semer(cube(), null, lampes, new THREE.MeshBasicMaterial({ color: '#fff6da', toneMapped: false }), G); this.semer(cube(), null, nerv, clair, G); this.semer(cube(), null, pot, clair, G);
       // Écrans géants : génération et record
       this.ecranGeant();
-      const cadre = new THREE.MeshLambertMaterial({ color: '#222b31' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, fog: false, toneMapped: false });
+      const cadre = new THREE.MeshLambertMaterial({ color: '#222b31' }), dalle = new THREE.MeshBasicMaterial({ map: this.tEcran, toneMapped: false });
       for (const [x, z, a] of [[cx, cz - B - 36, 0], [cx, cz + B + 36, Math.PI], [cx - A - 36, cz, Math.PI / 2], [cx + A + 36, cz, -Math.PI / 2]]) { const g = new THREE.Group(), f = new THREE.Mesh(new THREE.BoxGeometry(92, 40, 3), cadre), d = new THREE.Mesh(new THREE.PlaneGeometry(89, 38), dalle); d.position.z = 1.6; g.add(f, d); g.position.set(x, y0 + 59, z); g.rotation.y = a; G.add(g); }
       this.tableau(...(this.lignesEcran || ['IA CIRCUIT', '']));
       // Dehors : la même herbe jusqu'à l'horizon, rien d'autre. Son décalage de profondeur doit rester plus grand que celui de la pelouse, sinon elle passe devant vue de haut ou de loin
-      const pre = new THREE.Mesh(new THREE.CircleGeometry(4500, 64), grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', TONTE));
-      pre.rotation.x = -Math.PI / 2; pre.position.set(cx, y0 - 0.6, cz); G.add(pre);
+      // Deux morceaux : un disque autour du stade et une couronne jusqu'à 400 km, car un seul disque aussi grand manquerait de précision de près
+      const pre = grain(new THREE.MeshLambertMaterial({ color: HERBE, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }), 'pre', TONTE);
+      for (const g of [new THREE.CircleGeometry(6000, 64), new THREE.RingGeometry(6000, 4e5, 64)]) { const m = new THREE.Mesh(g, pre); m.rotation.x = -Math.PI / 2; m.position.set(cx, y0 - 0.6, cz); G.add(m); }
     }
     tableau(haut, bas) {
       this.lignesEcran = [haut, bas]; const x = this.cEcran.getContext('2d'); x.fillStyle = '#0d1a22'; x.fillRect(0, 0, 1024, 448); x.fillStyle = '#d42a22'; x.fillRect(0, 0, 1024, 26); x.fillRect(0, 422, 1024, 26);
@@ -607,8 +610,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     }
 
     /* ---------- Caméra ---------- */
-    optique(angle, pres, bord) { this.vise.value.w = 0; const c = this.cam; c.up.set(0, 1, 0); this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } this.brume(0); }
-    brume(d) { const f = this.s.fog; f.near = Math.max(800, d); f.far = Math.max(3300, d + 2500); } // d : distance de la caméra. Vu de loin, un très grand circuit ne disparaît pas dans la brume
+    optique(angle, pres, bord) { this.vise.value.w = 0; const c = this.cam; c.up.set(0, 1, 0); this.poste.g.visible = bord; if (c.fov !== angle || c.near !== pres) { c.fov = angle; c.near = pres; c.updateProjectionMatrix(); } }
     // Vue pilote : les yeux dans la voiture v (après voitures(), qui donne sa position). La tête subit l'accélération et regarde vers la sortie du virage.
     aBord(v, monde, dt, calme) {
       const V = this.vue, B = this.bord, p = this.p, g = this.poste, neuf = !V.pret || V.qui !== v, T = neuf ? V.tete = { tangue: B.tangue, roule: B.roule, regard: 0, x: 0, z: 0 } : V.tete, k = q => neuf ? 1 : 1 - Math.exp(-dt * q), vers = (c, but, q) => { T[c] += (but - T[c]) * k(q); };
@@ -647,7 +649,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     }
     // Caméra de l'éditeur et de la visite libre : tourne autour du point { x, y, z } du terrain
     libre(C, peint) { // peint : sans les tunnels, pour voir la route
-      this.optique(50, 1, false); if (peint) this.vise.value.w = -1; this.brume(C.dist);
+      this.optique(50, 1, false); if (peint) this.vise.value.w = -1;
       const k = Math.cos(C.tangage) * C.dist, c = this.v.set(C.x, C.y, C.z); this.cam.position.set(C.x + Math.sin(C.lacet) * k, Math.max(this.ySol + 3, C.y + Math.sin(C.tangage) * C.dist), C.z + Math.cos(C.lacet) * k);
       this.ciel.position.copy(this.cam.position); this.cam.lookAt(c); this.cam.updateMatrixWorld(); this.ombre(c, Math.min(Math.max(60, C.dist * 0.9), 320));
     }
