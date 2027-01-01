@@ -44,6 +44,7 @@ function bouton(cle) { // '' s'il n'y a rien à expliquer
 }
 if (typeof document !== 'undefined') {
   const bulle = document.createElement('p'); bulle.id = 'bulle'; bulle.hidden = true; bulle.setAttribute('role', 'tooltip'); document.body.append(bulle);
+  const ATTENTE = 700; // millisecondes à rester dessus avant que le texte s'affiche
   let de = null, clique = null, minuteur = 0; // de : le bouton expliqué ; clique : celui qu'on a ouvert d'un clic
   const cacher = () => { clearTimeout(minuteur); if (de) de.removeAttribute('aria-describedby'); de = clique = null; bulle.hidden = true; };
   const montrer = b => {
@@ -55,7 +56,7 @@ if (typeof document !== 'undefined') {
   const info = e => e.target.closest?.('.info');
   document.addEventListener('pointerover', e => { // à la souris ; on peut aller sur la bulle sans qu'elle se ferme
     if (e.pointerType === 'touch') return; const b = info(e); clearTimeout(minuteur);
-    if (b) minuteur = setTimeout(montrer, 150, b); else if (de && e.target !== bulle) minuteur = setTimeout(cacher, 200);
+    if (b) { if (de !== b) cacher(); minuteur = setTimeout(montrer, ATTENTE, b); } else if (de && e.target !== bulle) minuteur = setTimeout(cacher, 200);
   });
   document.addEventListener('pointerdown', e => { if (!info(e) && e.target !== bulle) cacher(); }, true);
   document.addEventListener('click', e => { const b = info(e); if (!b) return; if (clique === b) cacher(); else { montrer(b); clique = b; } });
