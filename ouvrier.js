@@ -1,4 +1,4 @@
-/* Un ouvrier du mode Turbo : il fait rouler des lots de voitures sur un autre cœur du processeur, sans rien afficher (voir turbo dans app.js). */
+/* Un ouvrier des vitesses Max+ et Turbo : il fait rouler des lots de voitures sur un autre cœur du processeur, sans rien afficher (voir turbo dans app.js). */
 'use strict';
 importScripts('sim.js');
 let piste, auto, options;

@@ -15,7 +15,7 @@
   <canvas id="plan" tabindex="0" hidden aria-label="Vue du circuit. Clique un endroit de la route pour le modifier, les flèches du clavier le déplacent."></canvas>
   <div id="etiquettes" aria-hidden="true"></div>
   <header>
-    <div><p id="version">v.1.46</p><h1>IA Circuit</h1></div>
+    <div><p id="version">v.1.47</p><h1>IA Circuit</h1></div>
     <dl id="chiffres">
       <div><dt id="lGen">Génération</dt><dd id="nGen">1</dd></div>
       <div><dt>Entraînement</dt><dd id="nDuree">0 s</dd></div>
@@ -154,6 +154,12 @@
   <section id="o-ia" role="tabpanel" hidden>
     <h2>Apprentissage</h2>
     <div id="rIA"></div>
+    <h2>Entraînement plus rapide</h2>
+    <p class="note">Coche une vitesse pour la faire apparaître en bas, à côté de Max. Les IA apprennent pareil, et l'entraînement continue même quand l'onglet est caché.</p>
+    <label class="coche"><input type="checkbox" id="cPlus" aria-describedby="cPlusInfo"> Max+</label>
+    <p id="cPlusInfo" class="note">Plus rapide que Max, sans faire travailler tout le processeur.</p>
+    <label class="coche"><input type="checkbox" id="cTurbo" aria-describedby="cTurboInfo"> Turbo</label>
+    <p id="cTurboInfo" class="note"><b>Consomme beaucoup :</b> le processeur travaille presque à fond, l'appareil chauffe et la batterie se vide vite.</p>
     <h2>Forme du cerveau</h2>
     <div id="rCerveau"></div>
     <p class="note">Changer la forme du cerveau fait repartir l'IA de zéro.</p>
