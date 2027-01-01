@@ -3,7 +3,7 @@
 (function () {
   // Les couleurs écrites en #hex sont celles de l'écran ; la lumière se calcule en linéaire.
   const style = THREE.Color.prototype.setStyle; THREE.Color.prototype.setStyle = function (s) { style.call(this, s); return this.convertSRGBToLinear(); };
-  const SOLEIL = new THREE.Vector3(-190, 165, 120).normalize(), HORIZON = '#c3d5dc';
+  const SOLEIL = new THREE.Vector3(-190, 114, 120).normalize(), HORIZON = '#d9dce6';
   const MAX = 1000, FANTOMES = 30, V3 = THREE.Vector3;
   const coul = c => new THREE.Color(c), S = Sim;
   const hasard = x => () => (x = (x * 16807) % 2147483647) / 2147483647; // toujours le même décor pour un circuit
@@ -148,8 +148,8 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       s.background = coul(HORIZON);
       this.r.outputEncoding = THREE.sRGBEncoding; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 0.78;
       this.cam = new THREE.PerspectiveCamera(50, 1, 1, 5e5);
-      s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.75));
-      const so = this.soleil = new THREE.DirectionalLight('#ffe3b8', 1.85);
+      s.add(new THREE.HemisphereLight('#d3d9f2', '#86805f', 0.75));
+      const so = this.soleil = new THREE.DirectionalLight('#ffd9ac', 1.95);
       so.castShadow = true; so.shadow.mapSize.set(2048, 2048); so.shadow.bias = -0.0001; so.shadow.normalBias = 0.06;
       s.add(so, so.target);
       this.vise = { value: new THREE.Vector4() }; this.decor(); this.groupePiste = new THREE.Group(); this.groupeStade = new THREE.Group(); this.groupeLibres = new THREE.Group(); s.add(this.groupePiste, this.groupeStade, this.groupeLibres);
@@ -167,10 +167,10 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
        Rien ne change pour la course. Après alleger(), rappeler taille() et modele(). Les matières éclairées se refont seules : three.js voit qu'il y a une ombre de plus ou de moins. */
     alleger(oui) { leger = oui; this.finesse = 1; this.soleil.castShadow = !oui; this.photoCiel(oui ? 'ciel-leger.jpg' : 'ciel.jpg'); this.effets.vider(); this.effets.montrer(!oui); }
 
-    /* Le ciel : une photo à 360° collée sur une demi-sphère (un peu plus, pour couvrir le bord de l'herbe), donc une simple lecture d'image, sans rien calculer. Vue de dedans, elle se lit dans l'autre sens. Le soleil de la photo est à la place de SOLEIL et son bord bas a la couleur HORIZON, où la brume se fond.
+    /* Le ciel, façon Trackmania en fin d'après-midi : une image à 360° (dégradé peint, nuages d'une vraie photo) collée sur une demi-sphère (un peu plus, pour couvrir le bord de l'herbe), donc une simple lecture d'image, sans rien calculer. Vue de dedans, elle se lit dans l'autre sens. Le soleil y est à la place de SOLEIL et son bord bas a la couleur HORIZON, où la brume se fond.
        Un dégradé la remplace tant qu'elle n'est pas arrivée, ou si index.html est ouvert sans serveur : le navigateur refuse alors de la donner à la carte graphique. */
     decor() {
-      const c = document.createElement('canvas'), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256); c.width = 4; c.height = 256; g.addColorStop(0, '#3b72b0'); g.addColorStop(0.6, '#7fabd3'); g.addColorStop(1, HORIZON); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+      const c = document.createElement('canvas'), x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256); c.width = 4; c.height = 256; g.addColorStop(0, '#7589b3'); g.addColorStop(0.7, '#a2b2d0'); g.addColorStop(1, HORIZON); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
       const ciel = this.ciel = new THREE.Mesh(new THREE.SphereGeometry(2400, 64, 33, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, uniforms: { photo: { value: new THREE.CanvasTexture(c) } },
         vertexShader: 'varying vec2 w;void main(){w=vec2(.5-uv.x,1.-(1.-uv.y)*1.1);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}',
@@ -678,7 +678,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     // Dessine la maquette G dans une petite toile 2D, en passant par un coin de la vue : à appeler juste avant dessiner(), qui le recouvre.
     photographier(G, toile, lacet, tangage) {
       const vise = this.vise.value.w;
-      if (!this.vitrine) { const s = this.vitrine = new THREE.Scene(), so = new THREE.DirectionalLight('#ffe3b8', 1.85), pre = new THREE.Mesh(new THREE.CircleGeometry(3000, 40), new THREE.MeshBasicMaterial({ color: '#7fb052', toneMapped: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })); so.position.copy(SOLEIL); pre.rotation.x = -Math.PI / 2; this.preV = pre; s.background = coul('#bfe0f2'); s.environment = this.s.environment; s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.95), so, pre); this.camV = new THREE.PerspectiveCamera(30, 1, 1, 6000); }
+      if (!this.vitrine) { const s = this.vitrine = new THREE.Scene(), so = new THREE.DirectionalLight('#ffd9ac', 1.95), pre = new THREE.Mesh(new THREE.CircleGeometry(3000, 40), new THREE.MeshBasicMaterial({ color: '#7fb052', toneMapped: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })); so.position.copy(SOLEIL); pre.rotation.x = -Math.PI / 2; this.preV = pre; s.background = coul('#bfe0f2'); s.environment = this.s.environment; s.add(new THREE.HemisphereLight('#cfe4ff', '#7c8a5c', 0.95), so, pre); this.camV = new THREE.PerspectiveCamera(30, 1, 1, 6000); }
       const l = toile.width, h = toile.height, r = this.r, d = r.domElement, e = r.getPixelRatio(), c = this.camV; if (l > d.width || h > d.height) return false;
       const F = new V3(Math.sin(lacet) * Math.cos(tangage), -Math.sin(tangage), Math.cos(lacet) * Math.cos(tangage)), R = new V3(-Math.cos(lacet), 0, Math.sin(lacet)), U = new V3().crossVectors(R, F); // devant, droite et haut de l'appareil photo
       if (!G.userData.cadre) { const b = G.userData.boite || new THREE.Box3().setFromObject(G), m = b.getCenter(new V3()), T = Math.tan(Math.PI / 12), v = new V3(); let D = 0; for (let k = 0; k < 8; k++) { v.set(k & 1 ? b.max.x : b.min.x, k & 2 ? b.max.y : Math.max(0, b.min.y), k & 4 ? b.max.z : b.min.z).sub(m); D = Math.max(D, Math.abs(v.dot(R)) / (T * l / h) - v.dot(F), Math.abs(v.dot(U)) / T - v.dot(F)); } G.userData.cadre = { m, D: D * 1.03 }; }
