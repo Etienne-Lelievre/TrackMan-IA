@@ -932,6 +932,7 @@ const memoire = new Map(), pistesDe = () => { // une route qui n'a pas changé g
   const sol = solBas(), vues = new Set(), l = E.libres.map(F => { const c = JSON.stringify([F, E.largeur, sol, F.base && E.strict]); vues.add(c); if (!memoire.has(c)) memoire.set(c, F.base ? Object.assign(S.creerPiste(F.points, E.largeur, F.base.sauts, { ...E, ...F.base, elements: F.elements, libres: [], cubes: [], sol, trace: true, solide: true }), { entiere: true }) : Ed.pisteLibre(F, E.largeur, 0, sol)); return memoire.get(c); }); if (memoire.size > 80) for (const c of memoire.keys()) if (!vues.has(c)) memoire.delete(c); return l;
 };
 function voirLibres() {
+  scene.groupeLibres.visible = enEdition() || !!piste.annexes; // hors de l'éditeur, seulement si on peut y rouler
   const l = E.libres, sol = solBas(), pris = enchaine && piste === enchaine.course ? enchaine.pris : null; if (l === libresDe && sol === libresSol && pris === libresPris) return; libresDe = l; libresSol = sol; libresPris = pris; if (!l.length && !pistesLibres.length) return; pistesLibres = pistesDe(); scene.libres(pris ? pistesLibres.filter((_, n) => !pris.includes(n)) : pistesLibres); // pris : celles que la course dessine déjà
 }
 function choisirLibre(n) { // redevient la dernière pièce posée : on peut la régler, la glisser ou l'enlever
@@ -1309,7 +1310,7 @@ $('bFini').onclick = () => onglet('progres'); $('bTester').onclick = () => { if 
 let depuisEditeur = false;
 $('bConduire').onclick = () => { if (!demander()) return; courir([toi()], 'course', E.toursIA || E.tours); $('camera').value = 'tete'; $('camera').onchange(); depuisEditeur = true; $('bRetour').textContent = 'Retour à l\'éditeur'; document.activeElement.blur(); };
 function montrerEdition() {
-  const e = enEdition(); scene.groupeLibres.visible = e || !!piste.annexes; voirLibres(); document.body.classList.toggle('en-atelier', e); $('atelier').hidden = !e; plan.hidden = !(e || peint); plan.style.cursor = ''; brouillon = null; geste = trait = fantome = survole = null;
+  const e = enEdition(); voirLibres(); document.body.classList.toggle('en-atelier', e); $('atelier').hidden = !e; plan.hidden = !(e || peint); plan.style.cursor = ''; brouillon = null; geste = trait = fantome = survole = null;
   if (e) { choisirOutil(null); derniere = null; dessinerChoix(); accorder(); alerter(piste); $('options').hidden = true; $('aide').hidden = !!lireLocal('ia-aide', 0); } else { if ($('dCircuits').open) $('dCircuits').close(); scene.rangerStade(); } tailler();
 }
 const tailler = () => { const t = $('toile'); if (t.clientWidth && t.clientHeight) scene.taille(t.clientWidth, t.clientHeight); };

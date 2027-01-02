@@ -7,6 +7,11 @@ for (const c of tous) {
   assert(c.sauts || !p.trou.slice(p.debut, p.fin + 1).some(Boolean), c.nom + ' : un trou sans la règle des sauts');
   const loin = Math.round(50 / p.pas); for (let i = 0; i < p.n; i += 2) for (let j = i + loin; j < p.n; j += 2) if (!p.trou[i] && !p.trou[j] && (p.ouvert || p.n - j + i >= loin)) assert(Math.hypot(p.x[i] - p.x[j], p.z[i] - p.z[j]) > p.demi[i] + p.demi[j] + 2 || Math.abs(p.h[i] - p.h[j]) > 5, `${c.nom} : la route se croise au même étage`);
 }
+// Chaque sol a son groupe de circuits, et chacun roule vraiment sur ce sol. Une deuxième route va bien d'un séparateur à la réunion suivante : les IA avancent autant sur les deux chemins.
+for (const [groupe, sol] of [['Sur la terre', 'Terre'], ['Sur la glace', 'Glace'], ['Dans la boue', 'Boue'], ["Dans l'herbe", 'Herbe'], ['Dans le sable', 'Sable'], ['Dans la neige', 'Neige'], ['Sur le plastique', 'Plastique'], ['Sur le bois', 'Bois'], ['Sur le sol magnétique', 'Magnétique']]) {
+  const k = S.SOLS.findIndex(q => q && q.nom === sol); assert(C.GROUPES[groupe].length >= 5, groupe); for (const { complet: c } of C.GROUPES[groupe]) assert([c, ...(c.libres || [])].flatMap(F => F.points).some(q => q[3] === k), `${c.nom} : pas de ${sol}`);
+}
+for (const c of C.tous().filter(c => c.libres)) { assert.deepStrictEqual(Ed.lireLibres(c.libres), c.libres, c.nom + ' : relecture des deuxièmes routes'); const p = S.creerPiste(c.points, c.largeur, c.sauts, { ...c, annexes: c.libres.map(F => Ed.pisteLibre(F, c.largeur)) }); assert(p.annexes.every(q => q.suit), c.nom + ' : deuxième route pas reliée'); }
 for (const c of vrais) { const p = S.creerPiste(c.points, c.largeur, false, { ...c, trace: true }); assert(Math.abs(p.L / 1000 - c.km) < 0.06, c.nom + ' : longueur'); assert(p.x.every(v => Math.abs(v) < Ed.LIMITE) && p.z.every(v => Math.abs(v) < Ed.LIMITE)); }
 // Les circuits à vrille : lâchée tout droit au milieu de la route, la voiture sort par le côté, tourne en l'air (un tour, son inclinaison au départ et à l'arrivée comprise, ou un quart) et retombe sur ses roues, sur la route, quelle que soit sa vitesse. Un changement de la physique du vol casserait ces circuits.
 for (const [nom, de, a] of [['Le tonneau', 220, 400], ['La bascule', 15, 90]]) for (const V of [45, 50, 55]) {
