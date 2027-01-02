@@ -119,21 +119,19 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), d.clone().normalize()))); g.translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2); return g;
   };
   const gantRond = (a, b, c, x, y, z) => { const g = new THREE.SphereGeometry(1, 14, 10); g.scale(a, b, c); g.translate(x, y, z); return g; };
-  const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new V3(...q))), 24, r, 8);
   // oeil : la tête du pilote ; volant : son centre ; sombre : ce qui entoure le pilote, en plus du modèle vu de dedans (voitures.js).
   // Un modèle importé prend le poste de la GT : on ne sait pas où est le siège dans un .glb.
   const POSTES = {
     formule: () => ({ oeil: [0, 1.1, -0.2], volant: [0, 0.87, 0.36],
       sombre: [boite(0.72, 0.03, 1.2, 0, 0.725, 0), barre([0.42, 0.8, 0.5], [0.6, 0.86, 0.55], 0.012), barre([-0.42, 0.8, 0.5], [-0.6, 0.86, 0.55], 0.012),
-        tube([[0.44, 1.02, -0.75], [0.46, 1.27, -0.2], [0.36, 1.31, 0.38], [0, 1.31, 0.68], [-0.36, 1.31, 0.38], [-0.46, 1.27, -0.2], [-0.44, 1.02, -0.75]], 0.028),
         ...[1, -1].flatMap(s => [barre([s * 0.25, 0.6, 1.3], [s * 0.8, 0.46, 1.58], 0.018), barre([s * 0.2, 0.6, 1.75], [s * 0.8, 0.46, 1.62], 0.018)])],
-      voile: [barre([0, 0.76, 0.86], [0, 1.3, 0.68], 0.016)], miroirs: [[0.66, 0.87, 0.51, 0.17, 0.08], [-0.66, 0.87, 0.51, 0.17, 0.08]] }),
+      miroirs: [[0.66, 0.87, 0.51, 0.17, 0.08], [-0.66, 0.87, 0.51, 0.17, 0.08]] }),
     gt: () => ({ oeil: [0.3, 1.07, -0.34], volant: [0.3, 0.86, 0.2],
       sombre: [boite(1.5, 0.02, 2.2, 0, 0.64, -0.5), boite(1.3, 0.12, 0.5, 0, 0.85, 0.6, 0.9), boite(0.4, 0.08, 0.22, 0.3, 0.93, 0.54), ...[1, -1].map(s => boite(0.07, 0.1, 1.5, s * 0.76, 0.88, -0.1)), boite(0.22, 0.06, 0.03, -0.02, 1.15, 0.11)],
-      voile: [], miroirs: [[0.93, 0.965, 0.47, 0.16, 0.1], [-0.93, 0.965, 0.47, 0.16, 0.1], [-0.02, 1.15, 0.092, 0.2, 0.048]] }),
-    camion: () => ({ oeil: [0.48, 1.76, 0.95], volant: [0.48, 1.42, 1.5],
-      sombre: [boite(1.8, 0.02, 1.2, 0, 1.36, 1.35), boite(1.8, 0.3, 0.45, 0, 1.24, 1.95), boite(0.5, 0.12, 0.2, 0.48, 1.45, 1.85), ...[1, -1].flatMap(s => [boite(0.07, 0.1, 1.2, s * 0.94, 1.34, 1.45), barre([s * 0.94, 1.3, 1.02], [s * 0.88, 2.1, 1.02], 0.05)])],
-      voile: [], miroirs: [[1.1, 1.725, 2.155, 0.15, 0.42], [-1.1, 1.725, 2.155, 0.15, 0.42]] })
+      miroirs: [[0.93, 0.965, 0.47, 0.16, 0.1], [-0.93, 0.965, 0.47, 0.16, 0.1], [-0.02, 1.15, 0.092, 0.2, 0.048]] }),
+    camion: () => ({ oeil: [0.48, 1.73, 0.92], volant: [0.48, 1.42, 1.5],
+      sombre: [boite(1.7, 0.02, 1.2, 0, 1.08, 1.35), barre([0.48, 1.41, 1.52], [0.48, 1.3, 1.8], 0.03), boite(1.8, 0.3, 0.5, 0, 1.24, 1.925), boite(0.5, 0.12, 0.2, 0.48, 1.45, 1.85), ...[1, -1].flatMap(s => [boite(0.07, 0.1, 1.2, s * 0.94, 1.34, 1.45), barre([s * 0.94, 1.3, 1.02], [s * 0.88, 2.1, 1.02], 0.05)])],
+      miroirs: [[1.1, 1.725, 2.155, 0.15, 0.42], [-1.1, 1.725, 2.155, 0.15, 0.42]] })
   };
   class Poste {
     constructor(nom) {
@@ -141,7 +139,6 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const noir = mat('#1b2024'), gant = mat('#e9ecee'), manche = mat('#c9261d'); this.oeil = d.oeil; this.peinture = mat('#ffffff', { roughness: 0.34, envMapIntensity: 0.4 });
       const dedans = Voitures.construire(nom, leger, true), un = (geo, m) => { const q = new THREE.InstancedMesh(geo, m, 1); q.setMatrixAt(0, new THREE.Matrix4()); q.castShadow = true; q.frustumCulled = false; G.add(q); }; // une foule d'une seule voiture, pour que ses roues tournent pareil
       this.peinture.vertexColors = true; mettre(dedans.peinture, this.peinture).castShadow = true; this.roues = rouler(dedans.sombre, 1); un(this.roues.geo, pneus(mat('#ffffff', { vertexColors: true }), dedans.jante)); mettre(fusion(d.sombre), noir);
-      if (d.voile.length) mettre(fusion(d.voile), mat('#1b2024', { transparent: true, opacity: 0.4 })); // le montant devant les yeux : avec deux yeux, on voit au travers
       for (const [x, y, z, l, h] of d.miroirs) { const m = mettre(new THREE.PlaneGeometry(l, h), mat('#dfe8ee', { roughness: 0.08, metalness: 1, envMapIntensity: 1 })); m.position.set(x, y, z); m.rotation.y = Math.PI; }
       // Volant, incliné vers le pilote, avec son écran et ses mains
       const pied = new THREE.Group(), v = this.volant = new THREE.Group(); pied.position.set(...d.volant); pied.rotation.x = 0.3; pied.add(v); G.add(pied); this.pied = pied;
