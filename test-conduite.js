@@ -3,7 +3,7 @@ const S = require('./sim.js'), assert = require('assert');
 const DROITE = [[0, -300, 0], [0, -100, 0], [0, 100, 0], [0, 300, 0]];
 const lancer = (points, options, auto, conduire, depart) => { // une voiture seule, conduite par conduire(v)
   const p = S.creerPiste(points, 14, options.sauts, { ouvert: true, ...options }), m = new S.Monde(p, { ...S.AUTO, ...auto }, [{ ...S.cerveauNeuf(7, 8), humain: true }], { duree: 6 }), v = m.voitures[0];
-  if (depart) depart(v, p); while (!m.fini && !v.mort) { m.pas(conduire(v, m)); if (m.suivi) m.suivi(v); } return { v, p, m };
+  if (depart) depart(v, p, m); while (!m.fini && !v.mort) { m.pas(conduire(v, m)); if (m.suivi) m.suivi(v); } return { v, p, m };
 };
 // Dérapage : freiner une demi-seconde en tournant fait partir l'arrière peu à peu, puis l'angle se referme. Un freinage court, volant droit, trop lent ou hors de la route : rien.
 const PLAINE = { sauts: true, elements: [] }, virage = (vitesse, volant, derapage, frein = 0.2, sol = 0) => {
@@ -48,4 +48,9 @@ for (const sauts of [true, false]) for (const sol of [0, 2, 3]) {
   const d = []; const s = lancer(DROITE.map(q => [...q, 0, 0, 60]), mur, {}, v => { d.push(v.a); return [0, -1]; }, (v, p) => { const q = p.murs[0]; z0 = (q.z + q.z2) / 2; avancer(v, p, z0 + 15, 0); });
   assert(s.v.z > z0 && Math.abs(s.v.x) < 0.1 && s.v.v > -1, `le mur l'arrête (${s.v.x}, ${s.v.z})`); assert(d.every(a => Math.abs(a) < 0.01), 'le nez garde son sens contre le mur');
 }
+// Sol magnétique : il tourne au moins deux fois plus serré que la route, sans déraper ; il suit une grosse bosse à 324 km/h sans décoller ni dériver ; sur un mur à 90°, la voiture tient à l'arrêt.
+{ const M = S.SOLS.findIndex(q => q && q.aimant), tourne = (sol, frein) => { let a = 0, g = 0; lancer([-300, 0, 300, 600].map(z => [0, z, 0, sol, 0, 120]), PLAINE, {}, (v, m) => { if (m.t < 1) a = Math.abs(v.a); g = Math.max(g, Math.abs(v.glisse)); return [1, frein && m.t > 0.3 && m.t < 0.8 ? -1 : 0.5]; }, v => { v.v = 50; }); return [a, g]; }, [route] = tourne(0), [colle] = tourne(M), [, glisse] = tourne(M, true);
+  assert(colle > route * 2 && !glisse, `virage en 1 s : ${colle} rad, ${route} sur la route, dérapage ${glisse}`);
+  const bosse = sol => { let air = 0; const r = lancer([[0, 0, 0], [0, 100, 0], [0, 200, 0], [0, 250, 12], [0, 310, 6], [0, 370, 6], [0, 600, 6], [0, 900, 6]].map(q => [...q, sol]), { ...PLAINE, doux: true }, { vitesseMax: 90 }, v => { air += v.vol; return [0, v.z < 600 ? 1 : -1]; }, (v, p) => avancer(v, p, 60, 90)); return { air, x: Math.abs(r.v.x) }; }, b = bosse(M); assert(bosse(0).air > 50 && !b.air && b.x < 1, `bosse : ${b.air} pas en l'air, ${b.x} m de côté`);
+  const mur = lancer([-100, 0, 40, 200, 400].map((z, k) => [0, z, k > 1 ? 6 : 0, M, k > 1 ? 90 : 0]), { ...PLAINE, doux: true, bords: true }, {}, () => [0, 0], (v, p, m) => { const i = p.z.findIndex(z => z > 120); [v.x, v.y, v.z] = S.lieu(p, i, 0); Object.assign(v, { idx: i, v: 0 }); m.asseoir(v); }); assert(Math.abs(mur.v.nx) > 0.99 && !mur.v.vol && mur.v.y > 10, 'à l\'arrêt sur un mur magnétique'); }
 console.log('OK');

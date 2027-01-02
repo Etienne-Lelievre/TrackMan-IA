@@ -35,11 +35,12 @@ Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Les vi
 ```
 node test-sauvegarde.js     # l'export se relit à l'identique
 node test-editeur.js        # pièces, loopings, dévers, sols, turbos, blocs, murs, circuits ouverts, types de route, blocs cubiques
+node test-separateur.js    # séparateur, réunion de deux routes, routes creuses
 node test-circuits.js       # circuits tout faits et vrais circuits : virages, sauts et croisements
 node test-tours.js          # nombre de tours des IA
 node test-aide.js           # chaque point d'interrogation a son texte
 node test-turbo.js          # en Turbo, les résultats sont exactement ceux du calcul normal
-node test-conduite.js       # dérapage, marche arrière, glace, routes à plat, marches trop hautes
+node test-conduite.js       # dérapage, marche arrière, glace, sol magnétique, routes à plat, marches trop hautes
 node test-physique.js       # suspension, loopings, chocs, atterrissages, ponts, piliers, tunnels, décors, barrières, routes bombées, blocs cubiques
 node test-vol.js            # les IA sentent leur rotation en l'air et apprennent à freiner pour retomber à plat
 node test-obstacles.js      # obstacles d'équerre sur les routes en pente, penchées ou verticales, et chocs comptés pour la punition

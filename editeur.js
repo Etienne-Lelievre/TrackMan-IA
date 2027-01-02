@@ -189,14 +189,14 @@
     return { points: [...P.slice(0, k + 1), point(p.x[i], p.z[i], p.base[i], P[k][3] || 0, Math.round(p.angle[i]), largeurEn(p, i), genreEn(p, i)), ...P.slice(k + 1)], j: k + 1 };
   }
   // Change le sol entre deux morceaux de la route.
-  // sol au-delà de 10 : un genre de route (GENRES), et le sol reste ce qu'il était.
-  const GENRES = [[0, 0], [1, 0], [0, 1.2], [1, 1.2], [0, -2], [1, -2]];
+  // sol à partir de GENRE : un genre de route (GENRES), et le sol reste ce qu'il était. Les numéros d'avant sont ceux de SOLS (sim.js).
+  const GENRE = 20, GENRES = [[0, 0], [1, 0], [0, 1.2], [1, 1.2], [0, -2], [1, -2]];
   function peindreSol(p, P, i0, i1, sol) {
     const de = p.debut, a = p.fin; if (i0 > i1) [i0, i1] = [i1, i0];
     if (!p.ouvert && i1 - i0 > p.n / 2) return peindreSol(p, peindreSol(p, P, i1, a, sol, true), 0, i0, sol); // le trait passe par le départ
     i0 = borne(i0, de, a); i1 = borne(i1, de, a); const boucle = !p.ouvert && i1 >= p.n - 5, fin = boucle ? { points: P, j: P.length } : couper(p, P, i1), debut = couper(p, fin.points, i0), plus = debut.points.length - fin.points.length;
     const Q = debut.points.map(q => q.slice()), z = fin.j + plus; if (z <= debut.j) throw new Error('fais un trait plus long sur la route');
-    if (sol >= 10) { const [b, h] = GENRES[sol - 10]; for (let j = debut.j; j < z; j++) Q[j] = avecGenre(Q[j], [b, h]); if (!boucle && Q[z]) Q[z] = avecGenre(Q[z], [Q[z][6], h || Q[z][7]]); return Q; }
+    if (sol >= GENRE) { const [b, h] = GENRES[sol - GENRE]; for (let j = debut.j; j < z; j++) Q[j] = avecGenre(Q[j], [b, h]); if (!boucle && Q[z]) Q[z] = avecGenre(Q[z], [Q[z][6], h || Q[z][7]]); return Q; }
     for (let j = debut.j; j < z; j++) { while (Q[j].length < 4) Q[j].push(0); Q[j][3] = sol; if (sol === 1 && Q[j][8]) Q[j] = avecLooping(Q[j], 0); } return sol === 1 ? Q.filter((_, j) => j <= debut.j || j >= z) : Q; // rien ne tient dans un trou
   }
 
@@ -636,6 +636,6 @@
     return m;
   }
 
-  G.Editeur = { BRANCHE_E, amorces, amorcer, accrocher, joindre, suivreAmorce, touche, avecLooping, elanLooping, loopingDe, ecartLooping, reglerLooping, oterLooping, routeActive, etendueLot, bougerLot, extraireLot, poserLot, CUBES, PAS, FIN, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, porte, aimanter, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, CREUX, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
+  G.Editeur = { BRANCHE_E, amorces, amorcer, accrocher, joindre, suivreAmorce, touche, avecLooping, elanLooping, loopingDe, ecartLooping, reglerLooping, oterLooping, routeActive, etendueLot, bougerLot, extraireLot, poserLot, CUBES, PAS, FIN, MAX_CUBES, COTE, lireCubes, viserCube, placerCube, porte, aimanter, GENRE, GENRES, avecGenre, enGenre, BOSSE, MAX_POINTS, LIMITE, HAUT, DEVERS, CREUX, TAILLES, HAUTS, VITESSES, TOURNE, ENTIERES, ECART, PROFILS, lirePoints, lireElements, lieu, proche, recaler, ligne, virage, poser, poserSur, inserer, axe, viserBout, prolonger, couper, peindreSol, deposer, relief, forme, tourDe, composees, bloc, caler, copier, retourner, viser, lier, pisteLibre, lireLibres, reporter, activer, rentrer, sautDe, mesurerSaut, socle, bougerBord, viserSaut, elancer, sauter, angle180, fermer, capFinal, longueurPiece, transformer, inverser, departIci, tracer, sauts, elanMax, verifier, LIGNES, etoffer, rangerLignes, enchainer, verifierLiens, pret };
   if (typeof module !== 'undefined') module.exports = G.Editeur;
 })(typeof window !== 'undefined' ? window : globalThis);

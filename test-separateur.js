@@ -39,10 +39,15 @@ for (const genre of [[0, 0], [1, 0], [0, 1.2], [1, -2]]) for (const e of [26, -3
 { // un trou : pas de 2e route, et l'éditeur le dit
   const P = droite(8); P[3][3] = 1; const el = [...LIGNES(7), { t: 'branche', u: 4, e: 26, l: 70 }], p = S.creerPiste(P, 14, true, { ...O, elements: el }); assert.equal(p.branches.length, 0); assert(Ed.verifier(p, el, 216, 12).some(q => /séparateur/.test(q.texte)));
 }
+for (const pente of [0.1, 0.35]) for (const e of [26, -40]) for (const inv of [false, true]) { // en côte, pas de marche entre les deux routes
+  const p = S.creerPiste(droite(8, 40, q => [0, q[1], q[1] * pente, 0, 0, 0]), 14, true, { ...O, elements: [...LIGNES(7), { t: 'branche', u: 4, e, l: 70, inv }] }), [b] = p.branches; let vus = 0;
+  for (let i = b.depart; i < b.arrivee; i++) for (const t of [-7, -3.5, 0, 3.5, 7]) { const [x, y, z] = S.lieu(b, i, t); if (Math.abs(x) < 6.9) { vus++; pres(y, z * pente, 0.13, `côte à ${pente * 100} %, morceau ${i}, à ${t} m`); } } assert(vus > 40);
+}
 { // relecture, inversion, et la route accrochée qui suit
   const [q] = Ed.lireElements([{ t: 'branche', u: 2, e: 999, l: 5, inv: 1, x: 3 }]); assert.deepEqual(q, { t: 'branche', u: 2, inv: true, e: Ed.BRANCHE_E, l: 30 });
   const P = droite(8), el = [...LIGNES(7), { t: 'branche', u: 4, e: 26, l: 70 }], I = Ed.inverser(P, el, true), p = S.creerPiste(P, 14, true, { ...O, elements: el }), i = S.creerPiste(I.points, 14, true, { ...O, elements: I.elements }), a = Ed.amorces(p)[0], b = Ed.amorces(i)[0]; pres(a.x, b.x, 0.2, 'à l\'envers, le même bout'); pres(a.z, b.z, 2, 'à l\'envers, le même bout'); assert.equal(b.sens, -1);
   const F = Ed.amorcer(a, 14); assert.equal(Ed.amorces(p, [F.points[0]]).length, 0, 'un bout pris n\'a plus de +'); const G = Ed.suivreAmorce(F, a, { ...a, x: a.x + 5 }, []); pres(G.points[1][0] - F.points[1][0], 5, 0.11, 'elle suit'); assert.equal(Ed.suivreAmorce(F, { ...a, x: a.x + 9 }, a, []), F);
+  const loin = { x: a.x, z: a.z + 200, h: a.h }, T = Ed.joindre(F.points, [], 1, a.cap, { ...loin, cap: Math.PI }, 14), H = Ed.suivreAmorce({ ...F, points: T.points }, a, { ...a, x: a.x + 5 }, [loin]); pres(H.points[0][0] - a.x, 5, 0.11, 'tenue des deux côtés, elle s\'étire'); assert(Ed.touche(loin, H.points.at(-1), 0.3), 'et reste accrochée à l\'autre bout');
   const v = Ed.viser(F, null, p, [], 200, 200, [{ ...a, x: F.points[0][0] + 8 }]); assert(v.accroche && !v.inv);
   const c = JSON.parse(JSON.stringify(structuredClone(p).branches[0].fourche)); assert.equal(c.e, 26); // une piste part telle quelle vers un autre fil de calcul
 }
