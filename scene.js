@@ -314,44 +314,60 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       this.bouger(0, G); this.tunnels(p, G); this.decors(p, G);
       { const la = t => nu ? nu === 'cp' && p.poses.includes(t) : !p.manque.includes(t); if (p.ouvert && la('depart')) this.arche(p, G, p.depart, 'DÉPART', '#0f7a35', false); if (la(p.ouvert || p.poses.includes('arrivee') ? 'arrivee' : 'depart')) this.arche(p, G, p.ligneA ?? p.arrivee, 'ARRIVÉE', '#d42a22', true); } if (!nu || nu === 'cp') p.controles.slice(1).forEach((i, k) => this.arche(p, G, i, 'CHECKPOINT ' + (k + 1), '#1769c2', false));
     }
-    /* Les tunnels, tels que sim.js les a coupés. Une coupe : deux murs, deux coins à 45°, un plafond. La matière s'efface entre la caméra et la voiture suivie (voir vise). */
+    /* Les tunnels, tels que sim.js les a coupés : des blocs carrés, une travée tous les 4 m environ. La matière s'efface entre la caméra et la voiture suivie (voir vise). */
     tunnels(p, G) {
-      const M = {}, L = (nom, a, b, d, f, c) => { const m = M[nom] ||= { pos: [], col: [] }; m.pos.push(...a, ...b, ...d, ...b, ...f, ...d); for (let k = 0; k < 6; k++) m.col.push(c.r, c.g, c.b); };
+      const M = {}, t = Object.fromEntries(Object.entries({ noir: '#23292e', fond: '#14191d', vert: '#1c8a4e', vert2: '#146339', clair: BETON, gris: '#98a1a6', bleu: BLEU, blanc: '#f2f5f6', lampe: '#fff3cf', verre: '#a9dcf2', cyan: '#19e3ff', rose: '#ff2fb0', r0: '#7d7468', r1: '#8d8274', r2: '#6c6459', herbe: '#4c8a34', herbe2: '#57983c', bord: '#3f7a2c' }).map(([k, c]) => [k, coul(c)]));
+      const L = (nom, a, b, d, f, c) => { const m = M[nom] ||= { pos: [], col: [] }; m.pos.push(...a, ...b, ...d, ...b, ...f, ...d); for (let k = 0; k < 6; k++) m.col.push(c.r, c.g, c.b); };
       const lieu = (s, e, y) => [s.x - s.dz * e * s.ch, s.y - e * s.dev + y, s.z + s.dx * e * s.ch], avance = (s, d) => ({ ...s, x: s.x + s.dx * d, z: s.z + s.dz * d });
-      const coupe = (T, s, x, bas = -S.DALLE) => [[-s.B - x, bas], [-s.B - x, T.H - T.c + x * 0.4], [-s.B + T.c - x * 0.4, T.H + x], [s.B - T.c + x * 0.4, T.H + x], [s.B + x, T.H - T.c + x * 0.4], [s.B + x, bas]]; // x : à quelle distance du milieu du mur
-      const gaine = (nom, A, B, s, v, teinte) => { for (let k = 0; k < A.length - 1; k++) { const c = teinte(k); if (c) L(nom, lieu(s, ...A[k]), lieu(s, ...A[k + 1]), lieu(v, ...B[k]), lieu(v, ...B[k + 1]), c); } };
-      const cadre = (nom, T, s, x0, x1, long, c, pied) => { const a = avance(s, -long / 2), b = avance(s, long / 2), I = coupe(T, s, x0, pied), O = coupe(T, s, x1, pied); gaine(nom, I, I, a, b, () => c); gaine(nom, O, O, a, b, () => c); gaine(nom, I, O, a, a, () => c); gaine(nom, I, O, b, b, () => c); }; // un cadre autour de la route
-      const e = S.MUR.epais / 2, teinte = Object.fromEntries(Object.entries({ beton: BETON, sombre: '#7b858b', blanc: '#ffffff', bleu: BLEU, lampe: '#fff3cf', acier: '#dfe5e8', verre: '#a9dcf2', cyan: '#19e3ff', rose: '#ff2fb0', roche: '#7d7468', roche2: '#918675', herbe: '#5f8f3c' }).map(([k, c]) => [k, coul(c)])), t = teinte;
+      const entre = (s, v, f) => { const q = { ...s }; for (const k of ['x', 'y', 'z', 'dx', 'dz', 'dev', 'ch', 'B']) q[k] += (v[k] - s[k]) * f; return q; }; // la coupe à cette part du chemin de s à v
+      // Un bloc droit entre les coupes s et v. g(coupe) : ses deux écarts au milieu de la route ; y0, y1 : ses hauteurs, des nombres ou des fonctions de la coupe ; bouts : ses deux faces en travers, inutiles quand un autre le prolonge.
+      const bloc = (nom, s, v, g, y0, y1, c, bouts = true) => { const h = (y, q) => typeof y === 'function' ? y(q) : y, P = q => { const [a, b] = g(q), u = h(y0, q), w = h(y1, q); return [lieu(q, a, u), lieu(q, b, u), lieu(q, b, w), lieu(q, a, w)]; }, A = P(s), B = P(v); for (let k = 0; k < 4; k++) L(nom, A[k], A[(k + 1) % 4], B[k], B[(k + 1) % 4], c); if (bouts) for (const Q of [A, B]) L(nom, Q[0], Q[1], Q[3], Q[2], c); };
+      const cote = (c, a, b) => s => [c * (s.B + a), c * (s.B + b)], tout = a => s => [-s.B - a, s.B + a], e = S.MUR.epais / 2, bas = -S.DALLE, deux = f => { f(-1); f(1); }; // cote : compté depuis le milieu du mur, vers le dehors
+      const pan = (nom, s, v, c, x, y0, y1, q) => L(nom, lieu(s, c * (s.B + x), y0), lieu(s, c * (s.B + x), y1), lieu(v, c * (v.B + x), y0), lieu(v, c * (v.B + x), y1), q), plafond = (nom, s, v, y, q, x = 0) => L(nom, lieu(s, -s.B - x, y), lieu(s, s.B + x, y), lieu(v, -v.B - x, y), lieu(v, v.B + x, y), q);
+      const portique = (s, v, H, x0, x1, y0, y1, q, nom = 'dur', pied = bas) => { deux(c => bloc(nom, s, v, cote(c, x0, x1), pied, H + y1, q)); bloc(nom, s, v, tout(x0), H + y0, H + y1, q); }; // deux poteaux et une poutre
       for (const T of p.tunnels) for (const l of T.suites) {
-        if (T.t === 'anneaux') { const k = T.suites.indexOf(l); cadre('dur', T, l[0], 0.1, 0.35, 0.9, t.sombre, -0.4); cadre('neon', T, l[0], -0.12, 0.1, 0.6, k & 1 ? t.rose : t.cyan, -0.4); continue; }
-        const h = hasard(7 + T.k * 31), fin = l.length - 1, suit = j => { const q = l[j].voisin; return q && q.t === T.t && q.H === T.H; }; // suit : deux tunnels qui font tout le tour, sans portail entre eux
-        for (const j of [0, fin]) { const q = l[j].voisin, U = q && { H: q.H, c: q.H * S.TUNNELS[q.t].coin }; if (U && (U.H < T.H || U.H === T.H && U.c > T.c)) gaine('dur', coupe(T, l[j], 0), coupe(U, l[j], 0), l[j], l[j], () => t.beton); } // contre un tunnel plus bas, un mur ferme la marche entre les deux plafonds
-        if (T.t === 'verre') {
-          for (let j = 0; j < fin; j++) { const s = l[j], v = l[j + 1], g = (x, k) => coupe(T, x, 0)[k]; gaine('verre', coupe(T, s, 0, 1), coupe(T, v, 0, 1), s, v, () => t.verre); // un muret, du verre, et des rails d'acier aux angles
-            for (const c of [-1, 1]) { const P = (s, x, y) => lieu(s, c * (s.B + x), y); for (const x of [-e, e]) L('dur', P(s, x, -S.DALLE), P(s, x, 1), P(v, x, -S.DALLE), P(v, x, 1), t.beton); L('dur', P(s, -e, 1), P(s, e, 1), P(v, -e, 1), P(v, e, 1), t.bleu); }
-            for (const k of [1, 2, 3, 4]) { const [a, b] = g(s, k), [u, w] = g(v, k), r = 0.14; for (const [x, y] of [[r, 0], [0, r]]) L('dur', lieu(s, a - x, b - y), lieu(s, a + x, b + y), lieu(v, u - x, w - y), lieu(v, u + x, w + y), t.acier); } }
-          for (let j = 0; j <= fin; j += 2) cadre('dur', T, l[j], -0.15, 0.2, 0.35, t.acier, 0); if (fin & 1) cadre('dur', T, l[fin], -0.15, 0.2, 0.35, t.acier, 0);
-        } else {
-          const clair = [t.beton, t.sombre, t.sombre, t.sombre, t.beton], D = j => coupe(T, l[j], -e, -0.05);
-          for (let j = 0; j < fin; j++) { const s = l[j], v = l[j + 1], R = T.t === 'roche';
-            gaine('dedans', D(j), D(j + 1), s, v, k => R ? (k + j) & 1 ? t.roche : t.roche2 : clair[k]);
-            for (const c of [-1, 1]) { // une bande bleue le long des murs, et des lampes dans les coins, une travée sur deux
-              const P = (s, x, y) => lieu(s, c * (s.B - e - x), y); if (!R) L('dedans', P(s, 0.03, 1), P(s, 0.03, 1.7), P(v, 0.03, 1), P(v, 0.03, 1.7), t.bleu);
-              if (!(j & 1)) { const u = T.c * 0.3 + 0.1, w = T.c * 0.7 - 0.1, y = T.H - T.c; L('neon', P(s, u, y + u - 0.2), P(s, w, y + w - 0.2), P(v, u, y + u - 0.2), P(v, w, y + w - 0.2), t.lampe); } }
-            if (!R) gaine('dehors', coupe(T, s, e), coupe(T, v, e), s, v, () => t.beton); }
-          if (T.t === 'tunnel') { for (let j = 2; j < fin - 1; j += 3) cadre('dehors', T, l[j], e, e + 0.35, 0.8, t.sombre); for (const j of [0, fin]) { if (suit(j)) continue; cadre('dehors', T, l[j], -e, e + 0.7, 1.4, t.beton); cadre('dehors', T, avance(l[j], j ? 0.75 : -0.75), 0, e + 0.45, 0.12, t.bleu); } } // des nervures, et un portail à chaque bout
-          else { // la roche : chaque coupe est bosselée au hasard, l'herbe pousse là où c'est plat
-            const O = l.map((s, j) => { const [a, b] = s.roc, B = s.B, H = T.H, g = k => (h() - 0.3) * k, y = l.pied[j] - 0.3; return [[-B - a - h() * 0.4, y], [-B - a * 0.95 + g(0.5), H * 0.45 + g(1)], [-B - a * 0.6 + g(0.8), H * 0.95 + g(1.4)], [-B * 0.5 + g(2), H + 2.4 + g(1.6)], [B * 0.1 + g(3), H + 3.2 + g(2)], [B * 0.6 + g(1.5), H + 2.2 + g(1.6)], [B + b * 0.6 + g(0.8), H * 0.95 + g(1.4)], [B + b * 0.95 + g(0.5), H * 0.45 + g(1)], [B + b + h() * 0.4, y]]; });
-            for (let j = 0; j < fin; j++) gaine('roche', O[j], O[j + 1], l[j], l[j + 1], k => k > 1 && k < 6 ? t.herbe : (k + j) % 3 ? t.roche : t.roche2);
-            for (const j of [0, fin]) { if (suit(j)) continue; const c = coupe(T, l[j], -e, l.pied[j] - 0.3), I = [c[0], [c[0][0], T.H * 0.45], c[1], c[2], [0, T.H], c[3], c[4], [c[5][0], T.H * 0.45], c[5]]; gaine('roche', I, O[j], l[j], l[j], k => k & 1 ? t.roche : t.roche2); cadre('dur', T, l[j], -e - 0.05, e + 0.3, 1.1, t.beton); }
-          }
+        const H = T.H, fin = l.length - 1, h = hasard(7 + T.k * 31), suit = j => { const q = l[j].voisin; return q && q.t === T.t && q.H === H; }; // suit : deux tunnels qui font tout le tour, sans portail entre eux
+        if (T.t === 'anneaux') { // un cadre noir, un néon dedans, et un gros cube à chaque angle
+          const s = avance(l[0], -0.45), v = avance(l[0], 0.45), a = avance(l[0], -0.7), b = avance(l[0], 0.7), q = T.suites.indexOf(l) & 1 ? t.rose : t.cyan;
+          portique(s, v, H, 0.15, 0.5, 0.15, 0.5, t.noir, 'dur', -0.4); portique(avance(s, -0.08), avance(v, 0.08), H, -0.15, 0.2, -0.15, 0.2, q, 'neon', -0.4);
+          deux(c => { for (const [u, w, k] of [[-0.4, 1, t.blanc], [H - 1, H + 0.7, t.blanc]]) bloc('dur', a, b, cote(c, -0.25, 0.9), u, w, k); }); continue;
         }
+        for (const j of [0, fin]) { const q = l[j].voisin; if (q && q.H < H) bloc('dur', l[j], avance(l[j], j ? -0.1 : 0.1), tout(0), q.H, H, t.noir); } // contre un tunnel plus bas, un mur ferme la marche entre les deux plafonds
+        const portail = j => { if (suit(j)) return; const d = j ? -1 : 1, s = T.t === 'roche' && !l[j].voisin ? avance(l[j], -0.45 * d) : l[j], v = avance(l[j], 2 * d), f = avance(s, -0.12 * d); // un gros cadre carré : des cubes blancs aux angles, un liseré bleu et un néon en façade
+          deux(c => { bloc('dur', s, v, cote(c, -e - 0.1, 1.5), bas, H - 1.1, t.noir); bloc('dur', f, avance(v, 0.12 * d), cote(c, -e - 0.2, 1.7), H - 1.1, H + 0.6, t.blanc); bloc('dur', f, s, cote(c, 0.9, 1.5), bas, H - 1.1, t.bleu); bloc('neon', f, s, cote(c, 0.1, 0.4), 0.4, H - 1.5, t.lampe); });
+          const g = s => [-s.B + e + 0.2, s.B - e - 0.2]; bloc('dur', s, v, g, H - 0.6, H + 0.45, t.noir, true); bloc('dur', f, s, g, H + 0.05, H + 0.45, t.bleu); };
+        const dedans = (s, v, j, a, b) => { deux(c => { pan('dedans', s, v, c, -e, 0, H, j & 1 ? a : b); bloc('dedans', s, v, cote(c, -e - 0.12, -e), 0, 0.7, t.noir, false); bloc('dedans', s, v, cote(c, -e - 0.12, -e), H - 0.7, H, t.noir, false); if (j && !(j & 1)) bloc('dedans', avance(s, -0.3), avance(s, 0.3), cote(c, -e - 0.3, -e), 0, H, t.noir); });
+          plafond('dedans', s, v, H - 0.02, t.noir); if (j & 1) for (const x of [-0.5, 0.5]) bloc('neon', entre(s, v, 0.2), entre(s, v, 0.8), q => [q.B * x - 0.9, q.B * x + 0.9], H - 0.16, H - 0.03, t.lampe); }; // des panneaux, des nervures et des lampes carrées au plafond
+        if (T.t === 'verre') { // une cage carrée : des barres noires tous les 4 m, du verre entre elles
+          const m = Math.max(3, H * 0.5), haut = H + S.TOIT;
+          for (let j = 0; j < fin; j++) { const s = l[j], v = l[j + 1];
+            deux(c => { bloc('dur', s, v, cote(c, -e, e), bas, 0.9, t.noir, false); bloc('dur', s, v, cote(c, -e - 0.04, e + 0.04), 0.9, 1.15, t.blanc, false); pan('verre', s, v, c, 0, 1.15, H, t.verre); bloc('dur', s, v, cote(c, -0.12, 0.12), m - 0.12, m + 0.12, t.noir, false); bloc('dur', s, v, cote(c, -e, e + 0.05), H - 0.15, haut, t.noir, false); });
+            plafond('verre', s, v, haut - 0.1, t.verre); for (const x of [-1 / 3, 1 / 3]) bloc('dur', s, v, q => [q.B * x - 0.12, q.B * x + 0.12], haut - 0.24, haut, t.noir, false); }
+          for (let j = 1; j < fin; j++) portique(avance(l[j], -0.17), avance(l[j], 0.17), H, -0.17, 0.3, -0.02, S.TOIT + 0.04, t.noir);
+        } else if (T.t === 'tunnel') { // des travées de 8 m entre de grosses nervures noires : deux de panneaux verts, puis une en treillis, comme les tours
+          const haut = H + S.TOIT;
+          for (let j = 0; j < fin; j++) { const s = l[j], v = l[j + 1], m = entre(s, v, 0.5), treillis = (j >> 1) % 3 === 2; dedans(s, v, j, t.clair, t.gris);
+            plafond('dur', s, v, haut, j & 2 ? t.fond : t.noir, e);
+            deux(c => { bloc('dur', s, v, cote(c, 0, 0.55), bas, 0.8, t.noir, false); bloc('dur', s, v, cote(c, 0, 0.55), H - 0.9, haut + 0.01, t.noir, false);
+              if (!treillis) { pan('dur', s, m, c, e, 0.8, H - 0.9, t.vert); pan('dur', m, v, c, e, 0.8, H - 0.9, t.vert2); }
+              else { pan('dur', s, v, c, e, 0.8, H - 0.9, t.fond); const y = [0.8, H - 0.9], w = Math.min(0.5, H * 0.06), X = (y0, y1, x) => L('dur', lieu(s, c * (s.B + x), y0 - w), lieu(s, c * (s.B + x), y0 + w), lieu(v, c * (v.B + x), y1 - w), lieu(v, c * (v.B + x), y1 + w), t.gris); X(...y, 0.4); X(y[1], y[0], 0.43); } }); }
+          for (let j = 2; j < fin; j += 2) { const s = avance(l[j], -0.45), v = avance(l[j], 0.45); deux(c => bloc('dur', s, v, cote(c, 0, 0.85), bas, haut + 0.08, t.noir)); bloc('dur', s, v, tout(0), haut - 0.1, haut + 0.08, t.noir); }
+        } else { // un gros bloc de terrain : des cubes de roche plus ou moins sortis, et de l'herbe dessus qui déborde
+          const haut = H + S.BUTTE, N = Math.max(3, Math.round((haut - l.pied.reduce((a, y) => a + y, 0) / l.length) / 3.4)), O = l.map((s, j) => ({ ...s, pied: l.pied[j] - 0.3 })), y = k => q => q.pied + (haut - 0.9 - q.pied) * k / N, dehors = (c, a, b) => s => [c * (s.B + s.roc[(c + 1) / 2] + a), c * (s.B + s.roc[(c + 1) / 2] + b)], pierre = () => t['r' + (h() * 3 | 0)], C = Math.max(2, Math.round(l[0].B / 2)); // C : cases d'herbe en travers
+          for (let j = 0; j < fin; j++) { const s = O[j], v = O[j + 1]; dedans(s, v, j, t.r0, t.r1);
+            deux(c => { for (let k = 0; k < N; k++) bloc('dur', s, v, dehors(c, -0.6, (h() * 3 | 0) * 0.2), y(k), y(k + 1), pierre()); bloc('dur', s, v, dehors(c, -0.6, 0.55), haut - 0.9, haut - 0.03, t.bord); const m = entre(s, v, 0.5); bloc('dur', j & 1 ? s : m, j & 1 ? m : v, dehors(c, -0.6, 0.5), haut - 1.5 - h() * 0.7, haut - 0.9, t.bord); });
+            for (let k = 0; k < C; k++) { const X = (q, k) => { const a = q.B + q.roc[0] + 0.55, b = q.B + q.roc[1] + 0.55; return -a + (a + b) * k / C; }; L('dur', lieu(s, X(s, k), haut), lieu(s, X(s, k + 1), haut), lieu(v, X(v, k), haut), lieu(v, X(v, k + 1), haut), (k + (j >> 1)) & 1 ? t.herbe : t.herbe2); } }
+          for (const j of [0, fin]) { if (suit(j)) continue; const s = O[j], d = j ? -1 : 1, n = Math.round(s.B / 2), z = () => avance(s, -(h() * 3 | 0) * 0.15 * d), f = avance(s, 0.6 * d); // la façade, en cubes elle aussi
+            deux(c => { for (let k = 0; k < N; k++) bloc('dur', z(), f, q => [c * (q.B + e), c * (q.B + q.roc[(c + 1) / 2])], y(k), y(k + 1), pierre()); }); for (let k = 0; k < n; k++) bloc('dur', z(), f, q => [-q.B - e + (q.B + e) * 2 * k / n, -q.B - e + (q.B + e) * 2 * (k + 1) / n], H, haut - 0.9, pierre());
+            bloc('dur', avance(s, -0.5 * d), f, q => [-q.B - q.roc[0] - 0.55, q.B + q.roc[1] + 0.55], haut - 0.9, haut - 0.03, t.bord); }
+        }
+        for (const j of [0, fin]) portail(j);
       }
       for (const nom in M) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M[nom].pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(M[nom].col, 3)); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.matTunnel(nom)); m.castShadow = nom !== 'verre' && nom !== 'neon'; m.receiveShadow = nom !== 'neon'; G.add(m); }
     }
     matTunnel(nom) {
       const l = this._tunnel ||= {}; if (l[nom]) return l[nom]; const o = { vertexColors: true, side: THREE.DoubleSide };
-      const m = nom === 'neon' ? new THREE.MeshBasicMaterial({ ...o, toneMapped: false }) : nom === 'verre' ? new THREE.MeshStandardMaterial({ ...o, transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.08, envMapIntensity: 1.1 }) : new THREE.MeshStandardMaterial({ ...o, roughness: 0.85, envMapIntensity: nom === 'dedans' ? 0.55 : 0.35, flatShading: nom === 'roche' });
+      const m = nom === 'neon' ? new THREE.MeshBasicMaterial({ ...o, toneMapped: false }) : nom === 'verre' ? new THREE.MeshStandardMaterial({ ...o, transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.08, envMapIntensity: 1.1 }) : new THREE.MeshStandardMaterial({ ...o, roughness: 0.85, envMapIntensity: nom === 'dedans' ? 0.55 : 0.35 });
       // vise : xyz, ce que la caméra suit ; w, le rayon de la trouée en mètres (0 : aucune ; négatif : les tunnels disparaissent, pour peindre la route)
       return l[nom] = grain(m, 'tunnel-' + nom, 'if(vise.w<0.)discard;' + TROUEE + (nom === 'neon' || nom === 'verre' ? '' : 'diffuseColor.rgb*=.9+.16*bruit(vMonde.xz*.5+vMonde.y*.7);'), { vise: this.vise });
     }
