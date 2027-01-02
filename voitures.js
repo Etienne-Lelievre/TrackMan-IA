@@ -7,7 +7,7 @@
   const fin = (...l) => leger ? [] : l, hors = (...l) => bord ? [] : l, dedans = (...l) => bord ? l : []; // fin : un détail, absent du mode performance ; hors : ce qui boucherait la vue du pilote ; dedans : ce que lui seul voit
 
   /* ---------- Outils ---------- */
-  const W = '#ffffff', NOIR = '#15191d', CARB = '#22272d', VITRE = '#16242f', PHARE = '#f3f6ee', FEU = '#e01616', GRIS = '#8b9298', v = { k: -1 };
+  const W = '#ffffff', NOIR = '#15191d', CARB = '#22272d', VITRE = '#16242f', PHARE = '#f3f6ee', LED = '#8ff4ff', FEU = '#e01616', GRIS = '#8b9298', v = { k: -1 };
   const vol = t => t.reduce((s, [a, b, c]) => s + a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]), 0);
   const normale = ([a, b, c]) => { const u = b.map((q, i) => q - a[i]), v = c.map((q, i) => q - a[i]); return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
   const pleins = t => t.filter(q => Math.hypot(...normale(q)) > 1e-7), dehors = t => { t = pleins(t); return vol(t) < 0 ? t.map(([a, b, c]) => [a, c, b]) : t; };
@@ -44,9 +44,9 @@
     Z.sort((a, b) => b[0] - a[0]); for (const [cz, r] of arches) { const i = Z.findIndex(q => q[0] === cz + r), j = Z.findIndex(q => q[0] === cz - r); if (Z[i][1] !== bas) [Z[i], Z[i + 1]] = [Z[i + 1], Z[i]]; if (Z[j][1] === bas) [Z[j], Z[j + 1]] = [Z[j + 1], Z[j]]; }
     return coque(Z.map(([z, b]) => { const [, lb, lm, ym, le, ye, lc, yc] = lire(z), lx = b > bas + 0.2 ? lm : lb, y = Math.max(ym, b + 0.04); return [z, [[0, b], [lx, b], [lm, y], [le, Math.max(ye, y + 0.02)], [lc, yc], [0, yc + 0.01]]]; }), c);
   };
-  // Pièces -> une forme pour la carte graphique. Entre deux facettes presque dans le même plan (moins de 40°), la lumière est lissée.
-  const souder = (pieces, pli = 40) => { pieces = pieces.flat(9); const n = pieces.reduce((s, p) => s + p.t.length * 3, 0), A = { position: [3], normal: [3], color: [3], pneu: [1], jante: [3], pivot: [3] }, seuil = Math.cos(pli * Math.PI / 180), C = new THREE.Color(); for (const k in A) A[k] = new THREE.BufferAttribute(new Float32Array(n * A[k][0]), A[k][0]);
-    let i = 0; for (const p of pieces) { const N = p.t.map(normale), L = N.map(q => Math.hypot(...q)), carte = new Map(), cle = q => q.map(v => Math.round(v * 2000)).join(); p.t.forEach((t, f) => t.forEach(q => { const k = cle(q); carte.has(k) ? carte.get(k).push(f) : carte.set(k, [f]); })); C.set(p.c);
+  // Pièces -> une forme pour la carte graphique. Entre deux facettes presque dans le même plan (moins de pli degrés), la lumière est lissée. Les roues le sont toujours.
+  const souder = (pieces, pli = 40) => { pieces = pieces.flat(9); const n = pieces.reduce((s, p) => s + p.t.length * 3, 0), A = { position: [3], normal: [3], color: [3], pneu: [1], jante: [3], pivot: [3] }, C = new THREE.Color(); for (const k in A) A[k] = new THREE.BufferAttribute(new Float32Array(n * A[k][0]), A[k][0]);
+    let i = 0; for (const p of pieces) { const seuil = Math.cos((p.roue ? 40 : pli) * Math.PI / 180), N = p.t.map(normale), L = N.map(q => Math.hypot(...q)), carte = new Map(), cle = q => q.map(v => Math.round(v * 2000)).join(); p.t.forEach((t, f) => t.forEach(q => { const k = cle(q); carte.has(k) ? carte.get(k).push(f) : carte.set(k, [f]); })); C.set(p.c);
       p.t.forEach((t, f) => t.forEach(q => { const s = [0, 0, 0]; for (const g of carte.get(cle(q))) if ((N[f][0] * N[g][0] + N[f][1] * N[g][1] + N[f][2] * N[g][2]) / (L[f] * L[g]) > seuil) for (let a = 0; a < 3; a++) s[a] += N[g][a]; const l = Math.hypot(...s) || 1;
         A.position.setXYZ(i, ...q); A.normal.setXYZ(i, s[0] / l, s[1] / l, s[2] / l); A.color.setXYZ(i, C.r, C.g, C.b); const R = p.roue; A.pneu.setX(i, R ? 1 : 0); A.jante.setXYZ(i, R ? (q[2] - R[1]) / R[2] : 0, R ? (q[1] - R[3]) / R[2] : 0, p.k || 0); if (R) A.pivot.setXYZ(i, R[0], R[1], R[2]); i++; })); }
     // Un point commun à plusieurs triangles n'est gardé, et calculé, qu'une fois
@@ -54,15 +54,48 @@
     for (const [nom, a] of B) { const t = new Float32Array(garde.length * a.itemSize); garde.forEach((k, j) => t.set(a.array.subarray(k * a.itemSize, (k + 1) * a.itemSize), j * a.itemSize)); g.setAttribute(nom, new THREE.BufferAttribute(t, a.itemSize)); } g.setIndex(index); return g; };
 
   /* ---------- Modèles ---------- */
-  // P : la carrosserie, qui prend la couleur du classement (pas de blanc dans une bande : il brouillerait les couleurs de la foule) ; S : ce qui garde sa couleur. jante : [branches, rayon, demi-largeur d'une branche, liseré du pneu (0 aucun, 1 jaune, 2 blanc)], en parts du rayon de la roue.
+  // P : la carrosserie, qui prend la couleur du classement (pas de blanc dans une bande : il brouillerait les couleurs de la foule) ; S : ce qui garde sa couleur. jante : [branches, rayon, demi-largeur d'une branche, liseré du pneu (0 aucun, 1 jaune, 2 blanc)], en parts du rayon de la roue. pli : 1 pour des facettes franches (voir souder).
   const roues = (r, l, x, z, r2, l2, x2, z2, cachee) => [roue(r, l, x, z, cachee), roue(r, l, -x, z, cachee), roue(r2, l2, x2, z2, cachee), roue(r2, l2, -x2, z2, cachee)];
   // Cabine ou caisse aux arêtes cassées : coupes [z, demi-largeur, bas, haut, demi-largeur du haut]
   const cab = (l, c, e = 0.08, o) => coque(l.map(([z, w, b, h, t = w - 0.04]) => [z, [[0, b], [w - e / 2, b], [w, b + e], [t, h - e], [t - e, h], [0, h]]]), c, o);
   const garde = (x, l, z, r, y, c, N = leger ? 3 : 5) => { const P = (k, q) => { const t = 0.3 + 2.54 * k / N; return [z + Math.cos(t) * q, y + Math.sin(t) * q]; }, c4 = k => { const a = P(k, r), b = P(k, r + 0.05); return [[x - l / 2, a[1], a[0]], [x + l / 2, a[1], a[0]], [x + l / 2, b[1], b[0]], [x - l / 2, b[1], b[0]]]; }, t = [];
     for (let k = 0; k < N; k++) { const A = c4(k), B = c4(k + 1); for (let j = 0; j < 4; j++) { const e = (j + 1) % 4; t.push([A[j], A[e], B[j]], [A[e], B[e], B[j]]); } } return { t: dehors(t), c }; }; // garde-boue
 
+  // Outils des deux formules façon jeu de course (formule et retro)
+  const quad = (x0, x1, b0, b1, h1, h0) => [[x0, b0], [x1, b1], [x1, h1], [x0, h0]];
+  const sec = (...q) => [0, 2, 4, 6].map(i => [q[i], q[i + 1]]), creux = (...q) => sec(...q.slice(0, 7), bord ? 0.55 : q[7]); // coupe à huit pans : bas, flanc, épaule, dessus ; creux : le dessus est ouvert, vu de dedans
+  const sol = (l, b, h) => peau(l.map(([z, w]) => [z, [[-w, b], [w, b], [w, h], [-w, h]]]), CARB); // le plancher, qui dépasse sous la caisse
+  const bras = x => [[0.36, 1.85, 0.34, 1.64], [0.36, 1.25, 0.34, 1.56], ...fin([0.5, 1.75, 0.52, 1.62], [0.52, 1.3, 0.52, 1.58])].map(([y, z, Y, Z]) => tube([x, y, z], [0.84, Y, Z], 0.03, CARB, leger ? 3 : 4)); // suspension avant
+  const aile = (x, l, z, r, y, a, b) => { const N = leger ? 3 : 4, P = (k, q) => { const t = a + (b - a) * k / N; return [z + Math.cos(t) * q, y + Math.sin(t) * q]; }; return peau(Array.from({ length: N + 1 }, (_, k) => { const [z1, y1] = P(k, r), [, y2] = P(k, r + 0.05); return [z1, [[x - l / 2, y1], [x + l / 2, y1], [x + l / 2, y2], [x - l / 2, y2]]]; }), W); }; // garde-boue fermé, de l'angle a à l'angle b
+  const ecran = (x0, x1, y0, y1, z, c) => ({ t: [[[x0, y0, z], [x0, y1, z], [x1, y1, z]], [[x0, y0, z], [x1, y1, z], [x1, y0, z]]], c }); // un rectangle tourné vers l'arrière
+  const SEGMENTS = { a: [0, 1, 1, 1], d: [0, 0, 1, 0], f: [1, 0.5, 1, 1], e: [1, 0, 1, 0.5], b: [0, 0.5, 0, 1], c: [0, 0, 0, 0.5] }, chiffre = (l, x, y, L, H, z) => [...l].map(k => { const e = L * 0.22, [a, b, c, d] = SEGMENTS[k]; return ecran(x + a * L - e / 2, x + c * L + e / 2, y + b * H - e / 2, y + d * H + e / 2, z, LED); }); // chiffre lumineux en bâtons ; vue de dos, x+ est à gauche
+
   const MODELES = {
-    formule: { cotes: 14, jante: [5, 0.64, 0.08, 1], P: () => [boite(0.95, 0.5, 2.5, 0, 0.5, -0.55, 0.85, 0.8), boite(0.8, 0.42, 2, 0, 0.48, 1.65, 0.4), boite(0.55, 0.55, 1.1, 0, 0.95, -1.05, 0.7, 0.5), paire(boite(0.6, 0.4, 1.7, 0.72, 0.42, -0.5, 0.7)),
+    // La Formule 1 de base : dessus en cape très large, pilote reculé, arrière coupé net avec son numéro
+    formule: { pli: 1, cotes: 14, jante: [5, 0.66, 0.15, 2], P: () => [
+      coque([[2.0, sec(0.1, 0.36, 0.17, 0.42, 0.15, 0.5, 0.08, 0.53)], ...fin([1.5, sec(0.15, 0.3, 0.23, 0.44, 0.2, 0.58, 0.11, 0.64)]), [0.75, sec(0.24, 0.25, 0.34, 0.46, 0.3, 0.68, 0.17, 0.79)], [0.1, creux(0.34, 0.22, 0.44, 0.5, 0.42, 0.8, 0.24, 0.95)], [-0.7, creux(0.4, 0.22, 0.5, 0.5, 0.48, 0.86, 0.26, 1.03)], ...fin([-1.35, sec(0.4, 0.28, 0.56, 0.56, 0.5, 0.86, 0.27, 0.97)]), [-2.1, sec(0.45, 0.44, 0.64, 0.58, 0.62, 0.8, 0.32, 0.85)]], W),
+      paire(peau([[0.85, quad(0.24, 0.33, 0.6, 0.52, 0.56, 0.72)], [0.22, quad(0.3, 0.88, 0.7, 0.67, 0.73, 0.85)], [-0.2, quad(0.3, 1.0, 0.66, 0.62, 0.73, 0.92)], [-0.75, quad(0.3, 0.98, 0.66, 0.5, 0.7, 0.95)], [-1.35, quad(0.3, 0.66, 0.66, 0.54, 0.74, 0.92)], [-2.1, quad(0.3, 0.65, 0.5, 0.52, 0.74, 0.83)]], W)), // la cape
+      paire(peau([[-0.02, quad(0.4, 0.94, 0.22, 0.24, 0.66, 0.7)], [-0.75, quad(0.4, 0.95, 0.22, 0.24, 0.58, 0.62)], [-1.35, quad(0.4, 0.62, 0.28, 0.3, 0.58, 0.62)]], W)), // le bas du ponton
+      peau([[2.26, [[-0.5, 0.17], [0.5, 0.17], [0.5, 0.21], [-0.5, 0.21]]], [1.98, [[-0.62, 0.19], [0.62, 0.19], [0.62, 0.24], [-0.62, 0.24]]]], W), paire(peau([[2.24, quad(0.5, 0.54, 0.17, 0.17, 0.24, 0.24)], [1.94, quad(0.62, 0.66, 0.19, 0.19, 0.36, 0.36)]], W)),
+      peau([[-1.9, [[-0.52, 1.08], [0.52, 1.08], [0.52, 1.12], [-0.52, 1.12]]], [-2.3, [[-0.56, 1.14], [0.56, 1.14], [0.56, 1.19], [-0.56, 1.19]]]], W), paire(peau([[-1.9, quad(0.52, 0.78, 1.08, 0.98, 1.02, 1.12)], [-2.3, quad(0.56, 0.84, 1.14, 1.02, 1.07, 1.19)]], W))],
+    S: () => [roues(0.42, 0.44, 0.97, 1.6, 0.45, 0.52, 0.95, -1.6), sol([[1.0, 0.2], [0.5, 0.58], [0.1, 1.0], [-0.7, 1.03], [-1.2, 0.72], [-2.1, 0.5]], 0.19, 0.24),
+      paire(peau([[0.0, quad(0.45, 0.88, 0.29, 0.31, 0.62, 0.68)], [-0.1, quad(0.45, 0.88, 0.29, 0.31, 0.62, 0.66)]], NOIR), bras(0.2), tube([0.28, 0.84, -1.95], [0.3, 1.11, -2.08], 0.03, CARB, 4), fin(tube([0.42, 0.46, -1.4], [0.8, 0.45, -1.6], 0.05, CARB, 4), tube([0.1, 0.38, 1.9], [0.14, 0.22, 2.06], 0.03, CARB, 4))),
+      hors(coque([[0.49, sec(0.05, 0.76, 0.08, 0.81, 0.07, 0.85, 0.04, 0.87)], [0.01, sec(0.23, 0.76, 0.28, 0.86, 0.25, 0.96, 0.15, 0.995)], [-0.75, sec(0.26, 0.76, 0.31, 0.91, 0.28, 1.04, 0.18, 1.075)], [-1.25, sec(0.1, 0.76, 0.13, 0.86, 0.12, 0.94, 0.07, 0.97)]], NOIR), boule(0.18, 0, 1.06, -0.42, '#4a525a', 8, 6), fin(bloc(-0.22, 0.18, 1.03, 1.11, -0.32, 0.3, 1.03, 1.14, VITRE, 0, 1, v))), // tour du cockpit et casque
+      fin(paire(peau([[0.03, quad(0.5, 0.84, 0.44, 0.45, 0.47, 0.48)], [-0.05, quad(0.5, 0.84, 0.44, 0.45, 0.47, 0.48)]], GRIS), peau([[0.5, quad(0.55, 0.6, 0.195, 0.195, 0.235, 0.235)], [0.1, quad(0.99, 1.03, 0.195, 0.195, 0.235, 0.235)], [-0.7, quad(1.02, 1.06, 0.195, 0.195, 0.235, 0.235)]], LED))),
+      bloc(-2.0, 1, 0.49, 0.77, -2.12, 1, 0.49, 0.77, NOIR), fin(chiffre('abcdef', 0.05, 0.553, 0.1, 0.154, -2.13), chiffre('bc', -0.12, 0.553, 0.1, 0.154, -2.13)), paire(ecran(0.415, 0.465, 0.52, 0.74, -2.135, FEU), ecran(0.22, 0.44, 0.7, 0.74, -2.135, FEU)), bloc(-1.85, 1.1, 0.17, 0.3, -2.22, 1.2, 0.28, 0.33, CARB)] },
+    // La même en rétro : nez plongeant, garde-boue, pontons carrés, arceau
+    retro: { pli: 1, cotes: 14, jante: [5, 0.66, 0.11, 0], P: () => [
+      coque([[2.28, sec(0.14, 0.22, 0.23, 0.26, 0.2, 0.32, 0.1, 0.35)], [2.0, sec(0.24, 0.18, 0.35, 0.29, 0.31, 0.46, 0.16, 0.54)], ...fin([1.3, sec(0.25, 0.19, 0.37, 0.38, 0.33, 0.64, 0.18, 0.75)]), [0.5, sec(0.26, 0.18, 0.38, 0.42, 0.36, 0.72, 0.22, 0.87)], [0.1, creux(0.3, 0.18, 0.42, 0.44, 0.4, 0.74, 0.3, 0.88)], [-0.62, creux(0.3, 0.18, 0.44, 0.46, 0.42, 0.74, 0.32, 0.86)]], W),
+      coque([[-0.6, sec(0.3, 0.2, 0.42, 0.5, 0.34, 0.88, 0.2, 1.16)], ...fin([-1.2, sec(0.28, 0.24, 0.38, 0.5, 0.3, 0.84, 0.16, 1.05)]), [-2.1, sec(0.18, 0.34, 0.24, 0.48, 0.2, 0.62, 0.1, 0.74)]], W),
+      paire(peau([[0.42, [[0.36, 0.32], [0.84, 0.24], [0.9, 0.6], [0.36, 0.7]]], [-0.5, [[0.36, 0.2], [0.8, 0.22], [0.94, 0.58], [0.38, 0.76]]], [-1.25, [[0.3, 0.24], [0.5, 0.26], [0.66, 0.54], [0.34, 0.78]]], [-1.9, [[0.18, 0.36], [0.28, 0.36], [0.34, 0.5], [0.2, 0.66]]]], W)),
+      paire(peau([[2.05, quad(0.2, 0.46, 0.18, 0.15, 0.19, 0.3)], [1.7, quad(0.24, 0.56, 0.2, 0.17, 0.22, 0.36)]], W), aile(0.96, 0.42, 1.6, 0.445, 0.41, 0.75, 2.35), aile(0.95, 0.5, -1.6, 0.475, 0.44, 0.95, 2.5)),
+      peau([[-1.95, [[-0.5, 1.15], [0.5, 1.15], [0.5, 1.19], [-0.5, 1.19]]], [-2.42, [[-0.5, 1.23], [0.5, 1.23], [0.5, 1.28], [-0.5, 1.28]]]], W), paire(peau([[-1.95, quad(0.5, 0.74, 1.15, 1.04, 1.08, 1.19)], [-2.42, quad(0.5, 0.8, 1.23, 1.06, 1.1, 1.28)]], W))],
+    S: () => [roues(0.42, 0.4, 0.96, 1.6, 0.45, 0.48, 0.95, -1.6), sol([[1.0, 0.24], [0.3, 0.6], [-0.6, 0.66], [-1.4, 0.4], [-2.1, 0.26]], 0.14, 0.2),
+      paire(peau([[0.435, [[0.43, 0.35], [0.79, 0.29], [0.84, 0.56], [0.43, 0.63]]], [0.38, [[0.43, 0.35], [0.79, 0.29], [0.84, 0.56], [0.43, 0.63]]]], NOIR), bras(0.28), fin(tube([0.24, 0.5, -1.5], [0.78, 0.45, -1.6], 0.055, CARB, 4)), tube([0.16, 0.7, -1.95], [0.3, 1.18, -2.15], 0.035, CARB, 4), ...(leger && !bord ? [] : [tube([0.3, 0.8, 0.5], [0.5, 0.96, 0.42], 0.018, CARB, 4), bloc(0.46, 0.15, 0.93, 1.02, 0.38, 0.17, 0.93, 1.03, CARB, 0.55)])),
+      hors(bloc(0.02, 0.54, 0.84, 0.9, -0.6, 0.56, 0.82, 0.88, NOIR), boule(0.21, 0, 1.02, -0.3, NOIR, 9, 7), peau([[0.3, quad(-0.26, 0.26, 0.85, 0.85, 0.89, 0.89)], [0.06, quad(-0.3, 0.3, 0.85, 0.85, 1.0, 1.0)]], VITRE, v)), [[0.24, 0.84, -0.6], [0.2, 1.24, -0.64], [-0.2, 1.24, -0.64], [-0.24, 0.84, -0.6]].map((q, i, l) => i ? tube(l[i - 1], q, 0.045, CARB, 4) : []),
+      bloc(-2.05, 0.36, 0.36, 0.6, -2.16, 0.36, 0.36, 0.58, CARB), ecran(-0.13, 0.13, 0.43, 0.52, -2.165, FEU), fin(paire(tube([0.2, 0.3, -1.95], [0.2, 0.31, -2.25], 0.055, GRIS, 6, 0.06, true)))] },
+    // La première Formule 1 du jeu
+    origine: { cotes: 14, jante: [5, 0.64, 0.08, 1], P: () => [boite(0.95, 0.5, 2.5, 0, 0.5, -0.55, 0.85, 0.8), boite(0.8, 0.42, 2, 0, 0.48, 1.65, 0.4), boite(0.55, 0.55, 1.1, 0, 0.95, -1.05, 0.7, 0.5), paire(boite(0.6, 0.4, 1.7, 0.72, 0.42, -0.5, 0.7)),
       boite(2, 0.08, 0.5, 0, 0.25, 2.55), boite(1.6, 0.08, 0.5, 0, 1.12, -2.25), paire(boite(0.07, 0.6, 0.6, 0.8, 0.9, -2.25)), dedans(paire(boite(0.1, 0.16, 1.15, 0.4, 0.78, 0.05, 0.9), boite(0.2, 0.11, 0.07, 0.66, 0.87, 0.55)), boite(0.72, 0.14, 0.3, 0, 0.72, 0.72, 0.8))],
     S: () => [roues(0.38, 0.42, 0.95, 1.6, 0.42, 0.52, 0.95, -1.6), hors(boule(0.24, 0, 0.98, -0.2, NOIR, 10, 8)), boite(1.7, 0.08, 0.1, 0, 0.42, 1.6, 1, 1, NOIR), boite(1.7, 0.08, 0.1, 0, 0.45, -1.6, 1, 1, NOIR)] },
 
@@ -84,6 +117,6 @@
   };
   function toit(l) { return coque(l.map(([z, w, y]) => [z, [[0, y - 0.03], [w, y - 0.03], [w * 0.96, y + 0.02], [0, y + 0.05]]]), W); }
   // allege : pour le mode performance ; aBord : ce que voit le pilote, sans vitres ni pilote
-  function construire(nom, allege = false, aBord = false) { const d = MODELES[nom]; leger = allege; bord = aBord; cotes = leger ? 10 : d.cotes || 18; return { poste: nom, jante: d.jante, peinture: souder(d.P()), sombre: souder(d.S()) }; }
+  function construire(nom, allege = false, aBord = false) { const d = MODELES[nom]; leger = allege; bord = aBord; cotes = leger ? 10 : d.cotes || 18; return { poste: nom, jante: d.jante, peinture: souder(d.P(), d.pli), sombre: souder(d.S(), d.pli) }; }
   window.Voitures = { noms: Object.keys(MODELES), construire };
 })();

@@ -119,10 +119,14 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), d.clone().normalize()))); g.translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2); return g;
   };
   const gantRond = (a, b, c, x, y, z) => { const g = new THREE.SphereGeometry(1, 14, 10); g.scale(a, b, c); g.translate(x, y, z); return g; };
-  // oeil : la tête du pilote ; volant : son centre ; sombre : ce qui entoure le pilote, en plus du modèle vu de dedans (voitures.js).
+  // plat : volant de course, avec l'écran dessus ; oeil : la tête du pilote ; volant : son centre ; sombre : ce qui entoure le pilote, en plus du modèle vu de dedans (voitures.js).
   // Un modèle importé prend le poste de la GT : on ne sait pas où est le siège dans un .glb.
   const POSTES = {
-    formule: () => ({ oeil: [0, 1.1, -0.2], volant: [0, 0.87, 0.36],
+    formule: () => ({ plat: true, oeil: [0, 1.15, -0.45], volant: [0, 0.92, 0.1],
+      sombre: [boite(0.62, 0.03, 1.1, 0, 0.74, -0.2), boite(0.5, 0.1, 0.3, 0, 0.8, 0.42, 0.8)], miroirs: [] }),
+    retro: () => ({ plat: true, oeil: [0, 1.13, -0.3], volant: [0, 0.89, 0.24],
+      sombre: [boite(0.72, 0.03, 1.1, 0, 0.71, -0.1), boite(0.56, 0.1, 0.25, 0, 0.83, 0.5, 0.8)], miroirs: [[0.55, 0.98, 0.372, 0.14, 0.075], [-0.55, 0.98, 0.372, 0.14, 0.075]] }),
+    origine: () => ({ plat: true, oeil: [0, 1.1, -0.2], volant: [0, 0.87, 0.36],
       sombre: [boite(0.72, 0.03, 1.2, 0, 0.725, 0), barre([0.42, 0.8, 0.5], [0.6, 0.86, 0.55], 0.012), barre([-0.42, 0.8, 0.5], [-0.6, 0.86, 0.55], 0.012),
         ...[1, -1].flatMap(s => [barre([s * 0.25, 0.6, 1.3], [s * 0.8, 0.46, 1.58], 0.018), barre([s * 0.2, 0.6, 1.75], [s * 0.8, 0.46, 1.62], 0.018)])],
       miroirs: [[0.66, 0.87, 0.51, 0.17, 0.08], [-0.66, 0.87, 0.51, 0.17, 0.08]] }),
@@ -142,7 +146,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       for (const [x, y, z, l, h] of d.miroirs) { const m = mettre(new THREE.PlaneGeometry(l, h), mat('#dfe8ee', { roughness: 0.08, metalness: 1, envMapIntensity: 1 })); m.position.set(x, y, z); m.rotation.y = Math.PI; }
       // Volant, incliné vers le pilote, avec son écran et ses mains
       const pied = new THREE.Group(), v = this.volant = new THREE.Group(); pied.position.set(...d.volant); pied.rotation.x = 0.3; pied.add(v); G.add(pied); this.pied = pied;
-      const plat = nom === 'formule', R = this.R = plat ? 0.14 : nom === 'camion' ? 0.2 : 0.17;
+      const plat = d.plat, R = this.R = plat ? 0.14 : nom === 'camion' ? 0.2 : 0.17;
       mettre(fusion(plat ? [boite(0.24, 0.13, 0.03, 0, 0, 0), barre([R, -0.06, 0], [R, 0.07, 0], 0.017), barre([-R, -0.06, 0], [-R, 0.07, 0], 0.017), barre([-R, 0.066, 0], [R, 0.066, 0], 0.013), barre([-R, -0.06, 0], [R, -0.06, 0], 0.013)]
         : [new THREE.TorusGeometry(R, 0.016, 10, 40), boite(R * 2, 0.035, 0.015, 0, 0, 0), boite(0.035, R, 0.015, 0, -R / 2, 0), boite(0.09, 0.08, 0.03, 0, 0, 0)]), noir, v);
       const c = this.toile = document.createElement('canvas'); c.width = 256; c.height = 128; this.image = image(c);

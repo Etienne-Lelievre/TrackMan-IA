@@ -1406,7 +1406,7 @@ function mettreModele(n) {
   if (n === 'import' ? !importe : !Object.hasOwn(Vue3D.MODELES, n)) n = 'formule';
   const g = n === 'import' ? Vue3D.ajuster({ pe: importe.pe.map(q => q.clone()), so: importe.so.map(q => q.clone()) }, E.quarts) : Vue3D.MODELES[n](); E.modele = n; scene.modele(g); $('bTourner').hidden = n !== 'import';
   if (g.triangles) $('infoModele').textContent = g.triangles > 6000 ? `Modèle de ${nb(g.triangles)} triangles : c'est lourd pour une foule. Réduis le nombre de voitures si ça rame.` : `Modèle de ${nb(g.triangles)} triangles, prêt.`;
-  $('modeles').replaceChildren(...[['formule', 'Formule'], ['gt', 'GT'], ['camion', 'Camion'], ...(importe ? [['import', 'Mon modèle']] : [])].map(([k, t]) => { const b = el('button', { textContent: t, onclick: () => mettreModele(k) }); b.setAttribute('aria-pressed', k === n); return b; })); sauver();
+  $('modeles').replaceChildren(...[['formule', 'Formule'], ['retro', 'Formule rétro'], ['origine', 'Formule d\'origine'], ['gt', 'GT'], ['camion', 'Camion'], ...(importe ? [['import', 'Mon modèle']] : [])].map(([k, t]) => { const b = el('button', { textContent: t, onclick: () => mettreModele(k) }); b.setAttribute('aria-pressed', k === n); return b; })); sauver();
 }
 $('fGlb').onchange = async e => {
   const f = e.target.files[0]; if (!f) return; $('infoModele').textContent = 'Lecture du modèle…';
