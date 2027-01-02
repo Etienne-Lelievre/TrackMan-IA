@@ -3,7 +3,7 @@
 'use strict';
 (function (G) {
   const S = G.Sim || require('./sim.js'), Ed = G.Editeur || require('./editeur.js');
-  const TERRE = 2, GLACE = 3, BOUE = 4, SABLE = 6, NEIGE = 7, PLASTIQUE = 8, BOIS = 9, GAUCHE = -1;
+  const TERRE = 2, GLACE = 3, BOUE = 4, SABLE = 6, NEIGE = 7, PLASTIQUE = 8, BOIS = 9, AIMANT = 10, GAUCHE = -1;
 
   // La route en construction. Chaque méthode ajoute une pièce, ou change la dernière : son sol, sa largeur, ce qui est posé dessus.
   function route(P) {
@@ -20,7 +20,7 @@
       bascule: sens => r.profil([[10, 0], [20, 0, 0, -1.5 * sens], [55, 0, 0, -7 * sens], [90, 0, 1, -14 * sens], [95, -13.3, 0, 0, 45 * sens, 16], [150, -13.3, 0, 0, 45 * sens, 16], [200, -10.4, 0, 0, 22 * sens, 16], [250, -10]]).fond(8), // un quart de tour, pour se poser sur une route penchée juste à côté, plus bas
       penche: (devers, trou = 40) => r.profil([[40, 2], [70, 5, 0, 0, devers], [90, 9, 1, 0, devers], [90 + trou, 8, 0, 0, devers], [125 + trou, 4, 0, 0, devers], [165 + trou, 0]]), // en l'air elle garde l'inclinaison du décollage : la réception est penchée pareil
       piece: (nom, o, sens = 1) => suite(P => Ed.composees[nom](P, o, sens)),
-      sol: n => { P = P.map((q, i) => i < de || i === P.length - 1 || q[3] === 1 ? q : [...q.slice(0, 3), n, q[4] || 0, q[5] || 0]); return r; },
+      sol: n => { P = P.map((q, i) => i < de || i === P.length - 1 || q[3] === 1 ? q : [...q.slice(0, 3), n, q[4] || 0, q[5] || 0, ...q.slice(6)]); return r; },
       large: l => { P = P.map((q, i) => i <= de ? q : [...q.slice(0, 3), q[3] || 0, q[4] || 0, l]); return r; },
       genre: (barrieres, bosse = 0) => { P = P.map((q, i) => i < P.length - 1 ? q : Ed.avecGenre(q, [barrieres, bosse])); return r; }, // à partir d'ici, et pour la suite
       pose: (t, f = 0.5, o = {}) => { const [l] = Ed.TAILLES[t]; elements.push({ t, u: +(de + f * (P.length - 1 - de)).toFixed(2), e: 0, l, ...(Ed.HAUTS[t] ? { h: Ed.HAUTS[t][0] } : {}), ...(Ed.VITESSES[t] ? { v: Ed.VITESSES[t][0] } : {}), ...o }); return r; }, // f : où sur la dernière pièce, de 0 à 1 ; o.e : écart à droite du milieu
@@ -89,6 +89,18 @@
       circuit("Station d'hiver", r => r.droite(50).droite(120, 22).virage(90, 60).cp().virage(-120, 60, { montee: -7, devers: 20 }).sol(NEIGE).droite(70, -5).sol(NEIGE).virage(150, 60, { montee: -6, devers: 20 }).sol(NEIGE).cp().droite(60, -4).sol(NEIGE).droite(50).sol(GLACE).droite(60), { largeur: 20, ouvert: true }),
       circuit('Désert', r => r.droite(90).pose('turbo').virage(100, 80).sol(SABLE).relief('vagues', { hauteur: 2, nombre: 3 }).cp().virage(-70, 70).sol(SABLE).droite(70).pose('turbo').virage(150, 70).sol(SABLE).droite(100).cp().virage(-50, 80).sol(SABLE).relief('bosse', { hauteur: 4, longueur: 80 }).sol(SABLE), { largeur: 20 }),
       circuit('Piste en plastique', r => r.droite(100).sol(PLASTIQUE).pose('turbo').virage(180, 60, { devers: 25 }).sol(PLASTIQUE).cp().relief('bosse', { hauteur: 5, longueur: 80 }).sol(PLASTIQUE).virage(-90, 45).sol(BOIS).droite(50).sol(BOIS).virage(180, 45, { devers: 15 }).sol(BOIS).cp().droite(80).sol(PLASTIQUE), { largeur: 16 })
+    ],
+    'Sur la glace': [
+      circuit('Anneau de glace', r => r.droite(90).sol(GLACE).virage(180, 65).sol(GLACE).cp().droite(180).sol(GLACE).virage(180, 65).sol(GLACE).cp().droite(60).sol(GLACE), { largeur: 26 }),
+      circuit('Virages verglacés', r => r.droite(90).virage(90, 60).sol(GLACE).droite(110).cp().virage(90, 60).sol(GLACE).droite(60).virage(-90, 60).sol(GLACE).droite(50).cp().virage(90, 60).sol(GLACE).droite(60).virage(90, 60).sol(GLACE).droite(280).cp().virage(90, 60).sol(GLACE).droite(60), { largeur: 24 }),
+      circuit('Lac gelé', r => { for (let k = 0; k < 3; k++) r.droite(k ? 80 : 40).sol(GLACE).pose('sapin', 0.4, { e: -24 }).pose('sapin', 0.6, { e: -30, h: 17 }).virage(180, 60).sol(GLACE).cp().virage(-60, 70).sol(GLACE); return r; }, { largeur: 26 }),
+      circuit('Première glisse', r => r.droite(100).virage(50, 120).sol(GLACE).droite(60).cp().virage(-80, 110).sol(GLACE).droite(60).cp().virage(90, 90).sol(GLACE).droite(80).cp().virage(-60, 80).sol(GLACE).droite(80), { largeur: 24, ouvert: true }),
+      circuit('Le flocon', r => { for (let k = 0; k < 6; k++) { r.droite(k ? 60 : 20).sol(GLACE).virage(-60, 60).sol(GLACE).droite(30).sol(GLACE).virage(120, 60).sol(GLACE); if (k % 2) r.cp(); } return r; }, { largeur: 26 }),
+      circuit('Piste de bobsleigh', r => r.genre(1).droite(60).droite(100, -8).sol(GLACE).virage(-120, 55, { montee: -6, devers: 45 }).sol(GLACE).cp().droite(50, -4).sol(GLACE).virage(160, 50, { montee: -8, devers: 50 }).sol(GLACE).droite(60, -4).sol(GLACE).pose('verre', 0.5, { l: 50 }).cp().virage(-180, 55, { montee: -8, devers: 50 }).sol(GLACE).droite(70, -4).sol(GLACE).virage(120, 50, { montee: -5, devers: 45 }).sol(GLACE).cp().droite(80, -3).sol(GLACE).droite(60), { largeur: 14, ouvert: true }),
+      circuit('La banquise', r => r.droite(90).relief('ilots', { hauteur: 6, trou: 16, nombre: 3 }).sol(GLACE).droite(70).cp().virage(90, 65).droite(50).sol(GLACE).relief('tremplin', { hauteur: 4, trou: 24 }).sol(GLACE).droite(50).cp().virage(90, 65).droite(80).relief('ilots', { hauteur: 6, trou: 16, nombre: 3 }).sol(GLACE).droite(80).cp().virage(90, 65), { largeur: 22, sauts: true, cubes: [-212, 92].flatMap(x => lac(x, -100, Array(5).fill('###'))) }),
+      circuit('Un pas sur deux', r => { const pas = (n, angle) => { for (let k = 0; k < n; k++) r.virage(angle, 60).sol(k % 2 ? 0 : GLACE); return r; }; r.droite(120); pas(6, 30).cp(); r.droite(60); pas(3, -30); pas(6, 30).cp(); r.droite(120); return pas(3, 30).cp(); }, { largeur: 20 }),
+      circuit('Le curling', r => r.droite(70).droite(140).sol(GLACE).pose('bumper', 0.4, { e: -7 }).pose('bumper', 0.7, { e: 7 }).virage(180, 75).sol(GLACE).cp().droite(270).sol(GLACE).pose('bumper', 0.3).pose('bumper', 0.55, { e: -8 }).pose('bumper', 0.55, { e: 8 }).pose('bumper', 0.8).virage(180, 75).sol(GLACE).cp(), { largeur: 26 }),
+      circuit('Glace et aimant', r => r.droite(110).sol(GLACE).virage(180, 20).sol(AIMANT).cp().droite(110).sol(GLACE).virage(-180, 20).sol(AIMANT).cp().droite(110).sol(GLACE).virage(90, 60).sol(GLACE).droite(60).piece('mur', { longueur: 60, devers: 90 }).sol(AIMANT).cp().droite(60), { largeur: 18, ouvert: true })
     ],
     'Blocs et barrières': [
       circuit('La cité du lac', r => r.genre(1).droite(70).droite(80, 12).bloc('treillis', 0.5).droite(60).bloc('tour', 0.2).bloc('tour', 1).cp()
