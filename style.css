@@ -181,7 +181,7 @@ summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-weig
 .carteC>button:first-child span{padding:0 8px}
 .carteC small{display:block;font-size:13px;opacity:.75}
 .carteC button[aria-pressed=true]{background:var(--ink);color:#fff}
-.carteC img{width:100%;display:block}
+.carteC img{width:100%;aspect-ratio:28/17;display:block}
 .oter{min-height:36px;font-size:14px}
 @media(max-width:860px){#fCircuit{flex:none}#bFini{order:-2}#bPoser,#bConduire,#bTester{order:-1}#fCircuit input{width:170px}#hautA button{padding:0 11px;font-size:15px}#atelier #cartes{align-items:flex-end}.carte{width:100%;max-height:45%}#tuiles button,#tuiles canvas{width:92px}#tuiles canvas{height:57px}#familles{overflow-x:auto}#familles button{flex:none;padding:0 11px;font-size:15px}#vuesA{overflow-x:auto;margin-right:0}#vuesA button{flex:none}#bAnnuler,#bConduire{margin-left:0}}
 #hautA .attente{opacity:.55}#bPoser{background:#0f7a35;margin-left:auto}#bPoser:not([hidden])+#bConduire{margin-left:0}#bPoser:hover{background:#0b5c28}
