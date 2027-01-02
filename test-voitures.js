@@ -1,4 +1,4 @@
-// node test-voitures.js : les trois voitures, entières, allégées et vues de dedans, sont posées au sol, à la bonne taille, légères, et leurs quatre roues peuvent tourner.
+// node test-voitures.js : toutes les voitures, entières, allégées et vues de dedans, sont posées au sol, à la bonne taille, légères, et leurs quatre roues peuvent tourner.
 const assert = require('assert'), THREE = global.THREE = require('./three.min.js'); global.window = global; require('./voitures.js');
 for (const nom of Voitures.noms) {
   const nb = g => g.index.count / 3, total = d => nb(d.peinture) + nb(d.sombre), [entiere, allegee, dedans] = [[false, false], [true, false], [false, true]].map(o => Voitures.construire(nom, ...o));
