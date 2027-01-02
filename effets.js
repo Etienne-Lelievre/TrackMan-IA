@@ -4,8 +4,8 @@
 (function (G) {
   const S = G.Sim || require('./sim.js'), HERBE = 5;
   // Par sol, dans l'ordre de SOLS (sim.js). PNEUS : [couleur, part de cette couleur sur le pneu] ; sur la route (0), le pneu reste noir. POUSSIERE : couleur du nuage soulevé en roulant (sur la glace : en glissant).
-  const PNEUS = [null, null, ['#a06a3c', 0.34], ['#6fc0f5', 0.2], ['#4f3820', 0.7], ['#5d8a3c', 0.2], ['#dcc08a', 0.24], ['#f0f6fa', 0.28], ['#2f9fd0', 0.12], ['#c79a5e', 0.16]];
-  const POUSSIERE = [null, null, '#d3ae86', '#e6f3fa', null, null, '#cfae74', '#d5e0e8', null, null], FUMEE = '#e4e6e8';
+  const PNEUS = [null, null, ['#a06a3c', 0.34], ['#6fc0f5', 0.2], ['#4f3820', 0.7], ['#5d8a3c', 0.2], ['#dcc08a', 0.24], ['#f0f6fa', 0.28], ['#2f9fd0', 0.12], ['#c79a5e', 0.16], ['#8f7bff', 0.2]];
+  const POUSSIERE = [null, null, '#d3ae86', '#e6f3fa', null, null, '#cfae74', '#d5e0e8', null, null, null], FUMEE = '#e4e6e8';
   const FONDU = 0.5, FONDU_AIR = 1.25; // secondes : les deux tiers du changement de couleur se font dans ce temps. En l'air, les pneus redeviennent noirs plus lentement que sur la route
   const TRACES = 12000, GRAINS = 3000, SUIVIES = 24; // morceaux de trace et bouffées gardés ; SUIVIES : combien de voitures en laissent à la fois, à peu près. Toute une foule ferait un mur de fumée et une route noire
   const LARGE = 0.17, PAS = 1, TROU = 8; // demi-largeur d'une trace, longueur d'un morceau, et saut au-delà duquel elle s'interrompt (m)
