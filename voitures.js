@@ -1,0 +1,108 @@
+/* Les voitures du jeu : leurs formes, triangle par triangle, sans affichage. L'avant est vers z+, x+ est à gauche du pilote, longueur d'environ 5 m.
+   Une pièce = { t: triangles de trois points [x, y, z], c: couleur, k: genre }. k : 0 mat, -1 vitre, 1 face d'une roue, 2 bande de roulement.
+   Une forme a les champs position, normal, color, pneu (1 sur les roues), jante (place dans la roue, de -1 à 1, et genre k) et pivot (x, z et rayon de la roue) : scene.js s'en sert pour faire tourner les roues. */
+'use strict';
+(function () {
+  let leger = false, bord = false; // leger : pour le mode performance ; bord : vue de l'intérieur, pour la vue pilote
+  const fin = (...l) => leger ? [] : l, hors = (...l) => bord ? [] : l; // fin : un détail, absent du mode performance ; hors : ce qui boucherait la vue du pilote
+
+  /* ---------- Outils ---------- */
+  const W = '#ffffff', TON = '#5e5e5e', NOIR = '#15191d', CARB = '#22272d', VITRE = '#16242f', PHARE = '#f3f6ee', FEU = '#e01616', GRIS = '#8b9298', ACIER = '#c3c8cc', JAUNE = '#f5b81a', v = { k: -1 };
+  const vol = t => t.reduce((s, [a, b, c]) => s + a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]), 0);
+  const normale = ([a, b, c]) => { const u = b.map((q, i) => q - a[i]), v = c.map((q, i) => q - a[i]); return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
+  const pleins = t => t.filter(q => Math.hypot(...normale(q)) > 1e-7), dehors = t => { t = pleins(t); return vol(t) < 0 ? t.map(([a, b, c]) => [a, c, b]) : t; };
+  // Peau tendue entre des coupes [z, [[x, y]...]] ayant le même nombre de points
+  const peau = (coupes, c, o) => { const t = [], P = coupes.map(([z, l]) => l.map(([x, y]) => [x, y, z])), n = P[0].length;
+    for (let i = 0; i + 1 < P.length; i++) for (let j = 0; j < n; j++) { const a = P[i][j], b = P[i][(j + 1) % n], d = P[i + 1][j], e = P[i + 1][(j + 1) % n]; t.push([a, b, d], [b, e, d]); }
+    for (const [l, s] of [[P[0], 1], [P[P.length - 1], 0]]) for (let j = 1; j + 1 < n; j++) t.push(s ? [l[0], l[j + 1], l[j]] : [l[0], l[j], l[j + 1]]);
+    return { t: dehors(t), c, ...o }; };
+  // Coupes symétriques : on donne la moitié x >= 0, du bas vers le haut
+  const coque = (coupes, c, o) => { const L = coupes[0][1].length, inutile = (k, v) => leger && coupes.every(([, d]) => d[k][0] === 0 && Math.abs(d[k][1] - d[v][1]) < 0.035), sans = [inutile(0, 1) && 0, inutile(L - 1, L - 2) && L - 1]; coupes = coupes.map(([z, d]) => [z, d.filter((q, k) => !sans.includes(k))]); return peau(coupes.map(([z, d]) => [z, [...d, ...d.filter(q => q[0] > 0).reverse().map(([x, y]) => [-x, y])]]), c, o); }; // en mode performance, sans les points du milieu d'un dessus ou d'un dessous plat
+  const miroir = p => ({ ...p, t: p.t.map(([a, b, c]) => [[-a[0], a[1], a[2]], [-c[0], c[1], c[2]], [-b[0], b[1], b[2]]]) }), paire = (...l) => l.flat(9).flatMap(p => [p, miroir(p)]);
+  // Boîte dont chaque bout a sa largeur et ses hauteurs ; x : décalage ; ht : largeur du dessus
+  const bloc = (z1, l1, b1, h1, z2, l2, b2, h2, c, x = 0, ht = 1, o) => peau([[z1, l1, b1, h1], [z2, l2, b2, h2]].map(([z, l, b, h]) => [z, [[x - l / 2, b], [x + l / 2, b], [x + l / 2 * ht, h], [x - l / 2 * ht, h]]]), c, o);
+  const lame = (l, e, L, x, y, z, pente, c, o) => { const s = Math.sin(pente) * L / 2, k = Math.cos(pente) * L / 2; return bloc(z + k, l, y - s - e / 2, y - s + e / 2, z - k, l, y + s - e / 2, y + s + e / 2, c, x, 1, o); }; // un aileron, l'arrière relevé
+  const tube = (a, b, r, c, n = 5, r2 = r, bouts) => { if (leger) n = Math.min(n, 6); const d = b.map((q, i) => q - a[i]), l = Math.hypot(...d), w = d.map(q => q / l), h = Math.abs(w[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], x = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], u0 = x(h, w), lu = Math.hypot(...u0), u = u0.map(q => q / lu), v = x(w, u);
+    const R = (p, r) => Array.from({ length: n }, (_, k) => { const t = k / n * 2 * Math.PI, C = Math.cos(t) * r, S = Math.sin(t) * r; return p.map((q, i) => q + u[i] * C + v[i] * S); }), A = R(a, r), B = R(b, r2), t = [];
+    for (let j = 0; j < n; j++) { const e = (j + 1) % n; t.push([A[j], A[e], B[j]], [A[e], B[e], B[j]]); if (bouts) t.push([a, A[e], A[j]], [b, B[j], B[e]]); } return { t: pleins(t), c }; };
+  const arceau = (pts, r, c) => pts.slice(1).map((p, i) => tube(pts[i], p, r, c));
+  const boule = (r, x, y, z, c, a = 8, b = 6, e = [1, 1, 1], o) => { if (leger) { a = 6; b = 4; } const P = (i, j) => { const u = i / a * 2 * Math.PI, v = j / b * Math.PI; return [x + r * e[0] * Math.sin(v) * Math.cos(u), y + r * e[1] * Math.cos(v), z + r * e[2] * Math.sin(v) * Math.sin(u)]; }, t = []; for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) t.push([P(i, j), P(i + 1, j), P(i, j + 1)], [P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)]); return { t: dehors(t), c, ...o }; };
+  const facette = (a, b, c, d, coul, o) => { const n = normale([a, b, c]), t = n[1] < 0 ? [[a, c, b], [a, d, c]] : [[a, b, c], [a, c, d]]; return { t: pleins(t), c: coul, ...o }; }; // tournée vers le haut
+  // Une roue : 18 côtés, ou 10 en mode performance. Jamais 8 ni 12 : c'est un plat, et non une arête, qui touche le sol. La jante et ses branches sont peintes par scene.js, sans triangle de plus.
+  const roue = (r, l, x, z, cachee) => { const n = leger ? 10 : 18, y = r * Math.cos(Math.PI / n), R = (k, rr, xx) => { const t = -Math.PI / 2 + (k + 0.5) / n * 2 * Math.PI; return [xx, y + Math.sin(t) * rr, z + Math.cos(t) * rr]; }, s = Math.sign(x), b = s * l / 2, face = [], bande = [], ch = Math.min(0.05, l / 6) * s, q = leger ? 1 : 0.93;
+    for (let k = 0; k < n; k++) {
+      face.push([[x + b - s * 0.07, y, z], R(k, r * q, x + b), R(k + 1, r * q, x + b)]); if (!cachee || !leger) face.push([[x - b, y, z], R(k + 1, r * q, x - b), R(k, r * q, x - b)]); // cachee : sous une carrosserie, son côté intérieur ne se voit pas
+      for (const [x1, r1, x2, r2] of leger ? [[x + b, r, x - b, r]] : [[x + b, r * q, x + b - ch, r], [x + b - ch, r, x - b, r * q]]) bande.push([R(k, r1, x1), R(k, r2, x2), R(k + 1, r1, x1)], [R(k + 1, r1, x1), R(k, r2, x2), R(k + 1, r2, x2)]); }
+    const f = t => s < 0 ? t : t.map(([a, b, c]) => [a, c, b]), m = { c: NOIR, roue: [x, z, r, y] }; return [{ t: f(face), k: 1, ...m }, { t: f(bande), k: 2, ...m }]; };
+  /* Carrosserie fermée avec ses passages de roues. cles : [z, lBas, lMax, yMax, lEpaule, yEpaule, lCapot, yCapot, bas s'il change], demi-largeurs ; arches : [z, rayon, y] */
+  const caisse = (cles, bas, arches, c) => {
+    const lire = z => { let i = 0; while (i + 2 < cles.length && z < cles[i + 1][0]) i++; const a = cles[i], b = cles[i + 1], t = Math.min(1, Math.max(0, (a[0] - z) / (a[0] - b[0]))); return a.slice(0, 8).map((q, j) => q + (b[j] - q) * t); };
+    const Z = cles.map(q => [q[0], q[8] ?? bas]).filter(([z]) => !arches.some(([c, r]) => Math.abs(z - c) < r + 0.02));
+    for (const [cz, r, y] of arches) { const N = leger ? 3 : 7; Z.push([cz + r, bas]); for (let k = 0; k <= N; k++) { const t = k / N * Math.PI; Z.push([cz + Math.cos(t) * r, y + Math.sin(t) * r]); } Z.push([cz - r, bas]); }
+    Z.sort((a, b) => b[0] - a[0]); for (const [cz, r] of arches) { const i = Z.findIndex(q => q[0] === cz + r), j = Z.findIndex(q => q[0] === cz - r); if (Z[i][1] !== bas) [Z[i], Z[i + 1]] = [Z[i + 1], Z[i]]; if (Z[j][1] === bas) [Z[j], Z[j + 1]] = [Z[j + 1], Z[j]]; }
+    return coque(Z.map(([z, b]) => { const [, lb, lm, ym, le, ye, lc, yc] = lire(z), lx = b > bas + 0.2 ? lm : lb, y = Math.max(ym, b + 0.04); return [z, [[0, b], [lx, b], [lm, y], [le, Math.max(ye, y + 0.02)], [lc, yc], [0, yc + 0.01]]]; }), c);
+  };
+  // Pièces -> une forme pour la carte graphique. Entre deux facettes presque dans le même plan (moins de 40°), la lumière est lissée.
+  const souder = (pieces, pli = 40) => { pieces = pieces.flat(9); const n = pieces.reduce((s, p) => s + p.t.length * 3, 0), A = { position: [3], normal: [3], color: [3], pneu: [1], jante: [3], pivot: [3] }, seuil = Math.cos(pli * Math.PI / 180), C = new THREE.Color(); for (const k in A) A[k] = new THREE.BufferAttribute(new Float32Array(n * A[k][0]), A[k][0]);
+    let i = 0; for (const p of pieces) { const N = p.t.map(normale), L = N.map(q => Math.hypot(...q)), carte = new Map(), cle = q => q.map(v => Math.round(v * 2000)).join(); p.t.forEach((t, f) => t.forEach(q => { const k = cle(q); carte.has(k) ? carte.get(k).push(f) : carte.set(k, [f]); })); C.set(p.c);
+      p.t.forEach((t, f) => t.forEach(q => { const s = [0, 0, 0]; for (const g of carte.get(cle(q))) if ((N[f][0] * N[g][0] + N[f][1] * N[g][1] + N[f][2] * N[g][2]) / (L[f] * L[g]) > seuil) for (let a = 0; a < 3; a++) s[a] += N[g][a]; const l = Math.hypot(...s) || 1;
+        A.position.setXYZ(i, ...q); A.normal.setXYZ(i, s[0] / l, s[1] / l, s[2] / l); A.color.setXYZ(i, C.r, C.g, C.b); const R = p.roue; A.pneu.setX(i, R ? 1 : 0); A.jante.setXYZ(i, R ? (q[2] - R[1]) / R[2] : 0, R ? (q[1] - R[3]) / R[2] : 0, p.k || 0); if (R) A.pivot.setXYZ(i, R[0], R[1], R[2]); i++; })); }
+    // Un point commun à plusieurs triangles n'est gardé, et calculé, qu'une fois
+    const g = new THREE.BufferGeometry(), B = Object.entries(A), vus = new Map(), garde = [], index = []; for (let k = 0; k < n; k++) { const c = B.map(([, a]) => Array.from(a.array.subarray(k * a.itemSize, (k + 1) * a.itemSize), q => q.toFixed(4))).join(); if (!vus.has(c)) { vus.set(c, garde.length); garde.push(k); } index.push(vus.get(c)); }
+    for (const [nom, a] of B) { const t = new Float32Array(garde.length * a.itemSize); garde.forEach((k, j) => t.set(a.array.subarray(k * a.itemSize, (k + 1) * a.itemSize), j * a.itemSize)); g.setAttribute(nom, new THREE.BufferAttribute(t, a.itemSize)); } g.setIndex(index); return g; };
+
+  /* ---------- Modèles ---------- */
+  // P : la carrosserie, qui prend la couleur du classement (W : telle quelle, TON : un ton plus sombre ; pas de blanc ici, il brouillerait les couleurs de la foule) ; S : ce qui garde sa couleur. jante : [branches, rayon, demi-largeur d'une branche, liseré du pneu (0 aucun, 1 jaune, 2 blanc)], en parts du rayon de la roue.
+  const roues = (r, l, x, z, r2, l2, x2, z2, cachee) => [roue(r, l, x, z, cachee), roue(r, l, -x, z, cachee), roue(r2, l2, x2, z2, cachee), roue(r2, l2, -x2, z2, cachee)];
+  const ov = (w, b, h, k = 0.72) => [[0, b], [w * k, b], [w, b + (h - b) * 0.35], [w * 0.92, b + (h - b) * 0.75], [w * 0.5, h], [0, h]]; // coupe arrondie
+  const plat = (x, y, z, x2, y2, z2, l, c) => facette([x - l / 2, y, z], [x + l / 2, y, z], [x2 + l / 2, y2, z2], [x2 - l / 2, y2, z2], c); // une bande peinte
+  // Cabine ou caisse aux arêtes cassées : coupes [z, demi-largeur, bas, haut, demi-largeur du haut]
+  const cab = (l, c, e = 0.08, o) => coque(l.map(([z, w, b, h, t = w - 0.04]) => [z, [[0, b], [w - e / 2, b], [w, b + e], [t, h - e], [t - e, h], [0, h]]]), c, o);
+  const garde = (x, l, z, r, y, c, N = leger ? 3 : 5) => { const P = (k, q) => { const t = 0.3 + 2.54 * k / N; return [z + Math.cos(t) * q, y + Math.sin(t) * q]; }, c4 = k => { const a = P(k, r), b = P(k, r + 0.05); return [[x - l / 2, a[1], a[0]], [x + l / 2, a[1], a[0]], [x + l / 2, b[1], b[0]], [x - l / 2, b[1], b[0]]]; }, t = [];
+    for (let k = 0; k < N; k++) { const A = c4(k), B = c4(k + 1); for (let j = 0; j < 4; j++) { const e = (j + 1) % 4; t.push([A[j], A[e], B[j]], [A[e], B[e], B[j]]); } } return { t: dehors(t), c }; }; // garde-boue
+
+  const bras = (x0, x1, y, z) => paire(...[[0.14, 0.1], [-0.05, -0.06]].flatMap(([a, b]) => [0.35, -0.3].map(d => tube([x0, y + a, z + d], [x1, y + b, z], 0.02, CARB, 4))));
+  const halo = [-0.6, ...[-95, -60, -30, 0, 30, 60, 95].map(a => a * Math.PI / 180), 0.6].map((a, i, l) => i && i < l.length - 1 ? [0.31 * Math.sin(a), 1.06 + 0.02 * Math.cos(a), -0.12 + 0.48 * Math.cos(a)] : [Math.sign(a) * 0.3, 0.8, -0.58]);
+  const MODELES = {
+    formule: { jante: [5, 0.62, 0.05, 1], P: () => [
+      coque([[2.68, ov(0.07, 0.23, 0.29)], [2.6, ov(0.13, 0.2, 0.33)], [2.2, ov(0.19, 0.22, 0.43)], [1.5, ov(0.25, 0.22, 0.57)], [0.75, ov(0.35, 0.2, 0.7)], [0.42, ov(0.38, 0.2, 0.72)]], W), coque([[0.42, ov(0.38, 0.2, 0.6)], [-0.5, ov(0.38, 0.2, 0.62)]], W),
+      paire(peau([[0.42, [[0.24, 0.5], [0.38, 0.5], [0.37, 0.7], [0.27, 0.73]]], [0.1, [[0.24, 0.5], [0.4, 0.5], [0.38, 0.74], [0.27, 0.78]]], [-0.55, [[0.24, 0.5], [0.4, 0.5], [0.38, 0.8], [0.27, 0.84]]]], W)),
+      coque([[-0.42, ov(0.17, 0.6, 1.11)], [-0.72, ov(0.24, 0.3, 1.12)], [-1.05, ov(0.25, 0.26, 1.02)], [-1.45, ov(0.21, 0.25, 0.8)], [-1.9, ov(0.14, 0.28, 0.6)], [-2.15, ov(0.08, 0.32, 0.48)]], W), bloc(-0.95, 0.03, 0.9, 1.07, -2.0, 0.015, 0.45, 0.86, W),
+      paire(peau([[0.42, [[0.34, 0.32], [0.58, 0.32], [0.77, 0.44], [0.76, 0.6], [0.34, 0.64]]], [0.08, [[0.34, 0.2], [0.6, 0.22], [0.85, 0.42], [0.82, 0.59], [0.34, 0.67]]], [-0.5, [[0.3, 0.18], [0.57, 0.2], [0.79, 0.36], [0.74, 0.51], [0.3, 0.63]]], [-1.0, [[0.22, 0.18], [0.46, 0.2], [0.58, 0.3], [0.52, 0.4], [0.22, 0.55]]], [-1.4, [[0.14, 0.18], [0.34, 0.2], [0.38, 0.27], [0.32, 0.34], [0.14, 0.45]]]], W)),
+      lame(1.84, 0.035, 0.28, 0, 0.19, 2.5, 0.06, W), paire(peau([[2.7, [[0.9, 0.12], [0.935, 0.12], [0.935, 0.24], [0.9, 0.24]]], [2.4, [[0.89, 0.12], [0.935, 0.12], [0.925, 0.38], [0.9, 0.38]]], [2.16, [[0.9, 0.14], [0.95, 0.14], [0.935, 0.42], [0.905, 0.42]]]], W)),
+      lame(1.26, 0.03, 0.26, 0, 1.05, -2.3, 0.42, W), paire(peau([[-2.05, [[0.63, 0.7], [0.66, 0.7], [0.66, 1.02], [0.63, 1.02]]], [-2.2, [[0.63, 0.56], [0.66, 0.56], [0.66, 1.14], [0.63, 1.14]]], [-2.48, [[0.63, 0.66], [0.66, 0.66], [0.66, 1.2], [0.63, 1.2]]]], W)), fin([[2.2, 0.437, 1.5, 0.577], [1.5, 0.577, 0.75, 0.707]].map(([z, y, z2, y2]) => plat(0, y, z, 0, y2, z2, 0.12, TON)))],
+    S: () => [roues(0.37, 0.36, 0.86, 1.62, 0.38, 0.44, 0.82, -1.58), hors(boule(0.165, 0, 0.87, -0.14, '#f2f4f5', 10, 7, [0.9, 1, 1.05]), bloc(0.04, 0.2, 0.84, 0.93, -0.06, 0.3, 0.83, 0.95, VITRE, 0, 1, v)), fin(bras(0.24, 0.7, 0.38, 1.62), bras(0.15, 0.62, 0.38, -1.58)),
+      bloc(0.4, 0.5, 0.58, 0.64, -0.5, 0.5, 0.58, 0.64, NOIR), paire(lame(0.74, 0.025, 0.2, 0.5, 0.26, 2.36, 0.3, CARB), lame(0.72, 0.025, 0.16, 0.52, 0.33, 2.21, 0.5, CARB)), bloc(0.75, 1.1, 0.1, 0.16, -1.1, 1.5, 0.1, 0.16, CARB), bloc(-1.1, 0.95, 0.1, 0.16, -2.15, 0.95, 0.22, 0.36, CARB),
+      lame(1.28, 0.03, 0.22, 0, 0.95, -2.17, 0.2, CARB), fin(lame(0.9, 0.03, 0.2, 0, 0.6, -2.15, 0.2, CARB), tube([0, 0.5, -2.1], [0, 0.95, -2.2], 0.03, CARB, 4)),
+      arceau(leger ? halo.filter((_, i) => i % 2 === 0) : halo, 0.03, CARB), hors(tube([0, 1.08, 0.36], [0, 0.69, 0.58], 0.026, CARB)),
+      paire(bloc(0.445, 0.34, 0.37, 0.57, 0.3, 0.34, 0.37, 0.57, NOIR, 0.55), bloc(0.62, 0.17, 0.78, 0.87, 0.56, 0.17, 0.78, 0.87, CARB, 0.56)), fin(paire(tube([0.34, 0.68, 0.55], [0.5, 0.8, 0.59], 0.012, CARB, 4))), bloc(-0.395, 0.19, 0.9, 1.07, -0.5, 0.19, 0.9, 1.07, NOIR),
+      fin(bloc(-0.56, 0.16, 1.13, 1.18, -0.68, 0.12, 1.13, 1.18, JAUNE)), bloc(-2.14, 0.1, 0.38, 0.5, -2.22, 0.1, 0.38, 0.5, FEU)] },
+
+    gt: { jante: [5, 0.7, 0.05, 1], P: () => [
+      caisse([[2.3, 0.64, 0.72, 0.34, 0.64, 0.42, 0.5, 0.46], [2.12, 0.82, 0.91, 0.42, 0.82, 0.55, 0.58, 0.55], [1.85, 0.92, 0.97, 0.5, 0.88, 0.73, 0.6, 0.64], [1.4, 0.94, 1.0, 0.6, 0.9, 0.84, 0.6, 0.72], [0.9, 0.92, 0.97, 0.56, 0.86, 0.82, 0.62, 0.8], ...[[0.3, 0.88, 0.9, 0.5, 0.84, 0.82, 0.7, 0.85], [-0.6, 0.88, 0.91, 0.5, 0.85, 0.85, 0.7, 0.88], [-1.0, 0.94, 0.98, 0.56, 0.9, 0.88, 0.7, 0.9]].map(q => bord ? [...q.slice(0, 7), 0.5] : q) /* vue de dedans, l'habitacle est creux */, [-1.4, 0.98, 1.02, 0.6, 0.93, 0.92, 0.66, 0.92], [-1.95, 0.94, 0.98, 0.6, 0.89, 0.89, 0.6, 0.91, 0.19], [-2.2, 0.86, 0.92, 0.6, 0.84, 0.84, 0.6, 0.89, 0.34], [-2.28, 0.84, 0.88, 0.62, 0.8, 0.82, 0.58, 0.86, 0.4]], 0.17, [[1.4, 0.43, 0.36], [-1.4, 0.44, 0.37]], W),
+      toit([[0.14, 0.53, 1.21], [-0.1, 0.56, 1.25], [-0.45, 0.56, 1.26], [-1.0, 0.52, 1.19]]), paire(tube([0.7, 0.84, 0.82], [0.55, 1.2, 0.12], 0.035, W, 4), tube([0.74, 0.87, -0.42], [0.56, 1.22, -0.4], 0.04, W, 4), tube([0.52, 1.19, -1.0], [0.56, 0.93, -1.85], 0.045, W, 4), facette([0.72, 0.88, -0.95], [0.53, 1.18, -1.02], [0.56, 0.93, -1.85], [0.72, 0.89, -1.6], W)),
+      lame(1.8, 0.035, 0.34, 0, 1.3, -2.14, 0.14, W), paire(bloc(-1.93, 0.03, 1.18, 1.36, -2.38, 0.03, 1.16, 1.41, W, 0.9), bloc(0.62, 0.16, 0.92, 1.02, 0.5, 0.18, 0.9, 1.03, W, 0.94)),
+      fin([[2.1, 0.57, 1.85, 0.66], [1.85, 0.66, 1.4, 0.742], [1.4, 0.742, 0.9, 0.822], [0.12, 1.269, -0.1, 1.309], [-0.1, 1.309, -0.45, 1.319], [-0.45, 1.319, -0.99, 1.25]].flatMap(([z, y, z2, y2]) => [-0.09, 0.09].map(x => plat(x, y, z, x, y2, z2, 0.09, TON))))],
+    S: () => [roues(0.36, 0.3, 0.86, 1.4, 0.37, 0.34, 0.86, -1.4, true), bloc(2.0, 1.3, 0.16, 0.5, 1.0, 1.3, 0.16, 0.66, NOIR), bloc(1.0, 1.3, 0.16, 0.66, -2.0, 1.3, 0.16, 0.72, NOIR), hors(coque([[0.9, 0.79, 0.64, 0.8, 0.6], [0.12, 0.84, 0.76, 1.21, 0.55], [-0.35, 0.86, 0.76, 1.25, 0.57], [-1.0, 0.88, 0.74, 1.18, 0.53], [-1.9, 0.88, 0.6, 0.91, 0.5]].map(([z, b, w, h, t]) => [z, [[0, b - 0.05], [w, b - 0.05], [w, b], [t, h], [0, h + 0.03]]]), VITRE, v)),
+      bloc(2.42, 1.5, 0.11, 0.15, 1.7, 1.9, 0.11, 0.15, CARB), paire(bloc(0.95, 0.06, 0.12, 0.22, -0.95, 0.06, 0.12, 0.22, CARB, 0.93)), bloc(2.315, 1.1, 0.2, 0.36, 2.1, 1.1, 0.2, 0.36, NOIR),
+      paire(facette([0.62, 0.575, 2.1], [0.8, 0.575, 2.1], [0.87, 0.735, 1.84], [0.7, 0.7, 1.84], PHARE)), fin(paire(facette([0.16, 0.697, 1.6], [0.46, 0.697, 1.6], [0.36, 0.765, 1.2], [0.16, 0.765, 1.2], NOIR))),
+      fin(paire(facette([0.945, 0.3, 0.9], [0.915, 0.3, 0.68], [0.925, 0.58, 0.72], [0.965, 0.58, 0.88], NOIR), tube([0.8, 0.9, 0.6], [0.9, 0.96, 0.56], 0.014, CARB, 4))),
+      bloc(-1.95, 1.5, 0.15, 0.2, -2.36, 1.4, 0.34, 0.42, CARB), fin(...[-0.45, -0.15, 0.15, 0.45].map(x => bloc(-2.0, 0.02, 0.14, 0.2, -2.38, 0.02, 0.2, 0.36, CARB, x))), paire(bloc(-2.2, 0.44, 0.71, 0.78, -2.295, 0.44, 0.71, 0.78, FEU, 0.55)), bloc(-2.2, 1.5, 0.52, 0.68, -2.292, 1.5, 0.52, 0.68, NOIR),
+      paire(tube([0.45, 0.88, -1.95], [0.45, 1.3, -2.14], 0.03, CARB, 4)), fin(paire(tube([0.25, 0.47, -2.2], [0.25, 0.47, -2.36], 0.05, ACIER, 6, 0.05, true)))] },
+
+    camion: { jante: [8, 0.62, 0.05, 0], P: () => [
+      caisse([[2.42, 0.82, 0.88, 0.55, 0.84, 1.12, 0.72, 1.22], [2.32, 0.95, 1.0, 0.6, 0.96, 1.2, 0.8, 1.31], [1.95, 0.98, 1.02, 0.6, 0.98, 1.26, 0.84, 1.34], [0.76, 0.98, 1.02, 0.6, 0.98, 1.26, 0.84, 1.34]], 0.36, [[1.4, 0.55, 0.47]], W), cab([[1.15, 0.98, 1.28, 2.14, 0.9], [0.76, 0.98, 1.28, 2.16, 0.9]], W),
+      cab([[2.1, 0.82, 2.06, 2.14], [1.6, 0.88, 2.06, 2.22], [0.76, 0.9, 2.06, 2.26]], W), paire(tube([0.93, 1.3, 2.28], [0.84, 2.1, 2.02], 0.055, W, 4)), coque([[1.75, [[0, 2.2], [0.68, 2.2], [0.64, 2.25], [0, 2.26]]], [1.3, [[0, 2.2], [0.8, 2.2], [0.72, 2.5], [0, 2.53]]], [0.8, [[0, 2.2], [0.88, 2.2], [0.82, 2.64], [0, 2.67]]]], W),
+      paire(peau([[0.5, [[1.0, 1.28], [1.062, 1.28], [1.062, 1.72], [1.0, 1.72]]], [-2.4, [[1.0, 1.28], [1.062, 1.28], [1.062, 1.98], [1.0, 1.98]]]], W)), bloc(-2.4, 2.0, 2.36, 2.56, -2.525, 1.96, 2.36, 2.56, W)],
+    S: () => [roues(0.48, 0.34, 0.86, 1.4, 0.48, 0.44, 0.84, -1.5, true), bloc(2.1, 1.2, 0.4, 1.0, 0.76, 1.2, 0.4, 1.0, NOIR), bloc(0.8, 0.9, 0.5, 0.92, -2.4, 0.9, 0.5, 0.92, NOIR), hors(cab([[2.34, 0.88, 1.27, 1.33], [2.06, 0.84, 1.28, 2.1, 0.8], [1.1, 0.95, 1.28, 2.1, 0.88]], VITRE, 0.06, v)),
+      cab([[0.6, 1.05, 0.98, 2.68, 1.04], [-2.5, 1.05, 0.98, 2.68, 1.04]], '#eceff1', 0.05), paire(bloc(0.61, 0.06, 0.96, 1.05, -2.52, 0.06, 0.96, 1.05, CARB, 1.03)), bloc(-2.5, 1.9, 1.06, 2.34, -2.515, 1.9, 1.06, 2.34, '#c9ced2'), bloc(-2.5, 0.03, 1.06, 2.34, -2.53, 0.03, 1.06, 2.34, CARB), fin(paire(bloc(-2.5, 0.03, 1.12, 2.28, -2.54, 0.03, 1.12, 2.28, GRIS, 0.2), bloc(-2.5, 0.22, 1.4, 1.45, -2.55, 0.22, 1.4, 1.45, GRIS, 0.24))),
+      bloc(2.44, 1.16, 0.72, 1.06, 2.2, 1.16, 0.72, 1.06, NOIR), fin(...[0.8, 0.89, 0.98].map(y => bloc(2.455, 1.16, y, y + 0.03, 2.4, 1.16, y, y + 0.03, GRIS))), peau([[2.52, [[-0.72, 0.3], [0.72, 0.3], [0.72, 0.52], [-0.72, 0.52]]], [2.36, [[-0.98, 0.3], [0.98, 0.3], [0.98, 0.52], [-0.98, 0.52]]], [2.0, [[-1.03, 0.3], [1.03, 0.3], [1.03, 0.5], [-1.03, 0.5]]]], CARB),
+      paire(peau([[2.455, [[0.6, 0.72], [0.84, 0.72], [0.82, 0.98], [0.6, 0.98]]], [2.3, [[0.6, 0.72], [1.01, 0.72], [0.995, 0.98], [0.6, 0.98]]]], PHARE)), fin(paire(bloc(2.535, 0.16, 0.37, 0.45, 2.4, 0.16, 0.37, 0.45, PHARE, 0.56))), paire(bloc(2.25, 0.06, 1.5, 1.95, 2.16, 0.16, 1.5, 1.95, CARB, 1.1)), fin(paire(tube([0.9, 1.92, 2.05], [1.06, 1.88, 2.18], 0.016, CARB, 4), tube([0.94, 1.5, 2.15], [1.06, 1.55, 2.18], 0.016, CARB, 4))),
+      fin(...[-0.5, 0, 0.5].map(x => bloc(2.1, 0.12, 2.13, 2.18, 1.98, 0.12, 2.15, 2.2, '#ffb020', x)), bloc(2.16, 1.6, 2.05, 2.1, 2.0, 1.64, 2.07, 2.13, CARB)), paire(bloc(0.5, 0.04, 0.45, 0.88, -0.92, 0.04, 0.45, 0.88, GRIS, 0.97)), fin(paire(bloc(1.0, 0.03, 1.12, 1.17, 0.84, 0.03, 1.12, 1.17, CARB, 1.01))),
+      bloc(-2.4, 1.9, 0.5, 0.64, -2.52, 1.9, 0.5, 0.64, CARB), paire(bloc(-2.5, 0.34, 0.8, 0.92, -2.54, 0.34, 0.8, 0.92, FEU, 0.72)), paire(garde(0.86, 0.46, -1.5, 0.53, 0.48, CARB))] }
+  };
+  function toit(l) { return coque(l.map(([z, w, y]) => [z, [[0, y - 0.03], [w, y - 0.03], [w * 0.96, y + 0.02], [0, y + 0.05]]]), W); }
+  // allege : pour le mode performance ; dedans : ce que voit le pilote, sans vitres ni pilote
+  function construire(nom, allege = false, dedans = false) { leger = allege; bord = dedans; const d = MODELES[nom]; return { poste: nom, jante: d.jante, peinture: souder(d.P()), sombre: souder(d.S()) }; }
+  window.Voitures = { noms: Object.keys(MODELES), construire };
+})();
