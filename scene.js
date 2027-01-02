@@ -40,7 +40,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
 
   // Couleurs de ce qu'on pose sur la route. PLAQUES : dans l'ordre des motifs de matTurbo. Bandeau bleu : un obstacle fixe ; jaune : il bouge ou renvoie la voiture.
   const PLAQUES = { turbo: '#f25500', super: '#c4101e', reacteur: '#0b7f93', moteur: '#2b343c', freins: '#a8326b', volant: '#5d3a9b', regule: '#1d5fb8', ralenti: '#8a6410', reinit: '#1f7d3c' }, GENRES = Object.keys(PLAQUES), JAUNE = '#f0ae10', BETON = '#c2c5c3', BLEU = '#1769c2';
-  const SOLS = [null, null, '#9c6a3c', '#c4e9f7', '#4a3a26', '#4f8a3a', '#d8bd85', '#eef3f6', '#2f86b5', '#b98a54'];
+  const SOLS = [null, null, '#9c6a3c', '#c4e9f7', '#4a3a26', '#4f8a3a', '#d8bd85', '#eef3f6', '#2f86b5', '#b98a54', '#4a3fa8'];
 
   const TROUEE = 'if(vise.w>0.){vec3 d=vise.xyz-oeil,r=vMonde-oeil;float L=length(d),t=dot(r,d)/L;if(t<L-2.&&length(r-d/L*t)<vise.w*(.97+.06*hach(gl_FragCoord.xy)))discard;}'; // ce qui se met entre la caméra et la voiture suivie s'efface, voir vise
   const COUL_CUBES = ['#17804a', '#e9edee', '#262c32', '#d42a22', '#1769c2', '#f0ae10', '#d8bd85']; // la couleur c d'un bloc
@@ -240,7 +240,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       const lisse = Float64Array.from(p.courbe, (_, i) => { let s = 0; for (let k = -6; k <= 6; k++) s += p.courbe[(i + k + n) % n]; return s / 13; });
       const vibreur = i => { for (let k = -4; k <= 4; k += 2) if (Math.abs(p.courbe[(i + k + n) % n]) > 0.009) return (i >> 1) & 1 ? rouge : blanc; return null; };
       const ligne = i => S.borne(lisse[i] * D(i) * 52, -D(i) * 0.6, D(i) * 0.6); // trace de gomme, vers l'intérieur des virages
-      const terrains = SOLS.map(c => c && coul(c)), dessus = i => p.sols && terrains[p.sols[i]] || gris;
+      const terrains = SOLS.map(c => c && coul(c)), dessus = i => p.sols && terrains[p.sols[i]] || gris, force = coul('#9d8cff'), sombre = coul('#332a80'); // sur un sol magnétique : des bandes en travers et deux lignes de force
       // Le dessus de la route est une seule surface, celle sur laquelle roulent les voitures (voir surface dans sim.js). Chaque tronçon est découpé dans sa largeur, là où la couleur change et au moins tous les 2 m :
       // rien n'est posé par-dessus, donc rien ne scintille ni ne dépasse, même en plein dévers. couches : [bord gauche, bord droit, couleur], la dernière gagne ; un bord est fixe ou fonction de i.
       const V = (q, i) => typeof q === 'function' ? q(i) : q;
@@ -250,6 +250,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         const s = (i + 1) % n; if ((i - i0) % 200 === 199) clore(); if (p.trou[i] || p.trou[s]) continue;
         const couches = [[moins(B), B, beton], [moins(D), D, dessus(i)]], vib = vibreur(i);
         if (!(p.sols && p.sols[i])) couches.push([j => ligne(j) - 1.5, j => ligne(j) + 1.5, gomme]);
+        if (p.sols && S.SOLS[p.sols[i]] && S.SOLS[p.sols[i]].aimant) { if (i % 6 < 3) couches[1][2] = sombre; for (const c of [-0.55, 0.55]) couches.push([j => c * D(j) - 0.3, j => c * D(j) + 0.3, force]); }
         const bombe = p.bosse && (p.bosse[i] > 0.05 || p.bosse[s] > 0.05), garde = [0, 1].map(f => p.gardes && p.gardes[f][i]); if (bombe && !(p.sols && p.sols[i])) couches.splice(2, 1, [j => -0.42 * D(j), j => 0.42 * D(j), clair]); // le milieu clair montre la bosse
         for (const c of [-1, 1]) { const a = d => j => c * (D(j) + d), paire = (u, v, q) => couches.push(c < 0 ? [a(v), a(u), q] : [a(u), a(v), q]); if (garde[(c + 1) / 2]) { paire(-0.5, 0.4, vert); continue; } paire(-0.4, -0.1, blanc); if (vib) paire(0, 1.2, vib); }
         // plat : dans sa largeur, ce tronçon est tout droit et n'a qu'une normale. Le découper tous les 2 m ne changerait rien, à 2 mm près dans un virage en pente.
