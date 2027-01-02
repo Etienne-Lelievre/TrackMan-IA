@@ -20,6 +20,7 @@ Tout tourne dans le navigateur, sans serveur. Les circuits, les IA et l'entraîn
 | `circuits.js` | Les circuits tout faits, écrits pièce après pièce |
 | `circuits-reels.js` | Les 40 vrais circuits, à l'échelle 1. Tracés : [f1-circuits](https://github.com/bacinger/f1-circuits) de Tomislav Bacinger, licence MIT |
 | `scene.js` | La 3D : stade, circuit, voitures |
+| `voitures.js` | Les formes des trois voitures (Formule, GT, camion), triangle par triangle, et leur version allégée |
 | `effets.js` | Fumée, traces de pneus, poussière et couleur des pneus selon le sol |
 | `app.js` | L'interface : apprentissage, éditeur, réglages, courses |
 | `aide.js` | Les points d'interrogation : tous les textes d'explication sont en haut du fichier |
@@ -45,6 +46,7 @@ node test-physique.js       # suspension, loopings, chocs, atterrissages, ponts,
 node test-vol.js            # les IA sentent leur rotation en l'air et apprennent à freiner pour retomber à plat
 node test-obstacles.js      # obstacles d'équerre sur les routes en pente, penchées ou verticales, et chocs comptés pour la punition
 node test-effets.js        # couleur des pneus selon le sol, fondu, fumée en dérapage seulement
+node test-voitures.js      # les trois voitures : taille, poids, roues, version allégée
 node test-herbe.js          # rouler dans l'herbe, checkpoints, anciennes IA
 node test-portes.js         # les arches : passage compté dessous, poteaux et bandeau solides
 node test-zones.js          # zones de points sur des routes superposées

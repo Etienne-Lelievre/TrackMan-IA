@@ -80,26 +80,38 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     }
     g.computeVertexNormals(); g.translate(x, y, z); return g;
   }
-  const roue = (r, l, x, z) => { const n = leger ? 10 : 14, g = new THREE.CylinderGeometry(r, r, l, n); g.rotateZ(Math.PI / 2); g.translate(x, r * Math.cos(Math.PI / n), z); g.setAttribute('pneu', g.attributes.uv); return g; }; // 10 ou 14 côtés, pas 8 ni 12 : c'est un plat, et non une arête, qui touche le sol
-  const casque = (x, y, z) => { const g = new THREE.SphereGeometry(0.24, leger ? 6 : 10, leger ? 4 : 8); g.translate(x, y, z); return g; };
+  const MODELES = Object.fromEntries(Voitures.noms.map(n => [n, () => Voitures.construire(n, leger)])); // les formes sont dans voitures.js
 
-  /* ---------- Modèles fournis : l'avant est vers z+, longueur d'environ 5 m ---------- */
-  // peinture : pièces colorées selon le classement ; sombre : pneus, vitres, pilote.
-  const MODELES = {
-    formule: () => ({ poste: 'formule',
-      peinture: fusion([boite(0.95, 0.5, 2.5, 0, 0.5, -0.55, 0.85, 0.8), boite(0.8, 0.42, 2, 0, 0.48, 1.65, 0.4), boite(0.55, 0.55, 1.1, 0, 0.95, -1.05, 0.7, 0.5),
-        boite(0.6, 0.4, 1.7, 0.72, 0.42, -0.5, 0.7), boite(0.6, 0.4, 1.7, -0.72, 0.42, -0.5, 0.7), boite(2, 0.08, 0.5, 0, 0.25, 2.55), boite(1.6, 0.08, 0.5, 0, 1.12, -2.25), boite(0.07, 0.6, 0.6, 0.8, 0.9, -2.25), boite(0.07, 0.6, 0.6, -0.8, 0.9, -2.25)]),
-      sombre: fusion([roue(0.38, 0.42, 0.95, 1.6), roue(0.38, 0.42, -0.95, 1.6), roue(0.42, 0.52, 0.95, -1.6), roue(0.42, 0.52, -0.95, -1.6), casque(0, 0.98, -0.2), boite(1.7, 0.08, 0.1, 0, 0.42, 1.6), boite(1.7, 0.08, 0.1, 0, 0.45, -1.6)])
-    }),
-    gt: () => ({
-      peinture: fusion([boite(1.85, 0.5, 4.5, 0, 0.6, 0, 0.88), boite(1.5, 0.12, 1.5, 0, 1.33, -0.35, 1, 0.9), boite(1.75, 0.07, 0.4, 0, 1.25, -2.1), boite(0.08, 0.4, 0.3, 0.6, 1.02, -2.1), boite(0.08, 0.4, 0.3, -0.6, 1.02, -2.1)]),
-      sombre: fusion([boite(1.6, 0.5, 2.3, 0, 1.06, -0.3, 0.95, 0.78), boite(1.9, 0.14, 4.55, 0, 0.32, 0, 0.9), roue(0.36, 0.3, 0.85, 1.4), roue(0.36, 0.3, -0.85, 1.4), roue(0.36, 0.3, 0.85, -1.4), roue(0.36, 0.3, -0.85, -1.4)])
-    }),
-    camion: () => ({ poste: 'camion',
-      peinture: fusion([boite(2.1, 1.7, 2.9, 0, 1.75, -0.9), boite(2, 1.35, 1.35, 0, 1.4, 1.45, 0.95)]),
-      sombre: fusion([boite(1.7, 0.25, 4.6, 0, 0.7, 0), boite(1.75, 0.55, 0.2, 0, 1.6, 2.1, 0.95), roue(0.5, 0.4, 0.85, 1.4), roue(0.5, 0.4, -0.85, 1.4), roue(0.5, 0.4, 0.85, -1.5), roue(0.5, 0.4, -0.85, -1.5)])
-    })
-  };
+  /* ---------- Roues ---------- */
+  // Elles tournent et braquent sur la carte graphique : toute la foule reste en un seul dessin, et la jante est peinte sans triangle de plus. Pour chaque voiture, sale : la couleur du sol sur ses pneus (v.sale, effets.js) ;
+  // tour : la distance roulée (m), l'angle des roues avant, et le flou des branches. À pleine vitesse, une roue avancerait de plus d'une branche par image et semblerait tourner à l'envers : on la montre plus lente (v.roule), et un peu floue.
+  function rouler(geo, nb) { // geo : une forme de voitures.js ou d'un .glb ; rend sa copie pour nb voitures
+    const g = new THREE.BufferGeometry(), a = (nom, n) => { const q = new THREE.InstancedBufferAttribute(new Float32Array(nb * n), n); g.setAttribute(nom, q); return q; }; for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); g.setIndex(geo.index);
+    const sale = a('sale', 4), tour = a('tour', 3);
+    return { geo: g, mettre(k, v) { if (v.sale) sale.array.set(v.sale, k * 4); else sale.array.fill(0, k * 4, k * 4 + 4); const t = tour.array, i = k * 3; t[i] = v.roule || 0; t[i + 1] = -0.4 * (v.braque || 0); t[i + 2] = 0.7 * S.borne((Math.abs(v.v) - 10) / 30, 0, 1); }, envoyer() { sale.needsUpdate = tour.needsUpdate = true; } };
+  }
+  function pneus(mat, jante = [0, 0, 0, 0]) { // jante : voir voitures.js. Un .glb n'a que la couleur de ses pneus : sans jante ni pivot, rien n'y tourne.
+    mat.customProgramCacheKey = () => 'pneus'; mat.onBeforeCompile = s => {
+      s.uniforms.dessin = { value: new THREE.Vector4(...jante) };
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+        attribute float pneu;attribute vec4 sale;attribute vec3 tour,jante,pivot;varying vec4 vSale;varying vec3 vPneu,vJante;varying vec2 vTour;
+        mat2 braque(){float a=pneu*step(.01,pivot.y)*tour.y,c=cos(a),s=sin(a);return mat2(c,-s,s,c);}`)
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal.xz=braque()*objectNormal.xz;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.xz=pivot.xy+braque()*(transformed.xz-pivot.xy);vSale=sale*pneu;vPneu=position;vJante=jante;vTour=vec2(pneu*tour.x/max(pivot.z,.1),tour.z);');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSale;varying vec3 vPneu,vJante;varying vec2 vTour;uniform vec4 dessin;' + BRUIT).replace('#include <color_fragment>', `#include <color_fragment>
+        float gomme=1.;if(vJante.z>.5){
+          float r=length(vJante.xy),a=atan(vJante.y,vJante.x)+vTour.x,f=vTour.y,p=fwidth(r)+.004;
+          if(vJante.z>1.5)diffuseColor.rgb*=1.+1.1*(1.-f)*smoothstep(.4,.46,abs(fract(a*3.1831)-.5)); // vingt marques en travers du pneu
+          else{ // la face : un liseré en deux arcs, puis la jante, son bord, ses branches et son moyeu
+            float n=dessin.x,R=dessin.y,q=abs(fract(a*n/6.28318)-.5)*6.28318/n*r,b=mix(1.-smoothstep(dessin.z-p,dessin.z+p,q),min(1.,dessin.z*n/3.14/max(r,.05)),f);
+            vec3 j=mix(vec3(.012),vec3(.52,.54,.57),max(max(b,1.-smoothstep(.16,.16+p,r)),smoothstep(R-.07-p,R-.07,r)));if(r<.07)j=vec3(.05);
+            float m=step(.5,dessin.w)*smoothstep(.79-p,.79,r)*(1.-smoothstep(.84,.84+p,r))*mix(smoothstep(.1,.14,abs(fract(a*.31831)-.5)),.75,f);
+            gomme=smoothstep(R,R+p,r);diffuseColor.rgb=mix(j,mix(diffuseColor.rgb,dessin.w>1.5?vec3(.75,.75,.72):vec3(.85,.42,.02),m),gomme);
+          }}
+        {vec4 q=vSale*gomme*(.7+.6*bruit(vPneu.yz*9.+vPneu.x*5.));diffuseColor.rgb=diffuseColor.rgb*(1.-q.a)+q.rgb;}`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif(vJante.z<-.5)roughnessFactor=.1;'); // les vitres
+    }; return mat;
+  }
 
   /* ---------- Poste de pilotage, pour la vue pilote (x+ est à gauche du pilote) ---------- */
   const barre = (a, b, r, r2 = r) => { // tube entre deux points
@@ -107,33 +119,27 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), d.clone().normalize()))); g.translate(A.x + d.x / 2, A.y + d.y / 2, A.z + d.z / 2); return g;
   };
   const gantRond = (a, b, c, x, y, z) => { const g = new THREE.SphereGeometry(1, 14, 10); g.scale(a, b, c); g.translate(x, y, z); return g; };
-  const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new V3(...q))), 24, r, 8);
-  // oeil : la tête du pilote ; volant : son centre ; peinture et sombre : ce qui entoure le pilote, en plus de la carrosserie.
+  // oeil : la tête du pilote ; volant : son centre ; sombre : ce qui entoure le pilote, en plus du modèle vu de dedans (voitures.js).
   // Un modèle importé prend le poste de la GT : on ne sait pas où est le siège dans un .glb.
   const POSTES = {
-    formule: () => ({ oeil: [0, 1.1, -0.2], volant: [0, 0.87, 0.36], roues: [0.38, 0.42, 0.95, 1.6], carrosserie: MODELES.formule().peinture,
-      peinture: [boite(0.1, 0.16, 1.15, 0.4, 0.78, 0.05, 0.9), boite(0.1, 0.16, 1.15, -0.4, 0.78, 0.05, 0.9), boite(0.72, 0.14, 0.3, 0, 0.72, 0.72, 0.8), boite(0.2, 0.11, 0.07, 0.66, 0.87, 0.55), boite(0.2, 0.11, 0.07, -0.66, 0.87, 0.55)],
-      sombre: [boite(0.72, 0.03, 1.2, 0, 0.725, 0), barre([0.42, 0.8, 0.5], [0.6, 0.86, 0.55], 0.012), barre([-0.42, 0.8, 0.5], [-0.6, 0.86, 0.55], 0.012),
-        tube([[0.44, 1.02, -0.75], [0.46, 1.27, -0.2], [0.36, 1.31, 0.38], [0, 1.31, 0.68], [-0.36, 1.31, 0.38], [-0.46, 1.27, -0.2], [-0.44, 1.02, -0.75]], 0.028),
-        ...[1, -1].flatMap(s => [barre([s * 0.25, 0.6, 1.3], [s * 0.8, 0.46, 1.58], 0.018), barre([s * 0.2, 0.6, 1.75], [s * 0.8, 0.46, 1.62], 0.018)])],
-      voile: [barre([0, 0.76, 0.86], [0, 1.3, 0.68], 0.016)], miroirs: [[0.66, 0.87, 0.51, 0.17, 0.08], [-0.66, 0.87, 0.51, 0.17, 0.08]] }),
-    gt: () => ({ oeil: [0.36, 1.16, -0.42], volant: [0.36, 0.9, 0.16], carrosserie: boite(1.85, 0.5, 4.5, 0, 0.6, 0, 0.88), peinture: [],
-      sombre: [boite(1.6, 0.26, 0.5, 0, 0.8, 0.6), boite(0.44, 0.09, 0.24, 0.36, 0.96, 0.5), boite(0.3, 0.2, 0.06, -0.02, 0.86, 0.34), boite(1.5, 0.04, 1.5, 0, 1.42, -0.65), boite(1.6, 0.02, 1.5, 0, 0.865, -0.35),
-        ...[1, -1].flatMap(s => [barre([s * 0.8, 0.88, 0.88], [s * 0.72, 1.4, 0.12], 0.032), barre([s * 0.72, 1.4, 0.12], [s * 0.72, 1.4, -1.3], 0.035), barre([s * 0.76, 0.85, -0.75], [s * 0.7, 1.4, -0.75], 0.05), boite(0.07, 0.2, 1.7, s * 0.82, 0.8, -0.1), boite(0.2, 0.13, 0.07, s * 0.98, 0.98, 0.62), barre([s * 0.82, 0.9, 0.62], [s * 0.95, 0.95, 0.62], 0.014)]), boite(0.24, 0.07, 0.03, -0.02, 1.33, 0.13)],
-      voile: [], miroirs: [[0.98, 0.98, 0.58, 0.17, 0.1], [-0.98, 0.98, 0.58, 0.17, 0.1], [-0.02, 1.33, 0.112, 0.22, 0.055]] }),
-    camion: () => ({ oeil: [0.48, 1.76, 0.95], volant: [0.48, 1.42, 1.5], carrosserie: MODELES.camion().peinture, peinture: [],
-      sombre: [boite(1.9, 0.34, 0.45, 0, 1.24, 1.95), boite(0.5, 0.12, 0.2, 0.48, 1.45, 1.85), boite(1.9, 0.06, 1.4, 0, 2.12, 1.4), boite(1.86, 0.1, 0.06, 0, 2.05, 2.08),
-        ...[1, -1].flatMap(s => [barre([s * 0.93, 1.35, 2.12], [s * 0.9, 2.12, 2.05], 0.045), barre([s * 0.94, 1.3, 0.8], [s * 0.94, 2.1, 0.8], 0.06), boite(0.07, 0.3, 1.4, s * 0.95, 1.22, 1.45), boite(0.22, 0.42, 0.08, s * 1.2, 1.72, 2), barre([s * 0.95, 1.9, 2.05], [s * 1.15, 1.85, 2], 0.016), barre([s * 0.95, 1.55, 2.05], [s * 1.15, 1.6, 2], 0.016)])],
-      voile: [], miroirs: [[1.2, 1.72, 1.955, 0.18, 0.37], [-1.2, 1.72, 1.955, 0.18, 0.37]] })
+    formule: () => ({ oeil: [0, 0.97, -0.14], volant: [0, 0.765, 0.33],
+      sombre: [boite(0.5, 0.1, 0.2, 0, 0.68, 0.5)],
+      voile: [barre([0, 1.08, 0.36], [0, 0.69, 0.58], 0.016)], miroirs: [[0.56, 0.825, 0.555, 0.15, 0.07], [-0.56, 0.825, 0.555, 0.15, 0.07]] }),
+    gt: () => ({ oeil: [0.3, 1.07, -0.34], volant: [0.3, 0.86, 0.2],
+      sombre: [boite(1.5, 0.02, 2.2, 0, 0.64, -0.5), boite(1.3, 0.12, 0.5, 0, 0.85, 0.6, 0.9), boite(0.4, 0.08, 0.22, 0.3, 0.93, 0.54), ...[1, -1].map(s => boite(0.07, 0.1, 1.5, s * 0.76, 0.88, -0.1)), boite(0.22, 0.06, 0.03, -0.02, 1.15, 0.11)],
+      voile: [], miroirs: [[0.94, 0.965, 0.49, 0.16, 0.1], [-0.94, 0.965, 0.49, 0.16, 0.1], [-0.02, 1.15, 0.092, 0.2, 0.048]] }),
+    camion: () => ({ oeil: [0.48, 1.76, 0.95], volant: [0.48, 1.42, 1.5],
+      sombre: [boite(1.8, 0.02, 1.2, 0, 1.36, 1.35), boite(1.8, 0.3, 0.45, 0, 1.24, 1.95), boite(0.5, 0.12, 0.2, 0.48, 1.45, 1.85), ...[1, -1].flatMap(s => [boite(0.07, 0.1, 1.2, s * 0.94, 1.34, 1.45), barre([s * 0.94, 1.3, 1.02], [s * 0.88, 2.1, 1.02], 0.05)])],
+      voile: [], miroirs: [[1.1, 1.725, 2.155, 0.15, 0.42], [-1.1, 1.725, 2.155, 0.15, 0.42]] })
   };
   class Poste {
     constructor(nom) {
       const d = POSTES[nom](), G = this.g = new THREE.Group(), mat = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, envMapIntensity: 0.45, ...o }), mettre = (geo, m, ou = G) => { const q = new THREE.Mesh(geo, m); ou.add(q); return q; };
       const noir = mat('#1b2024'), gant = mat('#e9ecee'), manche = mat('#c9261d'); this.oeil = d.oeil; this.peinture = mat('#ffffff', { roughness: 0.34, envMapIntensity: 0.4 });
-      mettre(fusion([d.carrosserie, ...d.peinture]), this.peinture).castShadow = true; mettre(fusion(d.sombre), noir);
+      const dedans = Voitures.construire(nom, leger, true), un = (geo, m) => { const q = new THREE.InstancedMesh(geo, m, 1); q.setMatrixAt(0, new THREE.Matrix4()); q.castShadow = true; q.frustumCulled = false; G.add(q); }; // une foule d'une seule voiture, pour que ses roues tournent pareil
+      this.peinture.vertexColors = true; mettre(dedans.peinture, this.peinture).castShadow = true; this.roues = rouler(dedans.sombre, 1); un(this.roues.geo, pneus(mat('#ffffff', { vertexColors: true }), dedans.jante)); mettre(fusion(d.sombre), noir);
       if (d.voile.length) mettre(fusion(d.voile), mat('#1b2024', { transparent: true, opacity: 0.4 })); // le montant devant les yeux : avec deux yeux, on voit au travers
       for (const [x, y, z, l, h] of d.miroirs) { const m = mettre(new THREE.PlaneGeometry(l, h), mat('#dfe8ee', { roughness: 0.08, metalness: 1, envMapIntensity: 1 })); m.position.set(x, y, z); m.rotation.y = Math.PI; }
-      this.roues = d.roues ? [1, -1].map(s => { const [r, l, x, z] = d.roues, g = new THREE.CylinderGeometry(r, r, l, 28); g.rotateZ(Math.PI / 2); const m = mettre(g, mat('#15191d')); m.position.set(s * x, r, z); m.castShadow = true; return m; }) : [];
       // Volant, incliné vers le pilote, avec son écran et ses mains
       const pied = new THREE.Group(), v = this.volant = new THREE.Group(); pied.position.set(...d.volant); pied.rotation.x = 0.3; pied.add(v); G.add(pied); this.pied = pied;
       const plat = nom === 'formule', R = this.R = plat ? 0.14 : nom === 'camion' ? 0.2 : 0.17;
@@ -149,7 +155,7 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
       this.angle = 0; this.t = new V3(); this.haut = new V3(0, 1, 0);
     }
     regler(v, vMax, k) { // volant, bras, roues avant et écran suivent les commandes de la voiture
-      this.angle += (v.volant - this.angle) * k; this.volant.rotation.z = this.angle * 1.05; for (const r of this.roues) r.rotation.y = -this.angle * 0.45; this.pied.updateMatrix(); this.volant.updateMatrix();
+      this.angle += (v.volant - this.angle) * k; this.volant.rotation.z = this.angle * 1.05; this.pied.updateMatrix(); this.volant.updateMatrix();
       for (const b of this.bras) { const t = this.t.set(b.s * this.R, -0.02, -0.03).applyMatrix4(this.volant.matrix).applyMatrix4(this.pied.matrix).sub(b.coude), l = t.length(); b.bras.position.copy(b.coude); b.bras.scale.y = l; b.bras.quaternion.setFromUnitVectors(this.haut, t.divideScalar(l)); }
       const km = Math.round(v.v * 3.6), feux = Math.round(S.borne(v.v / vMax, 0, 1) * 10), gaz = Math.round(v.gaz * 10), cle = km + '/' + feux + '/' + gaz; if (cle === this.cle) return; this.cle = cle;
       const x = this.toile.getContext('2d'); x.fillStyle = '#0a1116'; x.fillRect(0, 0, 256, 128); for (let i = 0; i < 10; i++) { x.fillStyle = i >= feux ? '#26333b' : i < 5 ? '#27c45a' : i < 8 ? '#ffc81e' : '#f0431e'; x.fillRect(12 + i * 23.6, 8, 19, 13); }
@@ -593,24 +599,19 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
         if (!geo[k]) continue;
         const m = this[k] = new THREE.InstancedMesh(geo[k], new THREE.MeshStandardMaterial({ color: k === 'sombre' ? '#15191d' : '#ffffff', roughness: k === 'sombre' ? 0.6 : 0.34, metalness: 0, envMapIntensity: k === 'sombre' ? 0.6 : 0.4 }), MAX);
         m.castShadow = true; m.receiveShadow = false; m.frustumCulled = false; this.s.add(m);
-        if (k === 'sombre') { geo[k].setAttribute('sale', this.sale = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4)); this.salir(m.material); }
+        m.material.vertexColors = !!geo[k].attributes.color; if (k === 'sombre') { if (m.material.vertexColors) m.material.color.set('#ffffff'); this.roues = rouler(geo[k], MAX); m.geometry = this.roues.geo; pneus(m.material, geo.jante); }
         if (k === 'peinture') m.setColorAt(0, coul('#fff')); // avant count = 0 : la place des couleurs est réservée ici
         m.count = 0;
       }
       // Les fantômes : les IA quand quelqu'un conduit. D'abord leur profondeur seule, sinon on verrait l'intérieur de la caisse, puis leur couleur ; un peu en retrait : dans la voiture de la personne, ils ne scintillent pas.
-      if (this.spectres) for (const m of this.spectres) { this.s.remove(m); m.material.dispose(); m.dispose(); }
+      if (this.spectres) for (const m of this.spectres) { this.s.remove(m); if (m.geometry.attributes.tour) m.geometry.dispose(); m.material.dispose(); m.dispose(); }
+      this.rouesF = geo.sombre ? rouler(geo.sombre, FANTOMES) : null;
       const S0 = this.spectres = ['peinture', 'sombre'].filter(k => geo[k]).flatMap(k => [0, 1].map(passe => {
-        const o = this[k].material, m = new THREE.InstancedMesh(geo[k], new THREE.MeshStandardMaterial({ color: o.color, roughness: o.roughness, envMapIntensity: o.envMapIntensity, transparent: true, opacity: 0.42, colorWrite: !!passe, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: passe ? 4 : 8 }), FANTOMES);
-        m.renderOrder = passe - 2; m.frustumCulled = false; if (k === 'peinture') m.setColorAt(0, coul('#fff')); m.count = 0; this.s.add(m); return m; // avant la fumée
+        const o = this[k].material, m = new THREE.InstancedMesh(k === 'sombre' ? this.rouesF.geo : geo[k], new THREE.MeshStandardMaterial({ color: o.color, vertexColors: o.vertexColors, roughness: o.roughness, envMapIntensity: o.envMapIntensity, transparent: true, opacity: 0.42, colorWrite: !!passe, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: passe ? 4 : 8 }), FANTOMES);
+        if (k === 'sombre') pneus(m.material, geo.jante); m.renderOrder = passe - 2; m.frustumCulled = false; if (k === 'peinture') m.setColorAt(0, coul('#fff')); m.count = 0; this.s.add(m); return m; // avant la fumée
       })); for (const m of S0) { m.instanceMatrix = S0[0].instanceMatrix; if (m.instanceColor) m.instanceColor = S0[0].instanceColor; }
       if (this.poste) { this.s.remove(this.poste.g); this.vider(this.poste.g); } this.poste = new Poste(geo.poste || 'gt'); this.poste.g.visible = false; this.s.add(this.poste.g);
       if (this.peinture && this.sombre) this.sombre.instanceMatrix = this.peinture.instanceMatrix; // mêmes positions : calculées et envoyées une seule fois
-    }
-    salir(mat) { // les pneus prennent la couleur du sol, par taches ; sale : voir v.sale dans effets.js
-      mat.customProgramCacheKey = () => 'pneus'; mat.onBeforeCompile = s => {
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float pneu;attribute vec4 sale;varying vec4 vSale;varying vec3 vPneu;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSale=sale*pneu;vPneu=position;');
-        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSale;varying vec3 vPneu;' + BRUIT).replace('#include <color_fragment>', '#include <color_fragment>\n{vec4 q=vSale*(.7+.6*bruit(vPneu.yz*9.+vPneu.x*5.));diffuseColor.rgb=diffuseColor.rgb*(1.-q.a)+q.rgb;}');
-      };
     }
     place(v, f, monde, sortie) { // position affichée d'une voiture, éliminée ou non : sim.js l'a calculée
       sortie.x = v.px + (v.x - v.px) * f; sortie.y = v.py + (v.y - v.py) * f; sortie.z = v.pz + (v.z - v.pz) * f; sortie.nx = v.nx; sortie.ny = v.ny; sortie.nz = v.nz; return sortie;
@@ -623,20 +624,21 @@ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hach(i),hach(i+vec2(1,
     // couleurs : fonction (voiture, rang) -> THREE.Color ; ordre : voitures de la première à la dernière ; bord : la voiture dans laquelle on est assis, ou null
     voitures(monde, ordre, f, couleur, bord) {
       this.bouger(Math.max(0, monde.t - (1 - f) * S.DT)); if (!leger) this.effets.avancer(this, monde, ordre, f);
+      const ts = monde.t - (1 - f) * S.DT, dt = monde === this.mondeVu ? S.borne(ts - this.tVu, 0, 0.02) : 0, lisse = 1 - Math.exp(-dt * 18); this.mondeVu = monde; this.tVu = ts; // dt : au plus 0,02 s par image, sinon en accéléré les roues sembleraient tourner à l'envers
       const P = {}, O = bord && this.place(bord, f, monde, {}), oa = bord && bord.pa + (bord.a - bord.pa) * f, n = Math.min(MAX, ordre.length), duel = ordre.some(v => v.humain), S0 = this.spectres; let k = 0, fant = 0;
       const vus = leger && (this.tronc ||= new THREE.Frustum()).setFromProjectionMatrix(this.m.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse)), bulle = this.bulle ||= new THREE.Sphere(new V3(), 15); // ce que montrait l'image d'avant, avec de la marge
       for (let r = n - 1; r >= 0; r--) {
-        const v = ordre[r]; this.place(v, f, monde, P); if (vus && v !== bord && !vus.intersectsSphere((bulle.center.set(P.x, P.y, P.z), bulle))) continue;
+        const v = ordre[r]; this.place(v, f, monde, P); if (!v.mort) { v.roule = (v.roule || 0) + 9 * Math.tanh(v.v / 9) * dt; v.braque = (v.braque || 0) + (v.volant - (v.braque || 0)) * lisse; } if (vus && v !== bord && !vus.intersectsSphere((bulle.center.set(P.x, P.y, P.z), bulle))) continue;
         if (O && v !== bord) { const x = P.x - O.x, z = P.z - O.z, s = Math.sin(oa), c = Math.cos(oa); if (Math.abs(x * c - z * s) < 2.1 && Math.abs(x * s + z * c) < 5.5 && Math.abs(P.y - O.y) < 3) continue; } // les voitures se traversent : celles qui sont dans la nôtre boucheraient la vue
         const a = v.pa + (v.a - v.pa) * f; this.orienter(v, a, f);
-        if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z, q: this.q.clone() }; this.poste.peinture.color.copy(couleur(v, r)); if (v.sale) for (const m of this.poste.roues) { const c = m.material.color, s = v.sale; c.set('#15191d').multiplyScalar(1 - s[3]); c.r += s[0]; c.g += s[1]; c.b += s[2]; } continue; }
+        if (v === bord) { this.bord = { x: P.x, y: P.y, z: P.z, a, tangue: this.e.x, roule: this.e.z, q: this.q.clone() }; this.poste.peinture.color.copy(couleur(v, r)); this.poste.roues.mettre(0, v); this.poste.roues.envoyer(); continue; }
         this.m.compose(this.v.set(P.x, P.y + 0.04 * (Math.exp(-r / 270) - 1), P.z), this.q, this.un); // la première a les roues pile sur la route ; les autres s'enfoncent un peu, de 4 cm au plus, pour que des voitures superposées ne scintillent pas
-        if (duel && !v.humain && fant < FANTOMES) { S0[0].setMatrixAt(fant, this.m); if (S0[0].instanceColor) S0[0].setColorAt(fant, couleur(v, r)); fant++; continue; }
+        if (duel && !v.humain && fant < FANTOMES) { S0[0].setMatrixAt(fant, this.m); if (S0[0].instanceColor) S0[0].setColorAt(fant, couleur(v, r)); if (this.rouesF) this.rouesF.mettre(fant, v); fant++; continue; }
         (this.peinture || this.sombre).setMatrixAt(k, this.m);
-        if (this.peinture) this.peinture.setColorAt(k, couleur(v, r)); if (this.sombre) { if (v.sale) this.sale.array.set(v.sale, k * 4); else this.sale.array.fill(0, k * 4, k * 4 + 4); }
+        if (this.peinture) this.peinture.setColorAt(k, couleur(v, r)); if (this.sombre) this.roues.mettre(k, v);
         k++;
       }
-      for (const g of [this.peinture, this.sombre]) if (g) { g.count = k; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true; } if (this.sombre) this.sale.needsUpdate = true;
+      for (const g of [this.peinture, this.sombre]) if (g) { g.count = k; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true; } if (this.sombre) this.roues.envoyer(); if (fant && this.rouesF) this.rouesF.envoyer();
       for (const m of S0) { m.count = fant; if (fant) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } }
     }
     sansVoitures() { for (const g of [this.peinture, this.sombre, ...this.spectres]) if (g) g.count = 0; this.effets.montrer(false); this.lignes.visible = this.chocs.visible = false; }
