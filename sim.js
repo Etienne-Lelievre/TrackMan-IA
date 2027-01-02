@@ -40,19 +40,22 @@
   const CUBES = { tour: {}, treillis: {}, dalle: {}, cube: {}, plateau: { tendre: 1, arbres: 1 }, ile: { tendre: 1, arbres: 1, rond: 0.28 }, bassin: { tendre: 1, bas: 0.15 } }; // le dessus est 15 cm plus bas que la hauteur réglée : une route posée au même niveau passe juste au-dessus, même si sa courbe ondule un peu
   // Un looping remplace la route entre deux points (9e nombre du premier : sa hauteur). Un cylindre couché : la voiture y monte tout droit, fait le tour et ressort à côté. Là, son poids compte toujours en entier, et seule sa vitesse la plaque contre la route. TOURNANT : sur cette distance, avant et après, le travers de la route s'aligne sur celui du looping (m).
   const LOOPING = [20, 80], TOURNANT = 16;
+  // Une branche ('branche') : la 2e route d'un séparateur. Elle part de la route, s'en écarte peu à peu et finit à côté d'elle, à e m. inv : l'inverse, une route qui arrive à côté et s'y réunit. Sur cette longueur la route est à plat, sans bosse ni creux, et elle le redevient en FONDU mètres.
+  const BRANCHE = { l: 70, e: 26 }, FONDU = 24;
   const DEHORS = { mur: 1, poteau: 1, bumper: 1, tourniquet: 1, mobile: 1, ...Object.fromEntries(Object.keys(DECORS).filter(k => !DECORS[k].rangee).map(k => [k, 1])) }, QUILLES = { ecart: 18, cotes: [-0.5, 0.5, 0], r: 0.6, haut: 2.5 }, CHICANE = { ecart: 40, part: 0.55 };
 
   /* ---------- Piste ---------- */
   // sauts (true, ou la place des deux checkpoints en fraction du tour) : la voiture peut quitter la route et la rejoindre plus loin, comme dans Trackmania. Sans : la même physique, elle décolle aussi, mais sortir de la largeur de la route l'élimine.
-  // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite, 90 au plus : un mur), largeur (0 : celle du circuit), barrières jusqu'au point suivant (0 ou 1), bosse au milieu (hauteur en mètres : la route est bombée, son milieu plus haut que ses bords), hauteur du looping qui va jusqu'au point suivant (0 : pas de looping, voir LOOPING)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
+  // points : [[x, z, hauteur, sol jusqu'au point suivant (voir SOLS), dévers en degrés (positif : penche à droite, 90 au plus : un mur), largeur (0 : celle du circuit), barrières jusqu'au point suivant (0 ou 1), bosse au milieu (hauteur en mètres : la route est bombée, son milieu plus haut que ses bords ; négative : elle est creuse, ses bords plus hauts que son milieu), hauteur du looping qui va jusqu'au point suivant (0 : pas de looping, voir LOOPING)], ...]. Courbe qui passe par tous les points, redécoupée tous les 2 m environ.
   // o.pose : le départ et l'arrivée sont des éléments ('depart', 'arrivee') qu'on pose où on veut ; sinon ils sont aux deux bouts de la route. p.debut et p.fin : ces deux bouts ; p.manque : ce qui n'est pas encore posé. o.vide : aucune route n'est encore construite.
   // o.ouvert : départ et arrivée séparés, sinon la courbe se referme. o.strict : tomber dans l'herbe élimine.
   // o.doux : voir plus bas. o.trace : seulement la forme de la route, sans la grille des rayons (bien plus rapide, pour l'éditeur) : aucune voiture ne peut y rouler.
   // o.bords (avec doux et sauts) : de chaque côté d'un trou, la route garde sa propre direction. La réception peut être décalée ou tournée sans tordre le tremplin.
   // o.liens : numéros des points après lesquels la route s'arrête et reprend ailleurs, sans que les deux morceaux soient reliés (Ed.enchainer) : leur 4e nombre vaut 1, comme un trou, mais on passe d'un morceau à l'autre comme on veut.
   // o.annexes : d'autres pistes (Ed.pisteLibre) sur lesquelles on peut rouler, sans qu'elles fassent partie du tour. o.solide : c'est l'une d'elles.
+  // o.voisines : d'autres routes devant lesquelles les barrières s'interrompent.
   // o.cubes : [{ t: un des CUBES, x, z: son coin, y: hauteur de son dessous au-dessus de l'herbe, l: sa taille selon x, p: selon z, h: sa hauteur, c: couleur }]. Ils ne suivent pas la route : ils sont posés sur le terrain.
-  // o.elements : [{ t: 'cp' | 'bloc' | une des PLAQUES | 'mur' | 'poteau' | 'bumper' | 'tourniquet' | 'mobile' | 'quilles' | 'chicanes' | 'passage' | 'barrieres' | un des TUNNELS ou des DECORS, u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur, v: tours par minute d'un tourniquet ou secondes d'un aller-retour }]. Absent : deux checkpoints aux tiers.
+  // o.elements : [{ t: 'cp' | 'bloc' | une des PLAQUES | 'mur' | 'poteau' | 'bumper' | 'tourniquet' | 'mobile' | 'quilles' | 'chicanes' | 'passage' | 'barrieres' | 'branche' | un des TUNNELS ou des DECORS, u: place (numéro du point, plus la fraction jusqu'au suivant), e: écart à droite du milieu (m), l: largeur (m), a: tourné vers la droite (degrés), h: hauteur, v: tours par minute d'un tourniquet ou secondes d'un aller-retour }]. Absent : deux checkpoints aux tiers.
   // Les tunnels posés au même endroit ne se superposent pas, ils se raccordent. Même sorte et même hauteur : ils n'en font qu'un. Sinon le plus court reste entier et l'autre s'arrête contre lui.
   // l : [{ t, k: numéro de l'objet, H: hauteur, i: morceau de route, m: du morceau i au milieu du tunnel (en morceaux), l: demi-longueur (m) }]. Rend les tronçons à bâtir, avec en plus qui : les objets dont ils viennent, et voisins : ce qui touche chaque bout.
   function raccorder(l, n, pas, ouvert) {
@@ -68,7 +71,26 @@
     for (const q of mis) q.voisins = [-1, 1].map(s => { const v = mis.find(f => !TUNNELS[f.t].ecart && [-tour, 0, tour].some(t => Math.abs(loin(q, f) + t - s * (q.l + f.l)) < 1e-6)); return v ? { t: v.t, H: v.H } : null; });
     return mis.sort((a, b) => a.k - b.k);
   }
+  // Une route à part : o.solide, et rien au-delà de ses deux bouts. d : 1 si P a un point de plus à chaque bout, qui donne sa direction.
+  function detacher(P, largeur, o, d = 1) {
+    const p = creerPiste(P, largeur, true, { ouvert: !!d, doux: true, bords: true, pose: true, trace: true, solide: true, ...o }); p.decal = d; p.ligneA = p.arrivee; p.debut = p.depart = d ? p.place(1) : 0; p.fin = p.arrivee = d ? p.place(P.length - 2) : p.n - 1; for (let i = 0; i < p.n; i++) if (i < p.depart || i > p.arrivee) p.trou[i] = 1; return p;
+  }
+  // Une 2e route qui part d'un séparateur et revient sur la première : suit dit à quel endroit de la première correspond chacun de ses bouts. Une voiture qui la prend avance alors autant que sur l'autre. p : la première route ; rend les portions [de, à] qui ont ainsi deux chemins.
+  // ponytail: une seule suite de routes par séparateur. Un séparateur posé sur une route à part n'est pas suivi.
+  function rattacher(p, branches, annexes) {
+    const bout = (q, c) => { const i = c ? q.arrivee : q.depart; return [q.x[i], q.h[i], q.z[i]]; }, pres = (A, B) => Math.hypot(A[0] - B[0], A[2] - B[2]) < 3 && Math.abs(A[1] - B[1]) < 2, doubles = [];
+    for (const b of branches) if (!b.fourche.inv) {
+      const suite = [[b, 1]]; let fin = -1; for (let q = b, s = 1; fin < 0;) {
+        const E = bout(q, s > 0), r = annexes.find(r => !suite.some(([q]) => q === r) && (pres(bout(r, 0), E) || pres(bout(r, 1), E))); if (q !== b) { let d = Infinity; for (let i = 0; i < p.n; i++) { const c = Math.hypot(p.x[i] - E[0], p.z[i] - E[2]); if (c < p.demi[i] + 1 && c < d && !p.trou[i] && Math.abs(p.h[i] - E[1]) < 2) { d = c; fin = i; } } }
+        if (fin < 0) { if (!r) break; s = pres(bout(r, 0), E) ? 1 : -1; q = r; suite.push([r, s]); }
+      }
+      const a = (b.fourche.de + p.n) % p.n, d = p.ouvert ? fin - a : (fin - a + p.n) % p.n, long = q => q.arrivee - q.depart, L = suite.reduce((s, [q]) => s + long(q) * q.pas, 0); if (fin < 0 || d <= 0) continue;
+      let c = 0; for (const [q, s] of suite) { const A = a + d * c / L; c += long(q) * q.pas; const B = a + d * c / L; q.suit = s > 0 ? [A, B] : [B, A]; } doubles.push([a, a + d]);
+    }
+    return doubles;
+  }
   function creerPiste(points, largeur, sauts = false, o = {}) {
+    if (o.elements && o.elements.some(q => q.t === 'branche')) sauts ||= true;
     const P = points.length, tonneau = points.some((q, i) => q[8] && q[3] !== 1 && (!o.ouvert || i < P - 1)) ? points.map((q, i) => q[3] !== 1 && (!o.ouvert || i < P - 1) ? q[8] && borne(q[8], ...LOOPING) || 0 : 0) : null; // la hauteur du looping de chaque portion
     if (tonneau) { sauts ||= true; o = { ...o, doux: true, bords: true }; const plat = points.map((q, i) => tonneau[i] || tonneau[(i + P - 1) % P] ? [q[0], q[1], q[2] || 0, q[3] || 0, 0, q[5] || 0, q[6] || 0, 0, q[8] || 0] : q); return tracerPiste(plat, largeur, sauts, o, tonneau, points); } // à plat à l'entrée et à la sortie
     return tracerPiste(points, largeur, sauts, o, null, points);
@@ -121,13 +143,22 @@
       if (vraie[k] || vraie[(k + 1) % P]) { ch[i] = Math.max(1e-9, Math.cos(pli)); dev[i] = Math.sin(pli); } else { dev[i] = Math.tan(pli); bosse[i] = lisse(A[7] || 0, B[7] || 0, v - k); } garde[i] = A[6] ? 1 : 0; // une route en mur n'est pas bombée
       const type = ouvert && k === P - 1 ? 0 : points[ouvert ? k : j / 40 | 0][3] || 0; if (type === 1) trou[i] = sauts ? 1 : 0; else sols[i] = type;
     }
+    if (o.solide) for (let i = 0; i < n - 1; i++) garde[i] = points[(u[i] + u[i + 1]) / 2 | 0][6] ? 1 : 0; // une route à part : le milieu du morceau décide, sinon sa barrière commence 2 m trop loin
+    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], debut = ouvert ? Math.round(ELAN / pas) : 0, fini = ouvert ? n - 1 - Math.round(FUITE / pas) : 0;
+    // Les séparateurs : de, vers : les morceaux où la 2e route quitte la première et où elle finit. Rien au-dessus d'un trou, dans un looping ou sur une route en mur.
+    const fourches = E.filter(q => q.t === 'branche').map(q => {
+      const b = borne(place(q.u), debut, ouvert ? fini : n - 1), m = Math.min(Math.round((q.l || BRANCHE.l) / pas), n >> 1), a = q.inv ? b + m : b - m, de = Math.max(Math.min(a, b), ouvert ? debut : -n), vers = Math.min(Math.max(a, b), ouvert ? fini : 2 * n), F = Math.ceil(FONDU / pas), ici = i => ouvert ? borne(i, 0, n - 1) : (i + 2 * n) % n;
+      if ((vers - de) * pas < 15) return null; for (let i = de - F; i <= vers + F; i++) { const j = ici(i); if (i >= de && i <= vers && trou[j] || ch[j] < 1 || tonneau && tonneau[Math.min(P - 1, u[j] | 0)]) return null; }
+      return { de, vers, e: q.e || BRANCHE.e, inv: !!q.inv, k: E.indexOf(q), F, ici };
+    }).filter(Boolean);
+    for (const { de, vers, F, ici } of fourches) for (let i = de - F + 1; i < vers + F; i++) { const k = i < de ? (de - i) / F : i > vers ? (i - vers) / F : 0, j = ici(i), f = lisse(0, 1, k); if (ouvert && (i < 0 || i >= n)) continue; dev[j] *= f; angle[j] *= f; bosse[j] *= f; }
     // Dans un looping : looping vaut 1 / rayon, (dx, dz) est son sens vu du ciel, le même partout ; lc et ls : de combien la route avance et monte par mètre, dans ce sens. La droite de la route reste horizontale.
     const looping = tonneau && new Float64Array(n), lc = tonneau && new Float64Array(n).fill(1), ls = tonneau && new Float64Array(n), tours = new Int32Array(n).fill(-1), droit = tonneau && new Uint8Array(n);
     if (tonneau) for (let i = 0; i < n; i++) { const k = Math.min(P - 1, u[i] | 0), t = u[i] - k, q = loopings.findIndex(q => q.k === k); if (q < 0 || t < 1e-9) continue; const B = loopings[q], a = 2 * Math.PI * t, c = B.X * B.ex + B.Z * B.ez + B.R * Math.cos(a), s = B.Y + B.R * Math.sin(a), l = Math.hypot(c, s) || 1; tours[i] = q; looping[i] = 1 / B.R; lc[i] = c / l; ls[i] = s / l; [x[i], z[i], h[i]] = B.place(t); garde[i] = 0; }
     const coupe3 = tonneau ? Uint8Array.from(trou, (t, i) => t || looping[i] ? 1 : 0) : trou; // là où la route ordinaire s'interrompt
     const sol = Math.min(o.sol ?? Infinity, ...points.map(q => q[2] || 0), ...(o.libres || []).flatMap(F => F.points.map(q => q[2] || 0))); for (let i = 0; i < n; i++) if (h[i] < sol) h[i] = sol; // l'herbe est au niveau du point le plus bas, et la courbe ne passe jamais dessous : la route y est posée à plat
     const base = Float64Array.from(h), leve = i => (demi[i] + BORDURE) * Math.abs(dev[i]); // dévers : le bord intérieur, bordure comprise, garde sa hauteur, l'autre monte. Moyenne sur 16 m : pas de pli là où le dévers commence ou change de côté.
-    if (dev.some(q => q)) for (let i = 0; i < n; i++) { let t = 0; for (let k = -4; k <= 4; k++) t += leve(ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n); h[i] = Math.max(base[i] + t / 9, sol + leve(i)); }
+    if (!o.calee && dev.some(q => q)) for (let i = 0; i < n; i++) { let t = 0; for (let k = -4; k <= 4; k++) t += leve(ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n); h[i] = Math.max(base[i] + t / 9, sol + leve(i)); }
     const avant = i => i ? i - 1 : ouvert ? 0 : n - 1, apres = i => i < n - 1 ? i + 1 : ouvert ? i : 0;
     for (const [q, B] of loopings.entries()) { // a, b : le dernier morceau de route avant lui et le premier après ; ils ont pu être relevés par un dévers proche
       const la = []; for (let i = 0; i < n; i++) if (tours[i] === q) la.push(i); B.a = avant(la[0]); B.b = apres(la[la.length - 1]); const da = h[B.a] - base[B.a], db = h[B.b] - base[B.b]; for (const i of la) { base[i] = h[i] = B.place(u[i] - B.k)[2]; h[i] += da + (db - da) * (u[i] - B.k); }
@@ -153,12 +184,18 @@
       B.pas = [[B.a, avant], [B.b, apres]].map(([i, suite]) => { const d = [dx[i], dz[i]], a = Math.asin(borne(dz[i] * B.ex - dx[i] * B.ez, -1, 1)); for (let k = 0, m = Math.round(TOURNANT / pas); k < m && !coupe3[i]; k++, i = suite(i)) { const t = a * lisse(1, 0, k / m), c = Math.cos(t), s = Math.sin(t), X = dx[i], Z = dz[i]; (B.caps ||= []).push([i, Math.atan2(X, Z)]); droit[i] = 1; dx[i] = X * c + Z * s; dz[i] = Z * c - X * s; if (suite(i) === i) break; } return d; });
       const T = [B.X * B.ex + B.Z * B.ez + B.R, B.Z * B.ex - B.X * B.ez]; B.travers = Math.atan2(T[1], T[0]); B.long = ((B.b - B.a + n) % n) * pas; delete B.place;
     }
+    const branches = fourches.map(({ de, vers, e, inv, k, ici }) => {
+      const N = Math.max(4, Math.round((vers - de) * pas / 4)), Q = Array.from({ length: N + 1 }, (_, k) => { const f = de + (vers - de) * k / N, i = Math.floor(f), g = f - i, a = ici(i), b = ici(i + 1), m = v => v[a] + (v[b] - v[a]) * g, ou = k => e * lisse(0, 1, inv ? 1 - k / N : k / N), w = ou(k), part = Math.atan((ou(k + 0.01) - ou(k - 0.01)) / (0.02 * (vers - de) / N * pas)); // part : l'angle avec la première route. En pente, elle se penche d'autant pour rester dans le même plan, sans marche entre les deux
+        return [m(x) - m(dz) * w, m(z) + m(dx) * w, m(h), sols[a], Math.atan(Math.tan(m(pente)) * Math.sin(part)) * 180 / Math.PI, m(demi) * 2, garde[a]]; });
+      const loin = (q, i, s) => [q[0] + dx[i] * s, q[1] + dz[i] * s, q[2], 0, 0, q[5]], a = ici(de), b = ici(vers), q = detacher([loin(Q[0], a, -8), ...Q, loin(Q[N], b, 8)], largeur, { sol, calee: true /* dans le plan de la première route : pencher ne la soulève pas */, voisines: [{ x, z, h, demi, n, trou }] });
+      return Object.assign(q, { fourche: { de, vers, inv, e, k }, mere: { x, z, demi, n } });
+    });
     // Grille "distance au bord" (1 case = 1 m) : positive sur la piste. Elle rend les rayons très rapides.
     // ponytail: grille à plat, donc à un pont les rayons voient aussi l'autre route. Une grille par étage si ça gêne.
-    const annexes = o.annexes && o.annexes.length && sauts ? o.annexes : null, m = Math.ceil(Math.max(...demi, ...(annexes || []).map(q => Math.max(...q.demi)))) + 3;
+    const toutes = [...branches, ...(sauts && o.annexes || []).flatMap(q => [q, ...(q.branches || [])])], annexes = toutes.length && !o.solide ? toutes : null, m = Math.ceil(Math.max(...demi, ...toutes.map(q => Math.max(...q.demi)))) + 3;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < n; i++) { x0 = Math.min(x0, x[i]); x1 = Math.max(x1, x[i]); z0 = Math.min(z0, z[i]); z1 = Math.max(z1, z[i]); }
-    if (annexes) for (const q of annexes) for (let i = q.depart; i <= q.arrivee; i++) { x0 = Math.min(x0, q.x[i]); x1 = Math.max(x1, q.x[i]); z0 = Math.min(z0, q.z[i]); z1 = Math.max(z1, q.z[i]); }
+    for (const q of toutes) for (let i = q.depart; i <= q.arrivee; i++) { x0 = Math.min(x0, q.x[i]); x1 = Math.max(x1, q.x[i]); z0 = Math.min(z0, q.z[i]); z1 = Math.max(z1, q.z[i]); }
     x0 = Math.floor(x0) - m - 1; z0 = Math.floor(z0) - m - 1;
     const W = Math.ceil(x1) + m + 2 - x0, H = Math.ceil(z1) + m + 2 - z0, grille = o.trace ? null : new Float32Array(W * H).fill(-3);
     const tracer = (x, z, demi, de, a, n, saute) => { for (let i = de; i < a; i++) {
@@ -178,7 +215,6 @@
       for (let i = 0; i < n; i++) if (!trou[i]) for (let a = Math.floor((x[i] - demi[i] - 7) / 8); a <= Math.floor((x[i] + demi[i] + 7) / 8); a++) for (let b = Math.floor((z[i] - demi[i] - 7) / 8); b <= Math.floor((z[i] + demi[i] + 7) / 8); b++) { const k = a * 4096 + b; if (cases.has(k)) cases.get(k).push(i); else cases.set(k, [i]); }
     }
     // Départ, arrivée et éléments posés sur la route
-    const place = v => { let i = 0; while (i < n - 1 && u[i] < v) i++; return i && v - u[i - 1] < u[i] - v ? i - 1 : i; }, E = o.elements || [], debut = ouvert ? Math.round(ELAN / pas) : 0, fini = ouvert ? n - 1 - Math.round(FUITE / pas) : 0;
     const pose = t => o.pose ? E.find(q => q.t === t) : null, posee = q => { let i = borne(place(q.u), debut, ouvert ? fini : n - 1); while (looping && looping[i]) i = apres(i); return i; }, D = pose('depart'), A = ouvert || !D ? pose('arrivee') : null, manque = o.pose ? [...(D ? [] : ['depart']), ...(A || !ouvert ? [] : ['arrivee'])] : [];
     const depart = D ? posee(D) : debut, arrivee = !ouvert && !A ? depart : A ? posee(A) : fini, L = ouvert ? Math.max(pas, (arrivee - depart) * pas) : total; // une boucle part toujours de son premier point : l'éditeur y met le départ
     const  turbos = E.some(q => PLAQUES[q.t]) ? Array.from({ length: n }, () => null) : null, plaques = [], blocs = [], murs = [], ronds = [], mobiles = [], toits = [], tunnels = [], decors = [];
@@ -270,8 +306,8 @@
     const sansDebut = o.pose && ouvert && (!D || (depart - debut) * pas > ELAN), sansFin = o.pose && ouvert && (!A || (fini - arrivee) * pas > FUITE), gardes = garde.some(q => q) ? [new Uint8Array(n), new Uint8Array(n)] : null; // gardes : à gauche et à droite, les morceaux qui ont leur barrière jusqu'au suivant
     if (gardes) {
       const C = Math.max(...demi) + 6, par = new Map(), cle = (a, b) => a * 4096 + b; for (let j = 0; j < n; j++) if (!coupe3[j]) { const k = cle(Math.floor(x[j] / C), Math.floor(z[j] / C)); if (par.has(k)) par.get(k).push(j); else par.set(k, [j]); }
-      const lieuG = (j, c) => { const e = c * (demi[j] + BARRIERE.cote) * ch[j]; return [x[j] - dz[j] * e, h[j] - c * (demi[j] + BARRIERE.cote) * dev[j], z[j] + dx[j] * e]; };
-      const croise = (i, [X, Y, Z]) => { const a = Math.floor(X / C), b = Math.floor(Z / C); for (let u = a - 1; u <= a + 1; u++) for (let w = b - 1; w <= b + 1; w++) for (const j of par.get(cle(u, w)) || []) { const d = Math.abs(i - j); if (Math.min(d, ouvert ? d : n - d) * pas > demi[i] * 2 + 12 && Math.abs(h[j] - Y) < 2 && Math.hypot(x[j] - X, z[j] - Z) < demi[j] + 1) return true; } return false; };
+      const lieuG = (j, c) => { const e = c * (demi[j] + BARRIERE.cote) * ch[j]; return [x[j] - dz[j] * e, h[j] - c * (demi[j] + BARRIERE.cote) * dev[j] + bombe(bosse[j], demi[j], demi[j] + BARRIERE.cote), z[j] + dx[j] * e]; };
+      const croise = (i, [X, Y, Z]) => { const a = Math.floor(X / C), b = Math.floor(Z / C); for (let u = a - 1; u <= a + 1; u++) for (let w = b - 1; w <= b + 1; w++) for (const j of par.get(cle(u, w)) || []) { const d = Math.abs(i - j); if (Math.min(d, ouvert ? d : n - d) * pas > demi[i] * 2 + 12 && Math.abs(h[j] - Y) < 2 && Math.hypot(x[j] - X, z[j] - Z) < demi[j] + 1) return true; } return autres.some(r => { if (r.bornes && (X < r.bornes[0] || Z < r.bornes[1] || X > r.bornes[2] || Z > r.bornes[3])) return false; for (let j = 0; j < r.n; j++) if (!r.trou[j] && Math.abs(r.h[j] - Y) < 2 && Math.hypot(r.x[j] - X, r.z[j] - Z) < r.demi[j] + BARRIERE.cote - 0.2) return true; return false; }); }, autres = [...toutes, ...(o.voisines || [])];
       [-1, 1].forEach((c, f) => {
         const G = gardes[f]; for (let i = 0; i < (ouvert ? n - 1 : n); i++) { const s = (i + 1) % n; G[i] = garde[i] && !coupe3[i] && !coupe3[s] && ch[i] >= 0.5 && ch[s] >= 0.5 && !(sansDebut && i < debut) && !(sansFin && i >= fini) && !croise(i, lieuG(i, c)) && !croise(s, lieuG(s, c)) ? 1 : 0; }
         for (let i = 0; i < n; i++) if (G[i]) { const de = i; while (i - de < 3 && i + 1 < n && G[i + 1] && Math.abs(courbe[i + 1]) < 0.01) i++; const a = lieuG(de, c), b = lieuG((i + 1) % n, c); murs.push({ x: a[0], y: a[1], z: a[2], x2: b[0], y2: b[1], z2: b[2], haut: BARRIERE.haut, k: -1, cache: true, discret: true }); }
@@ -319,10 +355,11 @@
     if (grille && (cubes.length || plafonnes.length)) { dessus = new Map(); for (const q of plafonnes) { const m = Math.max(...q.bord) + 3; q.bas = Math.min(...q.aretes.flat().map(P => P[1])); for (let a = Math.floor((Math.min(q.x, q.x2) - m) / 8); a <= Math.floor((Math.max(q.x, q.x2) + m) / 8); a++) for (let b = Math.floor((Math.min(q.z, q.z2) - m) / 8); b <= Math.floor((Math.max(q.z, q.z2) + m) / 8); b++) { const k = a * 4096 + b; if (dessus.has(k)) dessus.get(k).push(q); else dessus.set(k, [q]); } }
       for (const q of cubes) for (let a = Math.floor(q.x / 8); a <= Math.floor(q.x2 / 8); a++) for (let b = Math.floor(q.z / 8); b <= Math.floor(q.z2 / 8); b++) { const k = a * 4096 + b; if (dessus.has(k)) dessus.get(k).push(q); else dessus.set(k, [q]); } }
     // Étapes d'un checkpoint au suivant. entree : par où rejoindre l'étape en venant de l'herbe, là où herbe + route qui reste est le plus court (le checkpoint lui-même s'il est au sol, -1 si toute l'étape est en hauteur). coupe : ce chemin fait gagner du temps, même en roulant à 75 % dans l'herbe.
+    const doubles = annexes && grille ? rattacher({ x, z, h, demi, n, trou: coupe3, ouvert }, branches, annexes) : [];
     let cps = (Array.isArray(sauts) ? sauts : [1 / 3, 2 / 3]).map(f => ouvert ? depart + Math.round((arrivee - depart) * f) : Math.round(n * f) % n);
     if (o.elements) {
       cps = [...new Set(E.filter(q => q.t === 'cp').map(q => place(q.u)))].filter(i => i > depart + 3 && i < (ouvert ? arrivee : n) - 3).sort((a, b) => a - b);
-      if (!cps.length && sauts && !ouvert) cps = [n >> 1]; // sans aucun checkpoint, un demi-tour derrière la ligne compterait pour un tour
+      if (!cps.length && sauts && !ouvert) { let m = n >> 1; const la = m => doubles.find(([a, b]) => [0, n].some(t => m + t > a - 4 && m + t < b + 4)); for (let k = 1; la(m) && k < n / 2 - 8; k++) { const [a, b] = [(n >> 1) - k, (n >> 1) + k]; m = !la(a) ? a : b; } if (la(m)) m = n >> 1; cps = [m]; } // là où il n'y a qu'un chemin : une voiture sur l'autre route le manquerait. Sans aucun checkpoint, un demi-tour derrière la ligne compterait pour un tour
     }
     if (tonneau) cps = [...new Set([...cps, ...loopings.map(B => { let m = B.a; for (let i = apres(B.a); i !== B.b; i = apres(i)) if (h[i] > h[m]) m = i; return m; })])].filter(i => i > depart + 3 && i < (ouvert ? arrivee : n) - 3).sort((a, b) => a - b); // tout en haut, un checkpoint : sans lui, passer à côté serait toujours plus court
     if (manque.includes('depart')) cps = cps.filter(i => E.some(q => q.t === 'cp' && place(q.u) === i)); // pas de checkpoint d'office avant le départ
@@ -334,14 +371,15 @@
       return { de, vers, long, entree, avance, trajet, lien, coupe: entree >= 0 && (lien > 0 || trajet / 0.75 < avance * pas) }; // lien : la route s'arrête en chemin, l'entrée est donc sur la suivante, et la viser est le seul moyen d'avancer
     });
     const un = (t, v) => t.some(q => q) ? v : null; // null quand ça ne sert pas : la voiture n'a rien à calculer
-    const p = { points: tels, largeur, sauts, ouvert, looping, lc, ls, loopings, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], liens, vide: !!o.vide, droit, demi, u, dev: tonneau ? dev : un(dev, dev), bosse: un(bosse, bosse), gardes, ch: tonneau || ch.some(c => c < 1) ? ch : null, angle, annexes, murs, ronds, durs: o.solide ? [...murs, ...ronds, ...toits] : null, tunnels, decors, cubes, dessus, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
-      tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (coupe3[j] || dev[j] || bosse[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + bosse[i] + Math.abs(Math.tan(pente[i])) * pas) };
+    const p = { points: tels, largeur, sauts, ouvert, looping, lc, ls, loopings, strict: !!o.strict, depart, arrivee, debut, fin: ouvert ? fini : n - 1, manque, poses: [D && 'depart', A && 'arrivee'], liens, vide: !!o.vide, droit, demi, u, dev: tonneau ? dev : un(dev, dev), bosse: un(bosse, bosse), gardes, ch: tonneau || ch.some(c => c < 1) ? ch : null, angle, annexes, branches, murs, ronds, durs: o.solide ? [...murs, ...ronds, ...toits] : null, tunnels, decors, cubes, dessus, mobiles: mobiles.length ? mobiles : null, casesM, sols: un(sols, sols), bords, turbos, plaques, blocs, pres, trou, cases, base, sol, controles, etapes, n, pas, L, x, z, h, dx, dz, courbe, pente, x0, z0, W, H, grille,
+      tropSerre: serre > 0.95, bornes: [x0, z0, x0 + W, z0 + H], poteaux: null, plat: Uint8Array.from(h, (y, i) => { for (let k = -3; k <= 3; k++) { const j = ouvert ? borne(i + k, 0, n - 1) : (i + k + n) % n; if (coupe3[j] || dev[j] || bosse[j] || Math.abs(h[j] - y) > 1e-6) return 0; } return 1; }), haut: cases && Float64Array.from(h, (y, i) => y + (demi[i] + BORDURE) * Math.abs(dev[i]) + Math.abs(bosse[i]) + Math.abs(Math.tan(pente[i])) * pas) };
     Object.defineProperty(p, 'place', { value: v => Math.max(debut, place(v)) }); // à part des données : une piste doit pouvoir être copiée vers un autre fil de calcul (ouvrier.js), une fonction non
     // Le bout de route ajouté avant le début n'est là que si le départ est tout près de lui, pour les voitures qui attendent ; de même après la fin.
     if (sansDebut) trou.fill(1, 0, debut); if (sansFin) trou.fill(1, fini + 1);
     p.ch3 = !!(p.ch || annexes && annexes.some(q => q.ch));
     // Les arches, dans leur repère penché avec la route : A le long de la route, U vers la droite, N vers le haut. bord : du milieu à la face intérieure d'un poteau
     p.arches = [...new Set([...(manque.includes('depart') ? [] : [depart]), ...cps, ...(manque.includes(ouvert ? 'arrivee' : 'depart') ? [] : [arrivee])])].map(c => { const r = ch[c], d = dev[c], k = Math.sqrt(r * r + d * d), bord = demi[c] * k + PORTE.cote; if (looping && looping[c]) return { x: x[c], y: h[c], z: z[c], A: [dx[c] * lc[c], ls[c], dz[c] * lc[c]], U: [-dz[c], 0, dx[c]], N: [-dx[c] * ls[c], lc[c], -dz[c] * ls[c]], bord, loin: (bord + 14) ** 2 }; return { x: x[c], y: h[c], z: z[c], A: [dx[c], 0, dz[c]], U: [-dz[c] * r / k, -d / k, dx[c] * r / k], N: [-dz[c] * d / k, r / k, dx[c] * d / k], bord, loin: (bord + 14) ** 2 }; });
+    if (fourches.length < E.filter(q => q.t === 'branche').length) p.sansBranche = true;
     if (annexes) p.arches.push(...annexes.flatMap(q => q.arches));
     if (cases && grille) { // les piliers à éviter dans l'herbe, par case de 8 m
       p.poteaux = new Map(); for (const q of [p, ...(annexes || [])].flatMap(q => piliers(q, 0, q.n))) for (let a = Math.floor((q[0] - 4) / 8); a <= Math.floor((q[0] + 4) / 8); a++) for (let b = Math.floor((q[1] - 4) / 8); b <= Math.floor((q[1] + 4) / 8); b++) { const k = a * 4096 + b; if (p.poteaux.has(k)) p.poteaux.get(k).push(q); else p.poteaux.set(k, [q]); }
@@ -374,7 +412,9 @@
     }
     return d < PORTEE ? d : PORTEE;
   }
-  const bombe = (b, demi, e) => b && Math.abs(e) < demi ? b * (1 - (e / demi) ** 2) : 0; // route bombée : de combien elle monte, à e m du milieu
+  // Route bombée (b > 0) ou creuse (b < 0) : de combien elle monte, à e m du milieu. Le milieu d'une route creuse garde la hauteur de la route : ce sont ses bords, bordures comprises, qui montent.
+  const bombe = (b, demi, e) => { const c = Math.abs(e) < demi ? 1 - (e / demi) ** 2 : 0; return b < 0 ? b * (c - 1) : b * c; };
+  const epais = (p, i, e) => p.bosse && p.bosse[i] < 0 ? DALLE + bombe(p.bosse[i], p.demi[i], e) : DALLE; // du dessus de la route au dessous de sa dalle, qui reste à plat sous une route creuse
   const ecart = (p, i, x, z) => (z - p.z[i]) * p.dx[i] - (x - p.x[i]) * p.dz[i];
   // Comme ecart(), mais le long de la route même quand c'est un mur.
   const lateral = (p, i, x, y, z) => { const u = ecart(p, i, x, z); if (!p.ch || p.ch[i] === 1) return u; const c = p.ch[i], d = p.dev[i]; return (u * c - (y - p.h[i]) * d) / (c * c + d * d); };
@@ -426,7 +466,7 @@
     const y0 = ta && !tb ? p.h[b] - dy : p.h[a], ea = ecart(p, a, x, z), e = T.e = ea + (ecart(p, b, x, z) - ea) * borne(t, 0, 1), X = p.dx[a] + (p.dx[b] - p.dx[a]) * t, Z = p.dz[a] + (p.dz[b] - p.dz[a]) * t; let d = 0;
     if (p.dev) { const va = p.dev[ta ? b : a], vb = p.dev[tb ? a : b]; d = va + (vb - va) * borne(t, 0, 1); pente -= e * (vb - va) / l; }
     T.y = y0 + dy * t - e * d; T.gx = X * pente + Z * d; T.gz = Z * pente - X * d;
-    if (p.bosse) { const f = borne(t, 0, 1), ba = p.bosse[a], db = p.bosse[b] - ba, D = p.demi[a] + (p.demi[b] - p.demi[a]) * f, r = e / D, c = 1 - r * r; if (c > 0) { const g = -2 * (ba + db * f) * r / D; T.y += (ba + db * f) * c; pente = db / l * c; T.gx += X * pente - Z * g; T.gz += Z * pente + X * g; } }
+    if (p.bosse) { const f = borne(t, 0, 1), ba = p.bosse[a], db = p.bosse[b] - ba, D = p.demi[a] + (p.demi[b] - p.demi[a]) * f, r = e / D, B = ba + db * f, c = r * r < 1 ? 1 - r * r : 0, k = B < 0 ? c - 1 : c; if (k) { const g = c ? -2 * B * r / D : 0; T.y += B * k; pente = db / l * k; T.gx += X * pente - Z * g; T.gz += Z * pente + X * g; } }
     return T;
   }
   // La même chose quand la route est un mur, où une hauteur ne suffit plus : remplit aussi M, la distance g du point (x, y, z) à la route, son dessus (nx, ny, nz), le point de la route le plus proche et le sens de la route.
@@ -584,11 +624,12 @@
       for (let i = 0; i < n; i++) { const b = d[i]; sortie[i] = lancer(p, X, Z, S * b[1] - C * b[0], C * b[1] + S * b[0], e0) / PORTEE; }
       if (this.mobiles) this.voirMobiles(v, X, Z, S, C, d, sortie); if (q0 && q0.looping && !v.vol) this.voirLoopings(v, q0, an, d, S, C, sortie);
       sortie[n] = v.v / 60; sortie[n + 1] = v.volant; sortie[n + 2] = v.gaz;
-      for (let i = 0; i < 4; i++) { const j = v.idx + Math.round(DEVANT[i] / p.pas); sortie[n + 3 + i] = p.courbe[p.ouvert && j >= p.n ? p.n - 1 : j % p.n] * 20; }
+      const w = v.herbe && v.annexe && v.annexe.suit; if (w) { const r = v.annexe, s = w[1] > w[0] ? 1 : -1; for (let i = 0; i < 4; i++) { const j = v.iAnnexe + s * Math.round(DEVANT[i] / r.pas); sortie[n + 3 + i] = j >= r.depart && j <= r.arrivee ? r.courbe[j] * 20 * s : 0; } } // sur la 2e route d'un séparateur, elle sent ses virages à elle
+      else for (let i = 0; i < 4; i++) { const j = v.idx + Math.round(DEVANT[i] / p.pas); sortie[n + 3 + i] = p.courbe[p.ouvert && j >= p.n ? p.n - 1 : j % p.n] * 20; }
       sortie[n + 7] = sortie[n + 8] = sortie[n + 9] = sortie[n + 10] = sortie[n + 11] = 0;
       if (v.vol) { sortie[n + 9] = 1; sortie[n + 10] = borne(v.vrille * this.repere(v).ry / 3, -1, 1); sortie[n + 11] = v.ny; } // en l'air : sa rotation la redresse (positif) ou la renverse (négatif) ; 1 à plat, 0 sur le côté, -1 sur le toit
       const s = p.etapes[v.etape];
-      if (p.sauts && s.coupe && (v.herbe || (v.idx - s.de + p.n) % p.n < s.avance || s.lien && (v.idx - s.de + p.n) % p.n > s.long)) { // seulement tant que couper sert à quelque chose
+      if (p.sauts && s.coupe && !w && (v.herbe || (v.idx - s.de + p.n) % p.n < s.avance || s.lien && (v.idx - s.de + p.n) % p.n > s.long)) { // seulement tant que couper sert à quelque chose
         const ex = p.x[s.entree] - v.x, ez = p.z[s.entree] - v.z, q = v.a - Math.atan2(ex, ez);
         sortie[n + 7] = borne(Math.atan2(Math.sin(q), Math.cos(q)), -1, 1); sortie[n + 8] = Math.min(1, Math.hypot(ex, ez) / 200);
       }
@@ -637,7 +678,7 @@
         this.bouger(v);
         let mi = v.idx, md = Infinity;
         for (let k = -5, i = v.idx < 5 ? v.idx - 5 + p.n : v.idx - 5; k <= 5; k++, i = i + 1 === p.n ? 0 : i + 1) { if (p.ouvert && (v.idx + k < 0 || v.idx + k >= p.n)) continue; const ex = v.x - p.x[i], ez = v.z - p.z[i], d = ex * ex + ez * ez + (p.looping ? (v.y - p.h[i]) ** 2 : 0); if (d < md) { md = d; mi = i; } }
-        if (p.sauts && (v.herbe || !v.vol)) mi = v.idx; // dans l'herbe, elle garde le morceau de route qu'elle a quitté ; sur la route, ses roues le donnent
+        if (p.sauts && (v.herbe || !v.vol)) { mi = v.idx; const r = v.herbe && v.annexe; if (r && r.suit) mi = (Math.round(r.suit[0] + (r.suit[1] - r.suit[0]) * borne((v.iAnnexe - r.depart) / (r.arrivee - r.depart), 0, 1)) + p.n) % p.n; } // sur la 2e route d'un séparateur : l'endroit qui lui correspond sur la première. Sinon, // dans l'herbe, elle garde le morceau de route qu'elle a quitté ; sur la route, ses roues le donnent
         v.idx = mi;
         let g = abscisse(p, mi, v.x, v.y, v.z) - avant;
         if (g > p.L / 2) g -= p.L; else if (g < -p.L / 2) g += p.L;
@@ -743,7 +784,8 @@
       }
       // Avancée dans l'étape, qui ne recule jamais : le long de la route, ou en ligne droite vers l'entrée quand elle est dans l'herbe, ou encore sur la route d'avant (une boucle n'a pas de bout)
       const q = (v.idx - s.de + p.n) % p.n; let d = 0;
-      if (v.herbe || s.lien && q > s.long) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
+      if (v.herbe && v.annexe && v.annexe.suit) d = q <= s.long ? q * p.pas : 0;
+      else if (v.herbe || s.lien && q > s.long) { if (s.coupe) d = s.avance * p.pas * (1 - Math.hypot(v.x - p.x[s.entree], v.z - p.z[s.entree]) / Math.max(1, s.trajet)); }
       else if (q <= s.long && e <= p.demi[v.idx] + 3) d = Math.min(s.long * p.pas, q * p.pas + abscisse(p, v.idx, v.x, v.y, v.z) - v.idx * p.pas);
       v.dist = Math.max(v.dist, v.tours * p.L + (s.de - p.depart) * p.pas + d);
       const b = p.bornes; return v.herbe && !v.annexe && s.entree < 0 && (!v.humain || p.strict) && !this.auToit(v) || this.surLeToit(v) || v.x < b[0] - 120 || v.z < b[1] - 120 || v.x > b[2] + 120 || v.z > b[3] + 120;
@@ -967,16 +1009,16 @@
         if (Math.abs(long) > p.pas * 0.75) continue;
         const bord = Math.abs(e) - Math.abs(R.fx * p.dz[k] - R.fz * p.dx[k]) * C.nez - Math.abs(R.rx * p.dz[k] - R.rz * p.dx[k]) * C.flanc; if (bord >= D) continue;
         surface(p, k, p.x[k] + p.dx[k] * long - p.dz[k] * borne(e, -D, D), p.z[k] + p.dz[k] * long + p.dx[k] * borne(e, -D, D)); if (!T.plein) continue;
-        const H = T.y, dessus = py + MARCHE >= H + T.gx * (px - v.x) + T.gz * (pz - v.z); if (v.y >= H - MARCHE || v.y + CARROSSERIE <= H - DALLE || dessus && Math.abs(e) <= D) continue;
+        const H = T.y, dalle = epais(p, k, e), dessus = py + MARCHE >= H + T.gx * (px - v.x) + T.gz * (pz - v.z); if (v.y >= H - MARCHE || v.y + CARROSSERIE <= H - dalle || dessus && Math.abs(e) <= D) continue;
         const e0 = ecart(p, k, px, pz), s = Math.sign(e0);
-        if (v.vol && v.uy > 0 && py + CARROSSERIE <= H - DALLE + 0.3 && Math.abs(e0) < D) { this.choquer(v, v.uy); v.y = Math.max(py, H - DALLE - CARROSSERIE); v.uy = 0; continue; } // un plafond
+        if (v.vol && v.uy > 0 && py + CARROSSERIE <= H - dalle + 0.3 && Math.abs(e0) < D) { this.choquer(v, v.uy); v.y = Math.max(py, H - dalle - CARROSSERIE); v.uy = 0; continue; } // un plafond
         if (Math.abs(e0) > D - 0.5 && !passe(k, D * s)) { this.buter(v, -p.dz[k] * s, p.dx[k] * s, Math.min(0.3, D - bord)); break; } // par le côté
       }
       if (l) for (let bout = -1; bout < 2; bout += 2) { // sous une route qui redescend, le nez ou l'arrière touche en premier
         const u = bout * C.nez, x = v.x + R.fx * u, y = v.y + R.fy * u, z = v.z + R.fz * u;
         for (const k of l) {
           if (y >= p.haut[k] - MARCHE || enMur(p, k)) continue; const long = (x - p.x[k]) * p.dx[k] + (z - p.z[k]) * p.dz[k]; if (Math.abs(long) > p.pas * 0.75 || Math.abs(ecart(p, k, x, z)) > p.demi[k] + BORDURE) continue;
-          surface(p, k, x, z); const bas = T.y - DALLE - 0.8, g = Math.sqrt(T.gx * T.gx + T.gz * T.gz); if (!T.plein || y >= T.y - MARCHE || y <= bas || g < 0.02 || py + MARCHE >= T.y + T.gx * (px - x) + T.gz * (pz - z)) continue;
+          surface(p, k, x, z); const bas = T.y - epais(p, k, ecart(p, k, x, z)) - 0.8, g = Math.sqrt(T.gx * T.gx + T.gz * T.gz); if (!T.plein || y >= T.y - MARCHE || y <= bas || g < 0.02 || py + MARCHE >= T.y + T.gx * (px - x) + T.gz * (pz - z)) continue;
           if (passe(k, ecart(p, k, x, z))) continue; this.buter(v, T.gx / g, T.gz / g, Math.min(0.3, (y - bas) / g)); break;
         }
       }
@@ -1165,6 +1207,6 @@
   ];
   const AUTO = { vitesseMax: 60, acceleration: 12, freinage: 20, adherence: 18, volant: 5, herbe: 0.7, cotes: 0, derapage: 1 };
 
-  G.Sim = { CARROSSERIE, CUBES, BARRIERE, PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BUTTE, BORDURE, piliers, surface, lieu, equerre, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, familles, evoluer, Monde, dureeAuto, rejouer, resumer, essayer, recompense, morceau, rangerZones, borne, LOOPING, TRAINEE, cap, enMur, devant };
+  G.Sim = { bombe, detacher, BRANCHE, CARROSSERIE, CUBES, BARRIERE, PLAQUES, DEHORS, TUNNELS, TOIT, DECORS, RANGEE, TRIBUNE, DALLE, SUPER, REACTEUR, placerMobile, PORTE, ROUES, CAISSE, BUTTE, BORDURE, piliers, surface, lieu, equerre, lateral, RAIDE, MUR, DT, PORTEE, DEVANT, GRAVITE, SOLS, TURBO, CIRCUITS, AUTO, creerPiste, rayon, bord, ecart, hauteur, anglesVue, cerveauNeuf, ouvrirHerbe, penser, familles, evoluer, Monde, dureeAuto, rejouer, resumer, essayer, recompense, morceau, rangerZones, borne, LOOPING, TRAINEE, cap, enMur, devant };
   if (typeof module !== 'undefined') module.exports = G.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

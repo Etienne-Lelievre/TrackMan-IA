@@ -35,6 +35,7 @@ Aucune installation : il suffit d'ouvrir `index.html` dans un navigateur. Les vi
 ```
 node test-sauvegarde.js     # l'export se relit à l'identique
 node test-editeur.js        # pièces, loopings, dévers, sols, turbos, blocs, murs, circuits ouverts, types de route, blocs cubiques
+node test-separateur.js    # séparateur, réunion de deux routes, routes creuses
 node test-circuits.js       # circuits tout faits et vrais circuits : virages, sauts et croisements
 node test-tours.js          # nombre de tours des IA
 node test-aide.js           # chaque point d'interrogation a son texte
